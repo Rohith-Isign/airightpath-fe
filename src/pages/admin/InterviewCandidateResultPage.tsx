@@ -72,6 +72,7 @@ import type {
   VoiceEvaluationResult,
 } from '@/types/interview.types';
 import { scorePercent } from '@/utils/format.utils';
+import { missedReason } from '@/utils/score.utils';
 
 /** Pipeline order. L2 precedes L3 however the rows happen to be dated. */
 const ROUND_ORDER: InterviewRound[] = ['L2_TECHNICAL', 'L3_BEHAVIORAL'];
@@ -1685,17 +1686,23 @@ function TranscriptTurn({
             )}
             {note.gotRight && (
               <p>
-                <span className="font-semibold text-[var(--success)]">✓ Right: </span>
+                <span className="font-semibold text-[var(--success)]">✓ What was right: </span>
                 {note.gotRight}
               </p>
             )}
-            {note.missed && (
+            {missedReason(note.missed) ? (
               <p>
                 <span className="font-semibold text-[var(--error)]">
-                  ✗ Missed{entry.answerScore != null && entry.answerScore < 10 ? ` (−${(10 - entry.answerScore) * 10}%)` : ''}:{' '}
+                  ✗ What was wrong or missing{entry.answerScore != null && entry.answerScore < 10 ? ` (−${(10 - entry.answerScore) * 10}%)` : ''}:{' '}
                 </span>
-                {note.missed}
+                {missedReason(note.missed)}
               </p>
+            ) : (
+              entry.answerScore != null && entry.answerScore < 10 && (
+                <p className="text-[var(--textSecondary)]">
+                  {STRINGS.candidateResult.turn.noReasonRecorded((10 - entry.answerScore) * 10)}
+                </p>
+              )
             )}
           </div>
         )}
@@ -1737,7 +1744,12 @@ function TranscriptTurn({
                 entry.answerCorrect ? 'bg-white/90 text-[var(--success)]' : 'bg-black/30 text-white'
               }`}
             >
-              {entry.answerCorrect ? `✓ ${STRINGS.technicalReport.correct}` : `✗ ${STRINGS.technicalReport.notCorrect}`}
+              {/* An answer that passed but lost marks is not shown as simply "Correct" beside what was wrong. */}
+              {!entry.answerCorrect
+                ? `✗ ${STRINGS.technicalReport.notCorrect}`
+                : (entry.reviewedScore ?? entry.answerScore ?? 10) < 10
+                  ? `✓ ${STRINGS.technicalReport.mostlyCorrect}`
+                  : `✓ ${STRINGS.technicalReport.correct}`}
             </span>
           )}
         </div>
