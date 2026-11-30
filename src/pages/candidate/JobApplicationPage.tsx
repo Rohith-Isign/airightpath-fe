@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -49,6 +49,8 @@ export function JobApplicationPage() {
   const [jobNotFound, setJobNotFound] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  /** Set the moment a submit starts. `submitting` only disables the button on the next render. */
+  const submitLockRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   /** The resume already held for this candidate, if any. */
@@ -262,6 +264,8 @@ export function JobApplicationPage() {
       return;
     }
 
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const jobApplication = JSON.stringify({
@@ -304,6 +308,8 @@ export function JobApplicationPage() {
       navigate(ROUTES.CANDIDATE.APPLICATIONS);
     } catch {
       // Error toast auto-handled by interceptor
+      // Released only on failure: after a success the page is leaving, and nothing more should be sent.
+      submitLockRef.current = false;
     } finally {
       setSubmitting(false);
     }
