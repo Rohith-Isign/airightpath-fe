@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/Badge';
+import { STRINGS } from '@/constants/strings';
 import type { VoiceEvaluationResult } from '@/types/interview.types';
 import { ScoreExplanation } from './ScoreExplanation';
 
@@ -9,6 +10,15 @@ import { ScoreExplanation } from './ScoreExplanation';
  */
 function RoleFit({ evaluation }: Readonly<{ evaluation: VoiceEvaluationResult }>) {
   if (evaluation.resultReason == null) return null;
+  // The reason text ends in "Passed" or "Not passed", so it is left out when no decision was made.
+  if (evaluation.evidenceLevel === 'INSUFFICIENT') {
+    return (
+      <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface2,var(--surface1))] p-3">
+        <Badge variant="warning" size="md">{STRINGS.technicalReport.notEnoughToJudge}</Badge>
+        <p className="text-sm text-[var(--text)]">{STRINGS.technicalReport.noDecision}</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface2,var(--surface1))] p-3">
       <div className="flex flex-wrap items-center gap-2">

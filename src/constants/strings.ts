@@ -522,6 +522,9 @@ export const STRINGS = {
     technicalScore: 'Technical score',
     technicalScoreHint: 'How well the candidate did on the areas that were actually tested. Equal to the overall score when every area was tested.',
     belowBands: 'Below Good',
+    notEnoughToJudge: 'Not enough to judge',
+    partialScore: 'Partial score: interview too short',
+    noDecision: 'Too little of the interview was completed to say whether the candidate meets the role.',
     coverage: 'Coverage',
     coverageHint: 'Share of the scoring areas, by weight, that the questions reached',
     confidence: 'Grader confidence',
@@ -567,6 +570,7 @@ export const STRINGS = {
       EXPERT: 'Architecture, trade-offs & scalability',
     },
     correct: 'Correct',
+    mostlyCorrect: 'Mostly correct',
     codeOnly: '(Answered in the notepad, without speaking)',
     scopeFormulaNote:
       'Overall = the share of everything this interview should have covered that the candidate earned: each expected concept counts 1 when answered well, a half when partly right, and nothing when wrong or never asked. The table above shows the scoring areas; the score itself is measured against the full list of concepts under Coverage by area.',
@@ -768,6 +772,8 @@ export const STRINGS = {
       rephrased: 'Rephrased',
       triedToInstruct: 'Tried to instruct the interviewer — ignored',
       runOutput: 'Run output',
+      noReasonRecorded: (lost: number) =>
+        `No specific mistake was recorded for the ${lost}% deducted. If the answer deserves full marks, use Adjust score.`,
       wpm: (value: number) => `${value} WPM`,
       confidence: (value: number) => `${value}% confidence`,
     },

@@ -1,3 +1,4 @@
+import { missedReason } from '@/utils/score.utils';
 import type { VoiceEvaluationResult } from '@/types/interview.types';
 
 type Requirement = NonNullable<VoiceEvaluationResult['expectedConcepts']>[number];
@@ -46,7 +47,7 @@ export function ScoreExplanation({ evaluation }: Readonly<{ evaluation: VoiceEva
   const missedFor = (r: Requirement) =>
     (r.questionNumbers ?? [])
       .map((q) => evaluation.answerNotes?.find((n) => n.questionNumber === q))
-      .filter((n): n is NonNullable<typeof n> => !!n && !!n.missed?.trim())
+      .filter((n): n is NonNullable<typeof n> => !!n && !!missedReason(n.missed))
       .map((n) => `Q${n.questionNumber}: ${n.missed}`);
 
   // Weakest first: where the marks went is what needs explaining.

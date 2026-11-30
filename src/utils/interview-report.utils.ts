@@ -8,6 +8,7 @@ import { areaLabel, CONCEPT_STATUS_LABELS } from '@/utils/interview-areas.utils'
 import type { InterviewSchedule, ProctoringEvent, VoiceEvaluationResult } from '@/types/interview.types';
 import type { VoiceConversationEntryDTO } from '@/services/interview.service';
 import { scorePercent } from '@/utils/format.utils';
+import { missedReason } from '@/utils/score.utils';
 
 /**
  * One interview as a shareable PDF, watermarked like every other document the
@@ -157,7 +158,10 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
     const overall = toPercent(score);
     const technical = toPercent(evaluation?.assessedScore ?? score);
     const category = l2Category(overall);
-    write(`Overall L2 score: ${overall}% (${category ?? 'Below Good'})`, { size: 11, style: 'bold', gap: 2 });
+    const grade = evaluation?.evidenceLevel === 'INSUFFICIENT'
+      ? 'Not enough to judge: interview too short'
+      : category ?? 'Below Good';
+    write(`Overall L2 score: ${overall}% (${grade})`, { size: 11, style: 'bold', gap: 2 });
     write(`Technical score (on what was tested): ${technical}%`, { gap: 2 });
   } else {
     write(`Overall score: ${scorePercent(score)} (${performanceLevel(score)?.label ?? ''})`, {
@@ -444,10 +448,10 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
       }
       const note = isCandidate ? notes.get(asked) : undefined;
       if (note && (note.gotRight || note.missed)) {
-        if (note.gotRight) write(`Right: ${note.gotRight}`, { size: 8.5, indent: 10, gap: 1 });
-        if (note.missed) {
+        if (note.gotRight) write(`What was right: ${note.gotRight}`, { size: 8.5, indent: 10, gap: 1 });
+        if (missedReason(note.missed)) {
           const lost = entry.answerScore != null && entry.answerScore < 10 ? ` (-${(10 - entry.answerScore) * 10}%)` : '';
-          write(`Missed${lost}: ${note.missed}`, { size: 8.5, indent: 10, gap: 2 });
+          write(`What was wrong or missing${lost}:${missedReason(note.missed)}`, { size: 8.5, indent: 10, gap: 2 });
         }
       }
       // An attempt to work the interviewer belongs in the record a hiring
