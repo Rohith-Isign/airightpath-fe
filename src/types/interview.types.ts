@@ -351,6 +351,8 @@ export interface TranscriptionMessage {
   chunkIndex: number;
   /** Set when this chunk has been dealt with, even if it held no speech. */
   done?: boolean;
+  /** Set on a chunk with no text that was clearly spoken in another language. */
+  foreignLanguage?: string;
 }
 
 export interface AITokenMessage {

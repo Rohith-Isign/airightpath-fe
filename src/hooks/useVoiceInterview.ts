@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { interviewWsService } from "@/services/interview-ws.service";
 import { aiService } from "@/services/ai.service";
 import { APP_CONFIG } from "@/config/app.config";
+import { STRINGS } from "@/constants/strings";
 import { useAudioStreaming } from "./useAudioStreaming";
 import { useAudioPlayback } from "./useAudioPlayback";
 import { examHeartbeat, examTabSessionId, releaseExamSession } from "./useExamSessionLock";
@@ -167,6 +168,8 @@ export function useVoiceInterview() {
   const [languageAlert, setLanguageAlert] = useState<{ language?: string; live: boolean } | null>(null);
   /** Whether the chat already says the last answer was not in English, so it is said once per answer. */
   const languageNoteShownRef = useRef(false);
+  /** The other language this answer was heard in, when the server could make no English transcript of it. */
+  const unheardLanguageRef = useRef<string | null>(null);
 
   // Audio hooks
   // Takes the id only; the email was being passed and silently discarded.
@@ -241,6 +244,9 @@ export function useVoiceInterview() {
         (msg: TranscriptionMessage) => {
           if (typeof msg.chunkIndex === "number") {
             doneChunksRef.current.add(msg.chunkIndex);
+          }
+          if (msg.foreignLanguage) {
+            unheardLanguageRef.current = msg.foreignLanguage.charAt(0).toUpperCase() + msg.foreignLanguage.slice(1);
           }
           if (!msg.text) return; // A chunk with no speech: it only marks itself done.
           if (typeof msg.chunkIndex === "number") {
@@ -419,7 +425,7 @@ export function useVoiceInterview() {
               role: "system",
               content: `Your last answer was not in English${
                 language ? ` (it sounded like ${language})` : ""
-              }, so it could not be scored. This interview can only be done in English: please answer in English.`,
+              }, so it could not be scored. This interview is in English, so please answer in English. Thank you.`,
               timestamp: new Date().toISOString(),
             },
           ]);
@@ -493,7 +499,7 @@ export function useVoiceInterview() {
                   {
                     role: "system",
                     content:
-                      "Your last answer was not in English, so it won't be evaluated. This interview can only be done in English: please answer in English.",
+                      "It sounds like your last answer was not in English, so it could not be evaluated. Please answer in English. Thank you.",
                     timestamp: new Date().toISOString(),
                   },
                 ]);
@@ -724,6 +730,7 @@ export function useVoiceInterview() {
     if (audioPlayback.isPlaying || awaitingInterviewerAudio) return;
     setLanguageAlert(null);
     languageNoteShownRef.current = false;
+    unheardLanguageRef.current = null;
     transcriptRef.current = "";
     wordTimestampsRef.current = [];
     doneChunksRef.current = new Set();
@@ -1012,6 +1019,17 @@ export function useVoiceInterview() {
         setState("active");
         return;
       }
+      if (!transcript.trim() && !codeContent.trim() && unheardLanguageRef.current) {
+        // Heard, but not in English. "Check your microphone" sent the candidate looking for a fault that was not there.
+        const language = unheardLanguageRef.current;
+        setLanguageAlert({ language, live: false });
+        setConversation((prev) => [
+          ...prev,
+          { role: "system", content: STRINGS.englishOnly.notSent(language), timestamp: new Date().toISOString() },
+        ]);
+        setState("active");
+        return;
+      }
       if (!transcript.trim() && !codeContent.trim()) {
         // Say so. This used to return to "active" in silence: the candidate had
         // spoken, nothing was transcribed, no question advanced and no reason
@@ -1023,7 +1041,7 @@ export function useVoiceInterview() {
           {
             role: "system",
             content:
-              "We did not catch that — nothing was recorded. Check your microphone, then press the mic and answer again.",
+              "Sorry, we could not hear your answer. Please check your microphone, then press the mic and answer again.",
             timestamp: new Date().toISOString(),
           },
         ]);
@@ -1053,7 +1071,7 @@ export function useVoiceInterview() {
               ...prev,
               {
                 role: "system",
-                content: "That answer was not sent. Press the mic and answer the question again.",
+                content: "No problem, that answer was not sent. Please press the mic and answer the question again.",
                 timestamp: new Date().toISOString(),
               },
             ]);

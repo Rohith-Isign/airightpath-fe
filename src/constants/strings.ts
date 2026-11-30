@@ -466,9 +466,11 @@ export const STRINGS = {
   englishOnly: {
     title: 'Please answer in English',
     live: (language?: string) =>
-      `It sounds like you are speaking ${language ?? 'another language'}. This interview can only be done in English, so please continue in English.`,
+      `It sounds like you are speaking ${language ?? 'another language'}. This interview is in English, so please continue in English. Thank you.`,
     after: (language?: string) =>
-      `You are speaking in ${language ?? 'another language'}, but this interview can only be done in English, so that answer won't be evaluated. Please answer in English.`,
+      `It sounds like you answered in ${language ?? 'another language'}. This interview is in English, so that answer could not be evaluated. Please answer in English. Thank you.`,
+    notSent: (language: string) =>
+      `It sounds like you are speaking ${language}. This interview is in English only, so your answer was not sent. Please press the mic and answer again in English. Thank you.`,
     dismiss: 'OK',
   },
   answerReview: {
