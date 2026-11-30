@@ -426,6 +426,8 @@ export function TechnicalDomainReport({
   // treated as tested there, so the two are the same number.
   const technicalPercent = toPercent(evaluation.assessedScore ?? evaluation.overallScore);
   const category = l2Category(overallPercent);
+  // The server gives no pass or fail on too little evidence; the card must not read as a grade either.
+  const tooShort = evaluation.evidenceLevel === 'INSUFFICIENT';
 
   return (
     <div className="space-y-5">
@@ -456,9 +458,9 @@ export function TechnicalDomainReport({
         >
           <RadialScore score={overallPercent ?? 0} size={124} stroke={11} label={T.overallShort} />
           <div className="min-w-0 space-y-1.5">
-            <p className="text-xs font-medium text-[var(--textSecondary)]">{T.overallL2}</p>
-            <Badge variant={category ? 'success' : 'warning'} size="md">
-              {category ?? T.belowBands}
+            <p className="text-xs font-medium text-[var(--textSecondary)]">{tooShort ? T.partialScore : T.overallL2}</p>
+            <Badge variant={category && !tooShort ? 'success' : 'warning'} size="md">
+              {tooShort ? T.notEnoughToJudge : category ?? T.belowBands}
             </Badge>
             <p className="text-xs text-[var(--textSecondary)]" title={T.technicalScoreHint}>
               {T.technicalScore}:{' '}

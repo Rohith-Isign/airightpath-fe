@@ -158,7 +158,10 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
     const overall = toPercent(score);
     const technical = toPercent(evaluation?.assessedScore ?? score);
     const category = l2Category(overall);
-    write(`Overall L2 score: ${overall}% (${category ?? 'Below Good'})`, { size: 11, style: 'bold', gap: 2 });
+    const grade = evaluation?.evidenceLevel === 'INSUFFICIENT'
+      ? 'Not enough to judge: interview too short'
+      : category ?? 'Below Good';
+    write(`Overall L2 score: ${overall}% (${grade})`, { size: 11, style: 'bold', gap: 2 });
     write(`Technical score (on what was tested): ${technical}%`, { gap: 2 });
   } else {
     write(`Overall score: ${scorePercent(score)} (${performanceLevel(score)?.label ?? ''})`, {
