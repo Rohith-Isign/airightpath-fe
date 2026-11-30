@@ -11,3 +11,12 @@ export function getScoreBg(score: number): string {
   if (score >= 60) return 'bg-[var(--warning)]';
   return 'bg-[var(--error)]';
 }
+
+/**
+ * What an answer missed, or '' when the note names nothing. The grader sometimes writes "None." under a rating below
+ * full marks, which read as a deduction whose reason was "None". Results already stored still hold that wording.
+ */
+export function missedReason(missed: string | null | undefined): string {
+  const text = missed?.trim() ?? '';
+  return /^(none|nil|nothing|n\/?a|not applicable|-)\.?$/i.test(text) ? '' : text;
+}

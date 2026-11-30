@@ -768,6 +768,8 @@ export const STRINGS = {
       rephrased: 'Rephrased',
       triedToInstruct: 'Tried to instruct the interviewer — ignored',
       runOutput: 'Run output',
+      noReasonRecorded: (lost: number) =>
+        `No specific mistake was recorded for the ${lost}% deducted. If the answer deserves full marks, use Adjust score.`,
       wpm: (value: number) => `${value} WPM`,
       confidence: (value: number) => `${value}% confidence`,
     },
