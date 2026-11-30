@@ -1686,14 +1686,14 @@ function TranscriptTurn({
             )}
             {note.gotRight && (
               <p>
-                <span className="font-semibold text-[var(--success)]">✓ Right: </span>
+                <span className="font-semibold text-[var(--success)]">✓ What was right: </span>
                 {note.gotRight}
               </p>
             )}
             {missedReason(note.missed) ? (
               <p>
                 <span className="font-semibold text-[var(--error)]">
-                  ✗ Missed{entry.answerScore != null && entry.answerScore < 10 ? ` (−${(10 - entry.answerScore) * 10}%)` : ''}:{' '}
+                  ✗ What was wrong or missing{entry.answerScore != null && entry.answerScore < 10 ? ` (−${(10 - entry.answerScore) * 10}%)` : ''}:{' '}
                 </span>
                 {missedReason(note.missed)}
               </p>
@@ -1744,7 +1744,12 @@ function TranscriptTurn({
                 entry.answerCorrect ? 'bg-white/90 text-[var(--success)]' : 'bg-black/30 text-white'
               }`}
             >
-              {entry.answerCorrect ? `✓ ${STRINGS.technicalReport.correct}` : `✗ ${STRINGS.technicalReport.notCorrect}`}
+              {/* An answer that passed but lost marks is not shown as simply "Correct" beside what was wrong. */}
+              {!entry.answerCorrect
+                ? `✗ ${STRINGS.technicalReport.notCorrect}`
+                : (entry.reviewedScore ?? entry.answerScore ?? 10) < 10
+                  ? `✓ ${STRINGS.technicalReport.mostlyCorrect}`
+                  : `✓ ${STRINGS.technicalReport.correct}`}
             </span>
           )}
         </div>

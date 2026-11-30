@@ -567,6 +567,7 @@ export const STRINGS = {
       EXPERT: 'Architecture, trade-offs & scalability',
     },
     correct: 'Correct',
+    mostlyCorrect: 'Mostly correct',
     codeOnly: '(Answered in the notepad, without speaking)',
     scopeFormulaNote:
       'Overall = the share of everything this interview should have covered that the candidate earned: each expected concept counts 1 when answered well, a half when partly right, and nothing when wrong or never asked. The table above shows the scoring areas; the score itself is measured against the full list of concepts under Coverage by area.',

@@ -445,10 +445,10 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
       }
       const note = isCandidate ? notes.get(asked) : undefined;
       if (note && (note.gotRight || note.missed)) {
-        if (note.gotRight) write(`Right: ${note.gotRight}`, { size: 8.5, indent: 10, gap: 1 });
+        if (note.gotRight) write(`What was right: ${note.gotRight}`, { size: 8.5, indent: 10, gap: 1 });
         if (missedReason(note.missed)) {
           const lost = entry.answerScore != null && entry.answerScore < 10 ? ` (-${(10 - entry.answerScore) * 10}%)` : '';
-          write(`Missed${lost}: ${missedReason(note.missed)}`, { size: 8.5, indent: 10, gap: 2 });
+          write(`What was wrong or missing${lost}:${missedReason(note.missed)}`, { size: 8.5, indent: 10, gap: 2 });
         }
       }
       // An attempt to work the interviewer belongs in the record a hiring
