@@ -160,7 +160,9 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
     const category = l2Category(overall);
     const grade = evaluation?.evidenceLevel === 'INSUFFICIENT'
       ? 'Not enough to judge: interview too short'
-      : category ?? 'Below Good';
+      : evaluation?.meetsPassMark === false
+        ? 'Not suitable for the job'
+        : category ?? 'Below Good';
     write(`Overall L2 score: ${overall}% (${grade})`, { size: 11, style: 'bold', gap: 2 });
     write(`Technical score (on what was tested): ${technical}%`, { gap: 2 });
   } else {
@@ -173,10 +175,14 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
   if (evaluation?.scopeScore != null && evaluation.expectedConcepts?.length) {
     const reached = evaluation.expectedConcepts.filter((c) => c.status !== 'NOT_ASKED').length;
     write(
-      `Score against the full scope: ${Math.round(evaluation.scopeScore)} / 100 ` +
+      `${evaluation.scoreBasis === 'JD_SKILLS' ? 'Score against the job skills' : 'Score against the full scope'}: ` +
+        `${Math.round(evaluation.scopeScore)} / 100 ` +
         `(${reached} of ${evaluation.expectedConcepts.length} expected concepts reached)`,
       { gap: 2 },
     );
+  }
+  if (evaluation?.resultReason && evaluation.evidenceLevel !== 'INSUFFICIENT') {
+    write(evaluation.resultReason, { gap: 2 });
   }
   const facts: string[] = [];
   if (evaluation?.coverage != null) facts.push(`Coverage ${Math.round(evaluation.coverage * 100)}%`);

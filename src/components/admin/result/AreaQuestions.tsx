@@ -46,40 +46,46 @@ export function AreaQuestions({
           {open ? S.hideQuestions : S.showQuestions}
         </button>
       </div>
-      {open && (
-        <ol className="space-y-2">
-          {matched.map((row) => {
-            const level = performanceLevel(row.score);
-            return (
-              <li key={row.number} className="rounded-lg border border-[var(--border)] p-3 text-xs">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="min-w-0 font-medium text-[var(--text)]">
-                    {row.number}. {row.question}
-                  </p>
-                  <span className="flex-shrink-0">
-                    {row.skipped && (
-                      <Badge variant="warning" size="sm">
-                        {S.skipped}
-                      </Badge>
-                    )}
-                    {!row.skipped && level && (
-                      <Badge variant={level.variant} size="sm">
-                        {level.label} · {scorePercent(row.score)}
-                      </Badge>
-                    )}
-                    {!row.skipped && !level && (
-                      <Badge variant="default" size="sm">
-                        {S.notRated}
-                      </Badge>
-                    )}
-                  </span>
-                </div>
-                {row.answered && <p className="mt-1.5 line-clamp-3 text-[var(--textSecondary)]">{row.answer}</p>}
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      {open && <QuestionList rows={matched} />}
     </div>
+  );
+}
+
+/** The questions with their ratings and the whole of each answer: a reviewer cannot judge half of one. */
+export function QuestionList({ rows }: Readonly<{ rows: QuestionRow[] }>) {
+  const S = STRINGS.scoreBreakdown;
+  return (
+    <ol className="space-y-2">
+      {rows.map((row) => {
+        const level = performanceLevel(row.score);
+        return (
+          <li key={row.number} className="rounded-lg border border-[var(--border)] p-3 text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <p className="min-w-0 font-medium text-[var(--text)]">
+                {row.number}. {row.question}
+              </p>
+              <span className="flex-shrink-0">
+                {row.skipped && (
+                  <Badge variant="warning" size="sm">
+                    {S.skipped}
+                  </Badge>
+                )}
+                {!row.skipped && level && (
+                  <Badge variant={level.variant} size="sm">
+                    {level.label} · {scorePercent(row.score)}
+                  </Badge>
+                )}
+                {!row.skipped && !level && (
+                  <Badge variant="default" size="sm">
+                    {S.notRated}
+                  </Badge>
+                )}
+              </span>
+            </div>
+            {row.answered && <p className="mt-1.5 whitespace-pre-wrap break-words text-[var(--textSecondary)]">{row.answer}</p>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

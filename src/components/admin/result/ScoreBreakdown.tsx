@@ -175,7 +175,9 @@ export function ScoreBreakdown({
             {/* The overall is the scope score when the grader listed the expected concepts, and the weighted
                 area score otherwise; the note has to describe the one actually used. */}
             {evaluation.scopeScore != null
-              ? STRINGS.technicalReport.scopeFormulaNote
+              ? evaluation.scoreBasis === 'JD_SKILLS'
+                ? STRINGS.technicalReport.jdScoreNote
+                : STRINGS.technicalReport.scopeFormulaNote
               : STRINGS.scoreBreakdown.formulaNote}
           </p>
         </div>

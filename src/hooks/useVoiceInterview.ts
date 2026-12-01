@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { interviewWsService } from "@/services/interview-ws.service";
 import { aiService } from "@/services/ai.service";
 import { APP_CONFIG } from "@/config/app.config";
+import { STRINGS } from "@/constants/strings";
 import { useAudioStreaming } from "./useAudioStreaming";
 import { useAudioPlayback } from "./useAudioPlayback";
 import { examHeartbeat, examTabSessionId, releaseExamSession } from "./useExamSessionLock";
@@ -167,6 +168,12 @@ export function useVoiceInterview() {
   const [languageAlert, setLanguageAlert] = useState<{ language?: string; live: boolean } | null>(null);
   /** Whether the chat already says the last answer was not in English, so it is said once per answer. */
   const languageNoteShownRef = useRef(false);
+  /** The other language this answer was heard in, when the server could make no English transcript of it. */
+  const unheardLanguageRef = useRef<string | null>(null);
+  /** Another language was heard while this answer was being recorded, so it is not to be sent. */
+  const foreignHeardRef = useRef(false);
+  /** How often the open question's answer was held back for that; limited, in case an accent is mistaken. */
+  const englishRetriesRef = useRef(0);
 
   // Audio hooks
   // Takes the id only; the email was being passed and silently discarded.
@@ -241,6 +248,9 @@ export function useVoiceInterview() {
         (msg: TranscriptionMessage) => {
           if (typeof msg.chunkIndex === "number") {
             doneChunksRef.current.add(msg.chunkIndex);
+          }
+          if (msg.foreignLanguage) {
+            unheardLanguageRef.current = msg.foreignLanguage.charAt(0).toUpperCase() + msg.foreignLanguage.slice(1);
           }
           if (!msg.text) return; // A chunk with no speech: it only marks itself done.
           if (typeof msg.chunkIndex === "number") {
@@ -411,15 +421,16 @@ export function useVoiceInterview() {
             : undefined;
           setLanguageAlert({ language, live: !!msg.live });
           // Heard while they are still answering: the banner is enough, and they can switch now.
-          if (msg.live) return;
+          if (msg.live) {
+            foreignHeardRef.current = true;
+            return;
+          }
           languageNoteShownRef.current = true;
           setConversation((prev) => [
             ...prev,
             {
               role: "system",
-              content: `Your last answer was not in English${
-                language ? ` (it sounded like ${language})` : ""
-              }, so it could not be scored. This interview can only be done in English: please answer in English.`,
+              content: STRINGS.englishOnly.after,
               timestamp: new Date().toISOString(),
             },
           ]);
@@ -448,8 +459,11 @@ export function useVoiceInterview() {
             // 1. Handle retry message (language warning)
             if (responseText.startsWith("RETRY:")) {
               const retryMessage = responseText.replace("RETRY:", "").trim();
+              setLanguageAlert({ live: false });
+              // The answer was not accepted, so its bubble is taken off: it showed an English version of speech that
+              // was not English.
               setConversation((prev) => [
-                ...prev,
+                ...(prev[prev.length - 1]?.role === "candidate" ? prev.slice(0, -1) : prev),
                 {
                   role: "system",
                   content: retryMessage,
@@ -461,6 +475,7 @@ export function useVoiceInterview() {
               return;
             }
 
+            englishRetriesRef.current = 0;
             // 2. The interviewer's turn.
             //
             // Whether the interview is over is decided by msg.isComplete
@@ -493,7 +508,7 @@ export function useVoiceInterview() {
                   {
                     role: "system",
                     content:
-                      "Your last answer was not in English, so it won't be evaluated. This interview can only be done in English: please answer in English.",
+                      STRINGS.englishOnly.after,
                     timestamp: new Date().toISOString(),
                   },
                 ]);
@@ -724,6 +739,8 @@ export function useVoiceInterview() {
     if (audioPlayback.isPlaying || awaitingInterviewerAudio) return;
     setLanguageAlert(null);
     languageNoteShownRef.current = false;
+    unheardLanguageRef.current = null;
+    foreignHeardRef.current = false;
     transcriptRef.current = "";
     wordTimestampsRef.current = [];
     doneChunksRef.current = new Set();
@@ -993,6 +1010,24 @@ export function useVoiceInterview() {
 
       let transcript = manualTranscript || transcriptRef.current;
 
+      // Heard in another language while speaking: not sent, and not shown as the speech model's English version of
+      // it. The same question stays open. Anything in the notepad stays there.
+      if (!manualTranscript && foreignHeardRef.current && englishRetriesRef.current < 2) {
+        englishRetriesRef.current += 1;
+        foreignHeardRef.current = false;
+        transcriptRef.current = "";
+        wordTimestampsRef.current = [];
+        chunkTextsRef.current = new Map();
+        setCurrentTranscript("");
+        setLanguageAlert({ live: false });
+        setConversation((prev) => [
+          ...prev,
+          { role: "system", content: STRINGS.englishOnly.notSent, timestamp: new Date().toISOString() },
+        ]);
+        setState("active");
+        return;
+      }
+
       // Code counts as an answer on its own. A coding question can be answered
       // entirely in the editor, and requiring speech as well left a candidate
       // with a working solution no way to submit it.
@@ -1012,6 +1047,17 @@ export function useVoiceInterview() {
         setState("active");
         return;
       }
+      if (!transcript.trim() && !codeContent.trim() && unheardLanguageRef.current) {
+        // Heard, but not in English. "Check your microphone" sent the candidate looking for a fault that was not there.
+        const language = unheardLanguageRef.current;
+        setLanguageAlert({ language, live: false });
+        setConversation((prev) => [
+          ...prev,
+          { role: "system", content: STRINGS.englishOnly.notSent, timestamp: new Date().toISOString() },
+        ]);
+        setState("active");
+        return;
+      }
       if (!transcript.trim() && !codeContent.trim()) {
         // Say so. This used to return to "active" in silence: the candidate had
         // spoken, nothing was transcribed, no question advanced and no reason
@@ -1023,7 +1069,7 @@ export function useVoiceInterview() {
           {
             role: "system",
             content:
-              "We did not catch that — nothing was recorded. Check your microphone, then press the mic and answer again.",
+              "Sorry, we could not hear your answer. Please check your microphone, then press the mic and answer again.",
             timestamp: new Date().toISOString(),
           },
         ]);
@@ -1053,7 +1099,7 @@ export function useVoiceInterview() {
               ...prev,
               {
                 role: "system",
-                content: "That answer was not sent. Press the mic and answer the question again.",
+                content: "No problem, that answer was not sent. Please press the mic and answer the question again.",
                 timestamp: new Date().toISOString(),
               },
             ]);

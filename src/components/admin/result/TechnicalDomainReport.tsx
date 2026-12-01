@@ -428,6 +428,7 @@ export function TechnicalDomainReport({
   const category = l2Category(overallPercent);
   // The server gives no pass or fail on too little evidence; the card must not read as a grade either.
   const tooShort = evaluation.evidenceLevel === 'INSUFFICIENT';
+  const failed = evaluation.meetsPassMark === false;
 
   return (
     <div className="space-y-5">
@@ -454,13 +455,13 @@ export function TechnicalDomainReport({
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
         <div
           className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4"
-          title={T.overallL2Hint}
+          title={evaluation.scoreBasis === 'JD_SKILLS' ? T.jdScoreHint : T.overallL2Hint}
         >
           <RadialScore score={overallPercent ?? 0} size={124} stroke={11} label={T.overallShort} />
           <div className="min-w-0 space-y-1.5">
             <p className="text-xs font-medium text-[var(--textSecondary)]">{tooShort ? T.partialScore : T.overallL2}</p>
-            <Badge variant={category && !tooShort ? 'success' : 'warning'} size="md">
-              {tooShort ? T.notEnoughToJudge : category ?? T.belowBands}
+            <Badge variant={category && !tooShort && !failed ? 'success' : 'warning'} size="md">
+              {tooShort ? T.notEnoughToJudge : failed ? T.notSuitable : category ?? T.belowBands}
             </Badge>
             <p className="text-xs text-[var(--textSecondary)]" title={T.technicalScoreHint}>
               {T.technicalScore}:{' '}
