@@ -1,5 +1,7 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { QuestionList } from './AreaQuestions';
 import type { QuestionRow } from '@/utils/interview-questions.utils';
 import { areaLabel } from '@/utils/interview-areas.utils';
 import type { VoiceEvaluationResult } from '@/types/interview.types';
@@ -25,7 +27,12 @@ interface AreaRow {
   conceptsExpected: number;
   conceptsReached: number;
   conceptsEarned: number;
+  /** The questions counted in this row, shown when it is opened. */
+  questions: QuestionRow[];
 }
+
+/** The extra row for coding tasks, which the grader files under the area of their subject. */
+const CODING_ROW = 'CODING_TASKS';
 
 /**
  * Where the interview went, area by area, and how much of what it should have covered it reached.
@@ -44,6 +51,7 @@ export function AreaBreakdown({
 }: Readonly<{ evaluation: VoiceEvaluationResult; rows: QuestionRow[] }>) {
   const concepts = useMemo(() => evaluation.expectedConcepts ?? [], [evaluation.expectedConcepts]);
   const questionAreas = useMemo(() => evaluation.questionAreas ?? [], [evaluation.questionAreas]);
+  const [openArea, setOpenArea] = useState<string | null>(null);
 
   const table = useMemo(() => {
     const byArea = new Map<string, AreaRow>();
@@ -60,6 +68,7 @@ export function AreaBreakdown({
           conceptsExpected: 0,
           conceptsReached: 0,
           conceptsEarned: 0,
+          questions: [],
         };
         byArea.set(area, r);
       }
@@ -70,6 +79,7 @@ export function AreaBreakdown({
       const q = rows.find((r) => r.number === questionNumber);
       const r = row(area);
       r.asked += 1;
+      if (q) r.questions.push(q);
       if (q?.answered) r.answered += 1;
       if (q?.correct != null) {
         r.judged += 1;
@@ -93,6 +103,24 @@ export function AreaBreakdown({
   }, [concepts, questionAreas, rows]);
 
   if (concepts.length === 0 && questionAreas.length === 0) return null;
+
+  // Counted from the questions themselves. "Programming: 0 questions" was shown for an interview full of coding tasks,
+  // because each had been filed under its subject (Frontend, Database).
+  const coding = rows.filter((q) => q.coding);
+  const codingScores = coding.map((q) => q.score).filter((s): s is number => s != null);
+  const codingRow: AreaRow = {
+    area: CODING_ROW,
+    asked: coding.length,
+    answered: coding.filter((q) => q.answered).length,
+    correct: coding.filter((q) => q.correct === true).length,
+    judged: coding.filter((q) => q.correct != null).length,
+    average: codingScores.length ? codingScores.reduce((sum, s) => sum + s, 0) / codingScores.length : null,
+    conceptsExpected: 0,
+    conceptsReached: 0,
+    conceptsEarned: 0,
+    questions: coding,
+  };
+  const tableRows = coding.length ? [...table, codingRow] : table;
 
   const reached = concepts.filter((c) => c.status !== 'NOT_ASKED').length;
   const conceptsByArea = table
@@ -126,9 +154,25 @@ export function AreaBreakdown({
             </tr>
           </thead>
           <tbody>
-            {table.map((r) => (
-              <tr key={r.area} className="border-t border-[var(--border)]">
-                <td className="px-3 py-2 font-medium text-[var(--text)]">{areaLabel(r.area)}</td>
+            {tableRows.map((r) => (
+              <Fragment key={r.area}>
+              <tr
+                className={`border-t border-[var(--border)] ${r.questions.length ? 'cursor-pointer hover:bg-[var(--surface1)]' : ''}`}
+                onClick={() => r.questions.length && setOpenArea((area) => (area === r.area ? null : r.area))}
+              >
+                <td className="px-3 py-2 font-medium text-[var(--text)]">
+                  <button
+                    type="button"
+                    disabled={!r.questions.length}
+                    aria-expanded={openArea === r.area}
+                    className="flex items-center gap-1 text-left"
+                  >
+                    {r.questions.length > 0 && (
+                      <ChevronDown size={14} className={`transition-transform ${openArea === r.area ? '' : '-rotate-90'}`} />
+                    )}
+                    {r.area === CODING_ROW ? 'Coding tasks (also counted above)' : areaLabel(r.area)}
+                  </button>
+                </td>
                 <td className="px-3 py-2 text-right">{r.asked}</td>
                 <td className="px-3 py-2 text-right">{r.answered}</td>
                 <td className="px-3 py-2 text-right">{r.judged ? `${r.correct} of ${r.judged}` : '—'}</td>
@@ -143,6 +187,14 @@ export function AreaBreakdown({
                   )}
                 </td>
               </tr>
+              {openArea === r.area && (
+                <tr>
+                  <td colSpan={6} className="px-3 pb-3">
+                    <QuestionList rows={r.questions} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
           </tbody>
         </table>

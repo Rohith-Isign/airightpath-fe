@@ -733,6 +733,9 @@ export const STRINGS = {
     skipped: 'Skipped',
     avgAnswer: 'Avg answer',
     avgAnswerHint: "Mean of the interviewer's per-answer scores",
+    didNotPass: 'Did not pass',
+    scoresByAreaNote:
+      'The overall score is the share of the job requirements shown. These bars rate how well each area was answered, so the two can differ.',
     scoresByArea: 'Scores by area',
     areasToImprove: 'Areas to improve',
     strengths: 'Strengths',
