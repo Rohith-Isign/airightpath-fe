@@ -16,6 +16,7 @@ export function PerformanceRating({
   reason,
   size = 'sm',
   showMeaning = false,
+  failedLabel,
 }: Readonly<{
   /** 0-10. */
   score: number | null | undefined;
@@ -24,6 +25,8 @@ export function PerformanceRating({
   size?: 'sm' | 'md';
   /** Adds what the band means when the grader gave no reason of its own. */
   showMeaning?: boolean;
+  /** Shown in place of the band when the result is a fail: "Excellent" beside "Failed" reads as two answers. */
+  failedLabel?: string;
 }>) {
   const [expanded, setExpanded] = useState(false);
   const level = performanceLevel(score);
@@ -34,8 +37,8 @@ export function PerformanceRating({
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={level.variant} size={size}>
-          {level.label}
+        <Badge variant={failedLabel ? 'error' : level.variant} size={size}>
+          {failedLabel ?? level.label}
         </Badge>
         <span className="text-xs text-[var(--textTertiary)]">{scorePercent(score)}</span>
       </div>

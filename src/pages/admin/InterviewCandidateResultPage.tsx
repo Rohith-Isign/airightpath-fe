@@ -612,7 +612,17 @@ function RoundSummaryCard({
                 </p>
               </div>
             ) : score != null ? (
-              <PerformanceRating score={score} reason={resolved?.summary} size="md" showMeaning />
+              <PerformanceRating
+                score={score}
+                reason={resolved?.summary}
+                size="md"
+                showMeaning
+                failedLabel={
+                  schedule.interviewResult === 'FAILED' || resolved?.meetsPassMark === false
+                    ? STRINGS.candidateResult.didNotPass
+                    : undefined
+                }
+              />
             ) : (
               <p className="text-sm text-[var(--textSecondary)]">{STRINGS.candidateResult.notScoredYet}</p>
             )}
@@ -628,6 +638,10 @@ function RoundSummaryCard({
                 </Badge>
               )}
             </div>
+            {/* Why it passed or failed, beside the number: 82% and "Failed" with no reason cannot be acted on. */}
+            {resolved?.resultReason && resolved.evidenceLevel !== 'INSUFFICIENT' && (
+              <p className="text-xs font-medium text-[var(--text)]">{resolved.resultReason}</p>
+            )}
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
               <div>
                 <dt className="text-[var(--textTertiary)]">{STRINGS.candidateResult.duration}</dt>
@@ -662,6 +676,7 @@ function RoundSummaryCard({
             <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--textTertiary)]">
               {STRINGS.candidateResult.scoresByArea}
             </p>
+            <p className="text-xs text-[var(--textTertiary)]">{STRINGS.candidateResult.scoresByAreaNote}</p>
             {resolved.categoryScores.map((category) =>
               category.assessed === false ? (
                 <NotAssessedRow key={category.category} label={category.category} />
@@ -1109,7 +1124,13 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
               <HiringVerdict evaluation={resolved} />
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4">
                 <h4 className="mb-2 text-sm font-semibold text-[var(--text)]">{STRINGS.candidateResult.overallAssessment}</h4>
-                <PerformanceRating score={resolved.overallScore} reason={resolved.summary} size="md" showMeaning />
+                <PerformanceRating
+                  score={resolved.overallScore}
+                  reason={resolved.summary}
+                  size="md"
+                  showMeaning
+                  failedLabel={resolved.meetsPassMark === false ? STRINGS.candidateResult.didNotPass : undefined}
+                />
               </div>
               <TechnicalDomainReport evaluation={resolved} rows={questions} />
               <div className="border-t border-[var(--border)] pt-4">

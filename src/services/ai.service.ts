@@ -109,6 +109,18 @@ export const aiService = {
    * turns a FormData into a JSON object instead of a file upload. The server then rejected every chunk, which
    * the page could only report as a microphone that heard nothing.
    */
+  /** A short clip of the answer in progress, checked only for being in English. */
+  sendLanguageProbe(scheduleId: number, audio: Blob) {
+    const form = new FormData();
+    form.append("audio", audio, "probe.webm");
+    if (voiceSessionId) form.append("sessionId", voiceSessionId);
+    return api.post(`/api/interview/voice/${scheduleId}/language-probe`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+      timeout: 30 * 1000,
+      _skipErrorToast: true,
+    } as never);
+  },
+
   sendAudioChunk(scheduleId: number, audio: Blob, chunkIndex: number) {
     const form = new FormData();
     form.append("audio", audio, `answer_${chunkIndex}.webm`);
