@@ -170,6 +170,10 @@ export function useVoiceInterview() {
   const languageNoteShownRef = useRef(false);
   /** The other language this answer was heard in, when the server could make no English transcript of it. */
   const unheardLanguageRef = useRef<string | null>(null);
+  /** Another language was heard while this answer was being recorded, so it is not to be sent. */
+  const foreignHeardRef = useRef(false);
+  /** How often the open question's answer was held back for that; limited, in case an accent is mistaken. */
+  const englishRetriesRef = useRef(0);
 
   // Audio hooks
   // Takes the id only; the email was being passed and silently discarded.
@@ -417,7 +421,10 @@ export function useVoiceInterview() {
             : undefined;
           setLanguageAlert({ language, live: !!msg.live });
           // Heard while they are still answering: the banner is enough, and they can switch now.
-          if (msg.live) return;
+          if (msg.live) {
+            foreignHeardRef.current = true;
+            return;
+          }
           languageNoteShownRef.current = true;
           setConversation((prev) => [
             ...prev,
@@ -452,8 +459,11 @@ export function useVoiceInterview() {
             // 1. Handle retry message (language warning)
             if (responseText.startsWith("RETRY:")) {
               const retryMessage = responseText.replace("RETRY:", "").trim();
+              setLanguageAlert({ live: false });
+              // The answer was not accepted, so its bubble is taken off: it showed an English version of speech that
+              // was not English.
               setConversation((prev) => [
-                ...prev,
+                ...(prev[prev.length - 1]?.role === "candidate" ? prev.slice(0, -1) : prev),
                 {
                   role: "system",
                   content: retryMessage,
@@ -465,6 +475,7 @@ export function useVoiceInterview() {
               return;
             }
 
+            englishRetriesRef.current = 0;
             // 2. The interviewer's turn.
             //
             // Whether the interview is over is decided by msg.isComplete
@@ -729,6 +740,7 @@ export function useVoiceInterview() {
     setLanguageAlert(null);
     languageNoteShownRef.current = false;
     unheardLanguageRef.current = null;
+    foreignHeardRef.current = false;
     transcriptRef.current = "";
     wordTimestampsRef.current = [];
     doneChunksRef.current = new Set();
@@ -997,6 +1009,24 @@ export function useVoiceInterview() {
       }
 
       let transcript = manualTranscript || transcriptRef.current;
+
+      // Heard in another language while speaking: not sent, and not shown as the speech model's English version of
+      // it. The same question stays open. Anything in the notepad stays there.
+      if (!manualTranscript && foreignHeardRef.current && englishRetriesRef.current < 2) {
+        englishRetriesRef.current += 1;
+        foreignHeardRef.current = false;
+        transcriptRef.current = "";
+        wordTimestampsRef.current = [];
+        chunkTextsRef.current = new Map();
+        setCurrentTranscript("");
+        setLanguageAlert({ live: false });
+        setConversation((prev) => [
+          ...prev,
+          { role: "system", content: STRINGS.englishOnly.notSent, timestamp: new Date().toISOString() },
+        ]);
+        setState("active");
+        return;
+      }
 
       // Code counts as an answer on its own. A coding question can be answered
       // entirely in the editor, and requiring speech as well left a candidate
