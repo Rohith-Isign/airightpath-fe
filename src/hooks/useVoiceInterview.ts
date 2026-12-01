@@ -423,9 +423,7 @@ export function useVoiceInterview() {
             ...prev,
             {
               role: "system",
-              content: `Your last answer was not in English${
-                language ? ` (it sounded like ${language})` : ""
-              }, so it could not be scored. This interview is in English, so please answer in English. Thank you.`,
+              content: STRINGS.englishOnly.after,
               timestamp: new Date().toISOString(),
             },
           ]);
@@ -499,7 +497,7 @@ export function useVoiceInterview() {
                   {
                     role: "system",
                     content:
-                      "It sounds like your last answer was not in English, so it could not be evaluated. Please answer in English. Thank you.",
+                      STRINGS.englishOnly.after,
                     timestamp: new Date().toISOString(),
                   },
                 ]);
@@ -1025,7 +1023,7 @@ export function useVoiceInterview() {
         setLanguageAlert({ language, live: false });
         setConversation((prev) => [
           ...prev,
-          { role: "system", content: STRINGS.englishOnly.notSent(language), timestamp: new Date().toISOString() },
+          { role: "system", content: STRINGS.englishOnly.notSent, timestamp: new Date().toISOString() },
         ]);
         setState("active");
         return;

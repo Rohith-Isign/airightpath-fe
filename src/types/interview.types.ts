@@ -436,6 +436,8 @@ export interface VoiceEvaluationResult {
   }[];
   /** The pass mark: the share of the role's requirements, out of 100, a pass needs. */
   passMark?: number | null;
+  /** "JD_SKILLS" when the score is the job's required skills, each as its own questions were rated. */
+  scoreBasis?: 'JD_SKILLS' | null;
   /** Whether the role fit reached the pass mark with every core skill shown. */
   meetsPassMark?: boolean | null;
   /** Why the result is what it is, in a sentence or two. */

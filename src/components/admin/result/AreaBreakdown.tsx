@@ -133,7 +133,7 @@ export function AreaBreakdown({
         <h4 className="text-sm font-semibold text-[var(--text)]">Coverage by area</h4>
         {evaluation.scopeScore != null && (
           <p className="text-xs text-[var(--textSecondary)]">
-            Score against the full scope:{' '}
+            {evaluation.scoreBasis === 'JD_SKILLS' ? 'Score against the job skills' : 'Score against the full scope'}:{' '}
             <span className="font-semibold text-[var(--text)]">{Math.round(evaluation.scopeScore)}/100</span>
             {' · '}
             {reached} of {concepts.length} expected concepts reached

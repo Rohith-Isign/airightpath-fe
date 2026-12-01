@@ -60,6 +60,9 @@ const PAUSE_MS = 700;
 const SHORT_PAUSE_MS = 250;
 /** If no pause at all turns up this long after the longest chunk, cut anyway. */
 const HARD_CUT_GRACE_MS = 30_000;
+const PROBE_MS = APP_CONFIG.LANGUAGE_PROBE_SECONDS * 1000;
+/** A probe is sent only when the clip held a good stretch of speech: on silence the language check invents text. */
+const PROBE_SPEECH_READINGS = MIN_SPEECH_READINGS * 5;
 const MIN_CHUNK_MS = APP_CONFIG.AUDIO_CHUNK_SECONDS * 1000;
 const MAX_CHUNK_MS = Math.max(MIN_CHUNK_MS, APP_CONFIG.AUDIO_CHUNK_MAX_SECONDS * 1000);
 
@@ -187,6 +190,43 @@ export function useAudioStreaming(
     [scheduleId],
   );
 
+  /** A second recorder on the same stream, for the short clips that only check the language being spoken. */
+  const probeRef = useRef<{ recorder: MediaRecorder; startedAt: number } | null>(null);
+  const probeLoudRef = useRef(0);
+
+  const stopProbe = useCallback(() => {
+    const probe = probeRef.current;
+    probeRef.current = null;
+    if (!probe) return;
+    // The unfinished clip is dropped: the whole answer is about to be checked.
+    probe.recorder.ondataavailable = null;
+    if (probe.recorder.state !== "inactive") probe.recorder.stop();
+  }, []);
+
+  const startProbe = useCallback(
+    (stream: MediaStream) => {
+      if (!scheduleId) return;
+      try {
+        const recorder = new MediaRecorder(stream, { mimeType: mimeTypeRef.current, audioBitsPerSecond: 32_000 });
+        probeLoudRef.current = 0;
+        recorder.ondataavailable = (e: BlobEvent) => {
+          if (e.data.size >= MIN_CHUNK_BYTES && probeLoudRef.current >= PROBE_SPEECH_READINGS) {
+            // Best effort: a lost probe costs one warning, never any of the answer.
+            void aiService.sendLanguageProbe(scheduleId, e.data).catch(() => {});
+          }
+          probeLoudRef.current = 0;
+        };
+        recorder.start();
+        probeRef.current = { recorder, startedAt: performance.now() };
+      } catch (err) {
+        console.warn("Language check while speaking is not available:", err);
+      }
+    },
+    [scheduleId],
+  );
+  const startProbeRef = useRef(startProbe);
+  startProbeRef.current = startProbe;
+
   /** Create a new MediaRecorder on the given stream and start it. */
   const createRecorder = useCallback(
     (stream: MediaStream): MediaRecorder => {
@@ -296,6 +336,7 @@ export function useAudioStreaming(
         }
         if (speechLevel >= SILENCE_FLOOR) {
           loudReadingsRef.current += 1;
+          probeLoudRef.current += 1;
           quietSinceRef.current = null;
         } else if (quietSinceRef.current === null) {
           quietSinceRef.current = performance.now();
@@ -304,6 +345,12 @@ export function useAudioStreaming(
         // Cut where the candidate pauses, never on a timer: a fixed cut lands mid-word, and the half-words on
         // either side are what the speech service guesses at. After the minimum length, the next pause is the
         // cut; past the maximum a shorter one will do; with no pause at all the cut is forced as a last resort.
+        // The language clip is closed and a new one begun, on its own shorter cycle.
+        const probe = probeRef.current;
+        if (!isStoppingRef.current && probe && performance.now() - probe.startedAt >= PROBE_MS) {
+          if (probe.recorder.state === "recording") probe.recorder.stop();
+          startProbeRef.current(stream);
+        }
         if (!isStoppingRef.current) {
           const now = performance.now();
           const age = now - chunkStartedAtRef.current;
@@ -396,6 +443,8 @@ export function useAudioStreaming(
         }
       }, 5000);
 
+      startProbeRef.current(stream);
+
       // Item 12: Start audio level monitoring
       startLevelMonitoring(stream);
 
@@ -413,6 +462,7 @@ export function useAudioStreaming(
   const stopRecording = useCallback((): Promise<void> => {
     return new Promise<void>((resolve) => {
       isStoppingRef.current = true;
+      stopProbe();
 
       // Clear the rotation timer
       if (chunkTimerRef.current) {
@@ -450,7 +500,7 @@ export function useAudioStreaming(
         stopLevelMonitoring();
       }
     });
-  }, [sendChunk, stopLevelMonitoring]);
+  }, [sendChunk, stopLevelMonitoring, stopProbe]);
 
   const getAudioStream = useCallback(() => streamRef.current, []);
 

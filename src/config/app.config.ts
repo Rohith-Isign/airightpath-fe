@@ -73,6 +73,8 @@ export const APP_CONFIG = {
    */
   AUDIO_CHUNK_SECONDS: Number(import.meta.env.VITE_AUDIO_CHUNK_MIN_SECONDS) || 120,
   AUDIO_CHUNK_MAX_SECONDS: Number(import.meta.env.VITE_AUDIO_CHUNK_MAX_SECONDS) || 180,
+  /** While answering, a clip this long is sent just to check the candidate is speaking English. */
+  LANGUAGE_PROBE_SECONDS: 12,
   AUDIO_CHUNK_MIME_TYPE: "audio/webm;codecs=opus",
   /**
    * Warnings before the candidate is told their conduct is being noted.

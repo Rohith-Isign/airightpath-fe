@@ -18,6 +18,46 @@ const KIND: Record<string, string> = { SKILL: 'Skill', RESPONSIBILITY: 'Responsi
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
+/** Skill by skill of the job: what each scored, from which questions, and which were never covered. */
+function JdSkillExplanation({ evaluation }: Readonly<{ evaluation: VoiceEvaluationResult }>) {
+  const skills = evaluation.skillScores ?? [];
+  const percent = Math.round(evaluation.overallScore * 10);
+  return (
+    <div className="space-y-2 rounded-lg border border-[var(--border)] p-3">
+      <h5 className="text-sm font-semibold text-[var(--text)]">How the {percent}% was worked out</h5>
+      <p className="text-sm text-[var(--textSecondary)]">
+        The job needs {skills.length} skills and each counts equally. A skill scores the average of its answers; a skill
+        that was never asked about counts 0.
+      </p>
+      <ul className="divide-y divide-[var(--border)] text-sm">
+        {skills.map((s) => {
+          const covered = s.assessed !== false;
+          const good = covered && s.score >= 6;
+          return (
+            <li key={s.skill} className="flex flex-wrap items-baseline justify-between gap-2 py-1.5">
+              <span className="text-[var(--text)]">
+                {s.skill}
+                {s.questionNumbers && s.questionNumbers.length > 0 && (
+                  <span className="ml-1.5 text-xs text-[var(--textTertiary)]">
+                    (Q{s.questionNumbers.join(', Q')})
+                  </span>
+                )}
+              </span>
+              <span
+                className={`font-semibold ${
+                  good ? 'text-[var(--success)]' : covered ? 'text-[var(--warning)]' : 'text-[var(--error)]'
+                }`}
+              >
+                {covered ? `${Math.round(s.score * 10)}% · ${good ? 'Good' : 'Needs improvement'}` : 'Not covered · 0%'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /**
  * How the overall percentage was worked out, in terms a recruiter can explain to the candidate.
  *
@@ -27,6 +67,7 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
  * from the notes on its answers, what was missing.</p>
  */
 export function ScoreExplanation({ evaluation }: Readonly<{ evaluation: VoiceEvaluationResult }>) {
+  if (evaluation.scoreBasis === 'JD_SKILLS') return <JdSkillExplanation evaluation={evaluation} />;
   const requirements = evaluation.expectedConcepts ?? [];
   if (requirements.length === 0) return null;
 

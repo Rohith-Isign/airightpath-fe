@@ -1841,8 +1841,8 @@ export function InterviewPage() {
                     <p className="text-sm font-semibold">{STRINGS.englishOnly.title}</p>
                     <p className="text-sm">
                       {voiceInterview.languageAlert.live
-                        ? STRINGS.englishOnly.live(voiceInterview.languageAlert.language)
-                        : STRINGS.englishOnly.after(voiceInterview.languageAlert.language)}
+                        ? STRINGS.englishOnly.live
+                        : STRINGS.englishOnly.after}
                     </p>
                   </div>
                   <button

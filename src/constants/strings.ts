@@ -465,12 +465,11 @@ export const STRINGS = {
   },
   englishOnly: {
     title: 'Please answer in English',
-    live: (language?: string) =>
-      `It sounds like you are speaking ${language ?? 'another language'}. This interview is in English, so please continue in English. Thank you.`,
-    after: (language?: string) =>
-      `It sounds like you answered in ${language ?? 'another language'}. This interview is in English, so that answer could not be evaluated. Please answer in English. Thank you.`,
-    notSent: (language: string) =>
-      `It sounds like you are speaking ${language}. This interview is in English only, so your answer was not sent. Please press the mic and answer again in English. Thank you.`,
+    live: 'Kindly speak in English only. This interview is in English, so please continue in English. Thank you.',
+    after:
+      'Kindly speak in English only. This interview is in English, so that answer could not be evaluated. Please answer in English. Thank you.',
+    notSent:
+      'Kindly speak in English only. Your answer was not sent. Please press the mic and answer again in English. Thank you.',
     dismiss: 'OK',
   },
   answerReview: {
@@ -521,10 +520,13 @@ export const STRINGS = {
     overall: 'Overall score',
     overallL2: 'Overall L2 score',
     overallL2Hint: 'Score against everything the role needed: every concept a complete interview should have tested. A concept never asked earns nothing, so a candidate who covered half the job scores about half, however well they answered.',
-    technicalScore: 'Technical score',
+    jdScoreHint: 'Share of the skills this job needs that the candidate showed. Each required skill counts equally; one never asked about counts 0.',
+    jdScoreNote: 'Overall = the average across every skill the job needs. A skill scores the average of its answers; one never asked about counts 0.',
+    technicalScore: 'Score on tested skills',
     technicalScoreHint: 'How well the candidate did on the areas that were actually tested. Equal to the overall score when every area was tested.',
     belowBands: 'Below Good',
     notEnoughToJudge: 'Not enough to judge',
+    notSuitable: 'Not suitable for the job',
     partialScore: 'Partial score: interview too short',
     noDecision: 'Too little of the interview was completed to say whether the candidate meets the role.',
     coverage: 'Coverage',
@@ -735,7 +737,7 @@ export const STRINGS = {
     avgAnswerHint: "Mean of the interviewer's per-answer scores",
     didNotPass: 'Did not pass',
     scoresByAreaNote:
-      'The overall score is the share of the job requirements shown. These bars rate how well each area was answered, so the two can differ.',
+      'The overall score is measured against what the job needs. These bars rate how well each area was answered, so the two can differ.',
     scoresByArea: 'Scores by area',
     areasToImprove: 'Areas to improve',
     strengths: 'Strengths',

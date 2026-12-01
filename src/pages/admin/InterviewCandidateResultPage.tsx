@@ -617,7 +617,11 @@ function RoundSummaryCard({
                 reason={resolved?.summary}
                 size="md"
                 showMeaning
-                failedLabel={schedule.interviewResult === 'FAILED' ? STRINGS.candidateResult.didNotPass : undefined}
+                failedLabel={
+                  schedule.interviewResult === 'FAILED' || resolved?.meetsPassMark === false
+                    ? STRINGS.candidateResult.didNotPass
+                    : undefined
+                }
               />
             ) : (
               <p className="text-sm text-[var(--textSecondary)]">{STRINGS.candidateResult.notScoredYet}</p>
@@ -1120,7 +1124,13 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
               <HiringVerdict evaluation={resolved} />
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4">
                 <h4 className="mb-2 text-sm font-semibold text-[var(--text)]">{STRINGS.candidateResult.overallAssessment}</h4>
-                <PerformanceRating score={resolved.overallScore} reason={resolved.summary} size="md" showMeaning />
+                <PerformanceRating
+                  score={resolved.overallScore}
+                  reason={resolved.summary}
+                  size="md"
+                  showMeaning
+                  failedLabel={resolved.meetsPassMark === false ? STRINGS.candidateResult.didNotPass : undefined}
+                />
               </div>
               <TechnicalDomainReport evaluation={resolved} rows={questions} />
               <div className="border-t border-[var(--border)] pt-4">
