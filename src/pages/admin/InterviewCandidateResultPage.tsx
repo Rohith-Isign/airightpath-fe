@@ -24,6 +24,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { RecordingPlayerButton } from '@/components/admin/RecordingPlayerButton';
+import { MoveToStrengthOutButton } from '@/components/admin/MoveToStrengthOutButton';
 import {
   InterviewRemovalNotice,
   InterviewResultRemoveButton,
@@ -1056,6 +1057,7 @@ function AttemptSection({
               works out that a sitting is a duplicate or a test run — having
               to go back to the list to act on it is how they end up not
               acting on it. Soft and audited either way. */}
+          <MoveToStrengthOutButton interview={schedule} onMoved={() => onRefresh()} variant="primary" />
           {!schedule.deletedAt && (
             <InterviewResultRemoveButton interview={schedule} onRemoved={onRemoved} />
           )}

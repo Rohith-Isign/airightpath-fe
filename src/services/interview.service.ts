@@ -316,4 +316,45 @@ export const interviewService = {
       ENDPOINTS.INTERVIEW_ADMIN.CONVERSATION(scheduleId),
     );
   },
+
+  moveToStrengthOut(payload: {
+    scheduleId?: number;
+    jobPrefix?: string;
+    email?: string;
+    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_BEHAVIORAL';
+  }) {
+    return api.post<{
+      scheduleId?: number;
+      email: string;
+      jobPrefix: string;
+      round?: string;
+      roundLabel?: string;
+      status: string;
+      strengthOutCandidateId?: string;
+      movedToStrengthOutAt?: string;
+      message: string;
+    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATE_TO_STRENGHTOUT, payload);
+  },
+
+  moveBatchToStrengthOut(payload: {
+    jobPrefix?: string;
+    emails?: string[];
+    scheduleIds?: number[];
+    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_BEHAVIORAL';
+  }) {
+    return api.post<{
+      totalProcessed: number;
+      movedCount: number;
+      failedCount: number;
+      results: Array<{
+        scheduleId?: number;
+        email?: string;
+        round?: string;
+        status: string;
+        strengthOutCandidateId?: string;
+        movedToStrengthOutAt?: string;
+        message?: string;
+      }>;
+    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATES_TO_STRENGHTOUT, payload);
+  },
 };

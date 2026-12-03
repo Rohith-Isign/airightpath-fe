@@ -215,4 +215,8 @@ export const ENDPOINTS = {
     SAVE_INTERVIEW_TEMPLATE: "/api/prompts/interview-template",
   },
   COMPILE: "/api/compile",
+  INTEGRATIONS: {
+    MOVE_CANDIDATE_TO_STRENGHTOUT: "/api/integrations/strengthout/move-candidate",
+    MOVE_CANDIDATES_TO_STRENGHTOUT: "/api/integrations/strengthout/move-candidates",
+  },
 } as const;

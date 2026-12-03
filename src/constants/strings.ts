@@ -1013,4 +1013,33 @@ export const STRINGS = {
     needsImprovement: 'Partial understanding; significant gaps for the demands of the role.',
     poor: 'Little evidence of the required knowledge; answers were incorrect, very limited or missing.',
   },
+
+  /** RightPath → StrengthOut candidate sync buttons, tooltips, and feedback messages. */
+  strengthOut: {
+    moveButton: 'Move to StrengthOut',
+    movedButton: 'Moved to StrengthOut',
+    movingButton: 'Moving…',
+    shortMoveLabel: 'Move',
+    shortStrengthOutLabel: 'StrengthOut',
+    tooltipDefault: (roundTag: string) =>
+      `Move candidate profile, ${roundTag} interview results & stored videos to StrengthOut`,
+    tooltipMoved: (when: string) =>
+      `Moved to StrengthOut on ${when}. Click to re-sync.`,
+    tooltipBatch:
+      'Push selected candidates with completed L1 Assessment or L2/L3 interviews to StrengthOut',
+    tooltipL1: 'Move candidate L1 Assessment report to StrengthOut',
+    movedSuccessSingle: (roundTag: string) =>
+      `Candidate profile, ${roundTag} results & videos moved to StrengthOut.`,
+    movedL1Success: 'L1 Assessment report moved to StrengthOut.',
+    movedL1CandidateSuccess: (email: string) =>
+      `Moved ${email}'s L1 Assessment report to StrengthOut.`,
+    movedBatchSuccess: (count: number) =>
+      `Moved ${count} candidate${count === 1 ? '' : 's'} (L1/L2/L3 results & profile) to StrengthOut.`,
+    movedBatchPartial: (moved: number, failed: number) =>
+      `Moved ${moved} to StrengthOut; ${failed} failed.`,
+    moveFailed: 'Failed to move candidate to StrengthOut.',
+    moveBatchFailed: 'Failed to move selected candidate(s) to StrengthOut.',
+    noneEligible:
+      'Only candidates who have completed L1 Assessment or L2/L3 interviews can be moved to StrengthOut.',
+  },
 } as const;

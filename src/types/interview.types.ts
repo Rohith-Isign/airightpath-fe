@@ -219,6 +219,8 @@ export interface InterviewSchedule {
   deletedAt?: string;
   deletedBy?: string;
   deleteReason?: string;
+  movedToStrengthOutAt?: string;
+  strengthOutCandidateId?: string;
 }
 
 export interface StartInterviewRequest {

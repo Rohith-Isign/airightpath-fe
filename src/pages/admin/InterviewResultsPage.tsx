@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/Button';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RecordingPlayerButton } from '@/components/admin/RecordingPlayerButton';
+import { MoveToStrengthOutButton } from '@/components/admin/MoveToStrengthOutButton';
 import {
   InterviewRemovalNotice,
   InterviewResultRemoveButton,
@@ -298,6 +299,7 @@ function InterviewActions({
       {interview.mobileRecordReferences && (
         <RecordingPlayerButton scheduleId={interview.id} kind="mobile" label={STRINGS.interviewResults.recording.phone} />
       )}
+      <MoveToStrengthOutButton interview={interview} onMoved={onChanged} />
       {/* Removal is soft and reversible, so both directions live here rather
           than behind separate screens. A removed row is only on this list at
           all because someone turned "Show removed" on. */}
