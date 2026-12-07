@@ -21,6 +21,7 @@ import {
   Copy,
   Check,
   Link2,
+  Sparkles,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -126,6 +127,12 @@ interface InterviewPreStartScreenProps {
   mobileSkipped: boolean;
   onMobileSkippedChange: (skipped: boolean) => void;
   onCapturesReadyChange: (ready: boolean) => void;
+  /** Attempt status so in-progress resumes automatically skip the demo card. */
+  attemptStatus?: string;
+  /** Whether the candidate already completed the demo before returning here. */
+  demoCompleted?: boolean;
+  /** Launches the interactive demo interview before starting the real one. */
+  onStartDemo?: () => void;
 }
 
 /**
@@ -161,6 +168,9 @@ export function InterviewPreStartScreen({
   mobileSkipped,
   onMobileSkippedChange,
   onCapturesReadyChange,
+  attemptStatus,
+  demoCompleted = false,
+  onStartDemo,
 }: Readonly<InterviewPreStartScreenProps>) {
   /**
    * Proctoring switches, read from the same VITE_PROCTORING_* values the
@@ -177,6 +187,7 @@ export function InterviewPreStartScreen({
   const capturesNeeded = photoRequired || roomScanRequired;
 
   const [agreed, setAgreed] = useState(false);
+  const [demoSkipped, setDemoSkipped] = useState(false);
   /**
    * The candidate's answer to "will you use a phone?". Null until they say: the QR is not the first
    * thing on the page, because a code shown before the question invites a scan the candidate may not
@@ -442,6 +453,67 @@ export function InterviewPreStartScreen({
             )}
           </CardContent>
         </Card>
+
+        {/* ── Practice demo interview (shown only for fresh attempts) ── */}
+        {onStartDemo && attemptStatus !== 'IN_PROGRESS' && (
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Sparkles className="h-5 w-5 text-[var(--primary)]" />
+                  <span>{STRINGS.preStart.demo.title}</span>
+                  {demoCompleted && (
+                    <span className="ml-1 flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                      <CheckCircle2 size={12} /> {STRINGS.preStart.demo.completedBadge}
+                    </span>
+                  )}
+                </div>
+              </CardTitle>
+              <p className="mt-1 text-sm text-[var(--textSecondary)]">
+                {STRINGS.preStart.demo.subtitle}
+              </p>
+            </CardHeader>
+            <CardContent>
+              {demoSkipped && !demoCompleted ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-3">
+                  <p className="text-xs sm:text-sm text-[var(--textSecondary)]">
+                    {STRINGS.preStart.demo.skippedNote}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDemoSkipped(false)}
+                  >
+                    {STRINGS.preStart.demo.startButton}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant={demoCompleted ? 'outline' : 'primary'}
+                    leftIcon={<Sparkles size={16} />}
+                    onClick={onStartDemo}
+                  >
+                    {demoCompleted
+                      ? STRINGS.preStart.demo.reopenButton
+                      : STRINGS.preStart.demo.startButton}
+                  </Button>
+                  {!demoCompleted && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setDemoSkipped(true)}
+                    >
+                      {STRINGS.preStart.demo.skipButton}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* ── The phone ─────────────────────────────────────────────── */}
         {isSetupActive && (

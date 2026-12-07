@@ -65,6 +65,7 @@ export const ROUTES = {
     EXAM_CODING: '/candidate/exam/coding',
     INTERVIEWS: '/candidate/interviews',
     INTERVIEW: '/candidate/interview',
+    INTERVIEW_DEMO: '/candidate/interview/demo',
     INTERVIEW_SUMMARY: '/candidate/interview/summary',
     RESULTS: '/candidate/results',
     RESULT_DETAIL: '/candidate/results/:id',

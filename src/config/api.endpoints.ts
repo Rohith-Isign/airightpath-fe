@@ -163,6 +163,9 @@ export const ENDPOINTS = {
     MOBILE_PAIRING_REVOKE: (id: number) => `/api/interview/${id}/mobile-pairing/revoke`,
     MOBILE_CAPTURES: (id: number) => `/api/interview/${id}/mobile-captures`,
     MOBILE_CAPTURE_IMAGE: (captureId: number) => `/api/interview/mobile-captures/${captureId}/image`,
+    /** Stateless pre-interview demo script (cached TTS) and practice audio transcription. */
+    DEMO_SCRIPT: "/api/interview/demo/script",
+    DEMO_TRANSCRIBE: "/api/interview/demo/transcribe",
   },
   AI: {
     START_INTERVIEW: "/api/interview/start",
