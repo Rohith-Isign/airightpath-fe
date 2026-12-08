@@ -84,6 +84,11 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
   const [isRecording, setIsRecording] = useState(false);
   const [chunks, setChunks] = useState<Blob[]>([]);
   const [cameraState, setCameraState] = useState<CameraState>('idle');
+  const cameraStateRef = useRef<CameraState>('idle');
+  const updateCameraState = useCallback((next: CameraState) => {
+    cameraStateRef.current = next;
+    setCameraState(next);
+  }, []);
   const chunksRef = useRef<Blob[]>([]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -277,11 +282,35 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
    * few times with a growing pause, because a camera released by a sleeping system or a restarting driver is often
    * not ready at once. Says on the record what happened.
    */
+/**
+ * Open the camera stream, falling back to video-only or plain `{ video: true }` if
+ * audio or specific video dimensions fail so the face camera and face detection still work.
+ */
+async function openCameraStream(requested: MediaStreamConstraints): Promise<MediaStream> {
+  const attempts: MediaStreamConstraints[] = [requested];
+  if (requested.audio && requested.video) {
+    attempts.push({ video: requested.video });
+  }
+  if (requested.video && requested.video !== true) {
+    attempts.push({ video: true });
+  }
+  let lastErr: unknown;
+  for (let i = 0; i < attempts.length; i += 1) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(attempts[i]);
+    } catch (err) {
+      lastErr = err;
+      if (i > 0 && isPermissionError(err)) throw err;
+    }
+  }
+  throw lastErr;
+}
+
   const reconnect = useCallback(async (reason: string): Promise<boolean> => {
     if (stoppingRef.current || reconnectingRef.current) return false;
     reconnectingRef.current = true;
     clearDarkTimer();
-    setCameraState('reconnecting');
+    updateCameraState('reconnecting');
     try {
       const recordAgain = closeRecorderForSwap();
       streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -290,7 +319,7 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
       let lastError: unknown = null;
       for (let attempt = 0; attempt < REOPEN_ATTEMPTS && !fresh; attempt += 1) {
         try {
-          fresh = await navigator.mediaDevices.getUserMedia(constraintsRef.current);
+          fresh = await openCameraStream(constraintsRef.current);
         } catch (err) {
           lastError = err;
           if (isPermissionError(err)) break; // waiting does not change a refusal
@@ -305,25 +334,32 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
       if (!fresh) {
         streamRef.current = null;
         setStreamVersion((v) => v + 1);
-        setCameraState(isPermissionError(lastError) ? 'denied' : 'unavailable');
+        updateCameraState(isPermissionError(lastError) ? 'denied' : 'unavailable');
         optionsRef.current?.onProblem?.(`${reason} The camera could not be reopened (${describe(lastError)}).`);
         return false;
       }
 
       streamRef.current = fresh;
       watchStream(fresh);
-      if (recordAgain && optionsRef.current?.record !== false) attach(fresh);
+      let recordingActive = false;
+      if (recordAgain && optionsRef.current?.record !== false) {
+        try {
+          attach(fresh);
+          recordingActive = true;
+        } catch (err) {
+          optionsRef.current?.onProblem?.(`Camera reconnected for preview, but recording could not resume (${describe(err)}).`);
+        }
+      }
       setStreamVersion((v) => v + 1);
-      setCameraState('live');
+      updateCameraState('live');
       optionsRef.current?.onProblem?.(
-        `${reason} The camera was reconnected${recordAgain && optionsRef.current?.record !== false
-          ? ' and recording continued' : ''}.`,
+        `${reason} The camera was reconnected${recordingActive ? ' and recording continued' : ''}.`,
       );
       return true;
     } finally {
       reconnectingRef.current = false;
     }
-  }, [attach, closeRecorderForSwap, watchStream]);
+  }, [attach, closeRecorderForSwap, updateCameraState, watchStream]);
   reconnectRef.current = reconnect;
 
   const start = useCallback(async (constraints: MediaStreamConstraints = { audio: true, video: true }): Promise<MediaStream> => {
@@ -331,14 +367,15 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
     constraintsRef.current = constraints;
     wantedRef.current = true;
     stoppingRef.current = false;
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      const stream = await openCameraStream(constraints);
       streamRef.current = stream;
       restartsRef.current = 0;
       chunksRef.current = [];
       setChunks([]);
       watchStream(stream);
-      setCameraState('live');
+      updateCameraState('live');
 
       // Stream only: the caller wants live frames, not a recording.
       if (optionsRef.current?.record === false) {
@@ -347,16 +384,20 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
         return stream;
       }
 
-      // vp8 and a capped bitrate, matching the screen recorder: this is proctoring evidence of a face, and an
-      // uncapped camera recording exceeded the server's upload limit on every long interview.
-      attach(stream);
+      // Keep preview and face detection live even if MediaRecorder rejects the stream/codec.
+      try {
+        attach(stream);
+      } catch (recorderErr) {
+        console.warn('Camera preview active, but MediaRecorder failed to start:', recorderErr);
+        optionsRef.current?.onProblem?.(`Camera recording could not start (${describe(recorderErr)}).`);
+      }
       return stream;
     } catch (err) {
-      setCameraState(isPermissionError(err) ? 'denied' : 'unavailable');
+      updateCameraState(isPermissionError(err) ? 'denied' : 'unavailable');
       console.error('Failed to start recording:', err);
       throw err;
     }
-  }, [attach, watchStream]);
+  }, [attach, updateCameraState, watchStream]);
 
   /** The page's "Turn camera on": opens the camera again, whatever state it is in. */
   const turnOn = useCallback(async (): Promise<boolean> => {
@@ -382,6 +423,8 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
 
     const check = () => {
       if (!wantedRef.current || stoppingRef.current || reconnectingRef.current || document.hidden) return;
+      // Only auto-recover a camera that was live (or reconnecting); avoid spinning every 4s while denied/unavailable.
+      if (cameraStateRef.current === 'denied' || cameraStateRef.current === 'unavailable') return;
       if (lost()) {
         void reconnectRef.current('The camera was found switched off.');
         return;
@@ -391,7 +434,11 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
         frozenSince = 0;
         return;
       }
-      if (video.paused) void video.play().catch(() => {});
+      if (video.paused) {
+        video.muted = true;
+        void video.play().catch(() => {});
+        return;
+      }
       const stalled = video.readyState < 2 || video.videoWidth === 0 || video.currentTime === lastTime;
       lastTime = video.currentTime;
       if (!stalled) {
@@ -406,7 +453,7 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
     };
 
     const onReturn = () => {
-      if (!wantedRef.current || stoppingRef.current) return;
+      if (!wantedRef.current || stoppingRef.current || cameraStateRef.current === 'denied') return;
       // Back from sleep, a lost connection or a hidden tab: a camera that is not delivering is reopened at once.
       if (lost() || streamRef.current?.getVideoTracks()[0]?.muted) {
         void reconnectRef.current('The camera was off after the device or connection came back.');
@@ -461,8 +508,8 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
     }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
-    setCameraState('idle');
-  }, []);
+    updateCameraState('idle');
+  }, [updateCameraState]);
 
   const stopAndGetBlob = useCallback(async (): Promise<Blob | null> => {
     const blob = await collectFinalBlob();
@@ -484,7 +531,7 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
     wantedRef.current = false;
     clearWatchdog();
     clearDarkTimer();
-    setCameraState('idle');
+    updateCameraState('idle');
     return new Promise((resolve) => {
       const recorder = recorderRef.current;
       if (!recorder || recorder.state === 'inactive') {

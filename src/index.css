@@ -762,13 +762,241 @@
 .orb-bar-idle  { animation: orb-bar-idle 3.2s ease-in-out infinite; }
 .orb-bar-think { animation: orb-bar-think 1.6s ease-in-out infinite; }
 
+@keyframes bot-pulse-ring {
+  0%   { transform: scale(0.92); opacity: 0.65; }
+  70%  { transform: scale(1.22); opacity: 0; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+
+@keyframes bot-orbit {
+  0%   { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes bot-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96%           { transform: scaleY(0.12); }
+}
+
+@keyframes bot-bar-speak {
+  0%, 100% { transform: scaleY(0.24); }
+  25%      { transform: scaleY(0.85); }
+  50%      { transform: scaleY(0.42); }
+  75%      { transform: scaleY(0.96); }
+}
+
+@keyframes bot-bar-listen {
+  0%, 100% { transform: scaleY(0.22); }
+  50%      { transform: scaleY(0.48); }
+}
+
+@keyframes bot-scan {
+  0%, 100% { transform: translateX(-35%); opacity: 0.35; }
+  50%      { transform: translateX(35%); opacity: 0.9; }
+}
+
+.bot-pulse-ring       { animation: bot-pulse-ring 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.bot-pulse-ring-delay { animation: bot-pulse-ring 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.7s infinite; }
+.bot-orbit            { animation: bot-orbit 3.6s linear infinite; }
+.bot-blink            { transform-origin: center; animation: bot-blink 5.2s ease-in-out infinite; }
+.bot-bar-speak        { animation: bot-bar-speak 0.9s ease-in-out infinite; }
+.bot-bar-listen       { animation: bot-bar-listen 1.8s ease-in-out infinite; }
+.bot-scan             { animation: bot-scan 1.5s ease-in-out infinite; }
+
+/* Interviewer avatar themes, sizing, and live amplitude states (global CSS) */
+.ai-avatar {
+  --avatar-level: 0;
+  --avatar-bar-h: 14px;
+}
+
+.ai-avatar--sm { --avatar-bar-h: 10px; }
+.ai-avatar--md { --avatar-bar-h: 14px; }
+.ai-avatar--lg { --avatar-bar-h: 14px; }
+.ai-avatar--xl { --avatar-bar-h: 16px; }
+
+.ai-avatar--speaking {
+  --avatar-ring: rgba(99, 102, 241, 0.5);
+  --avatar-halo: radial-gradient(circle, rgba(99, 102, 241, 0.28) 0%, rgba(14, 165, 233, 0.12) 50%, transparent 72%);
+  --avatar-shell: linear-gradient(155deg, #4f46e5 0%, #6366f1 50%, #06b6d4 100%);
+  --avatar-shadow: 0 10px 28px -6px rgba(99, 102, 241, 0.55);
+  --avatar-wave: #6366f1;
+}
+
+.ai-avatar--listening {
+  --avatar-ring: rgba(16, 185, 129, 0.52);
+  --avatar-halo: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(20, 184, 166, 0.12) 50%, transparent 72%);
+  --avatar-shell: linear-gradient(155deg, #059669 0%, #10b981 52%, #14b8a6 100%);
+  --avatar-shadow: 0 10px 28px -6px rgba(16, 185, 129, 0.55);
+  --avatar-wave: #10b981;
+}
+
+.ai-avatar--processing {
+  --avatar-ring: rgba(245, 158, 11, 0.45);
+  --avatar-halo: radial-gradient(circle, rgba(245, 158, 11, 0.22) 0%, rgba(20, 184, 166, 0.08) 52%, transparent 72%);
+  --avatar-shell: linear-gradient(155deg, #d97706 0%, #f59e0b 55%, #0d9488 100%);
+  --avatar-shadow: 0 10px 26px -8px rgba(245, 158, 11, 0.48);
+  --avatar-wave: #f59e0b;
+}
+
+.ai-avatar--idle {
+  --avatar-ring: rgba(148, 163, 184, 0.25);
+  --avatar-halo: radial-gradient(circle, rgba(16, 185, 129, 0.14) 0%, rgba(148, 163, 184, 0.08) 52%, transparent 72%);
+  --avatar-shell: linear-gradient(155deg, #0f766e 0%, #10b981 52%, #334155 100%);
+  --avatar-shadow: 0 8px 22px -10px rgba(15, 23, 42, 0.4);
+  --avatar-wave: #64748b;
+}
+
+.ai-amp-0  { --avatar-level: 0; }
+.ai-amp-1  { --avatar-level: 0.1; }
+.ai-amp-2  { --avatar-level: 0.2; }
+.ai-amp-3  { --avatar-level: 0.3; }
+.ai-amp-4  { --avatar-level: 0.4; }
+.ai-amp-5  { --avatar-level: 0.5; }
+.ai-amp-6  { --avatar-level: 0.6; }
+.ai-amp-7  { --avatar-level: 0.7; }
+.ai-amp-8  { --avatar-level: 0.8; }
+.ai-amp-9  { --avatar-level: 0.9; }
+.ai-amp-10 { --avatar-level: 1; }
+
+.ai-avatar-halo {
+  background: var(--avatar-halo);
+  transform: scale(calc(1 + var(--avatar-level) * 0.14));
+  transition: transform 110ms ease-out, background 300ms ease;
+}
+
+.ai-avatar-ring {
+  border-color: var(--avatar-ring);
+}
+
+.ai-avatar-shell {
+  background: var(--avatar-shell);
+  box-shadow: var(--avatar-shadow);
+}
+
+.ai-avatar-shell--live {
+  transform: scale(calc(1 + var(--avatar-level) * 0.015));
+}
+
+/* Widescreen video-call interviewer frame sizes */
+.ai-avatar-video-stage--sm {
+  width: 196px;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.ai-avatar-video-stage--md {
+  width: 260px;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.ai-avatar-video-stage--lg {
+  width: 100%;
+  max-width: 560px;
+  aspect-ratio: 16 / 9;
+}
+
+.ai-avatar-video-stage--xl {
+  width: 100%;
+  max-width: 640px;
+  aspect-ratio: 16 / 9;
+}
+
+@media (min-width: 640px) {
+  .ai-avatar-video-stage--sm {
+    width: 224px;
+  }
+
+  .ai-avatar-video-stage--md {
+    width: 310px;
+  }
+
+  .ai-avatar-video-stage--lg {
+    width: 540px;
+  }
+
+  .ai-avatar-video-stage--xl {
+    width: 640px;
+  }
+}
+
+/* Smooth real-office video-call lighting & atmosphere effects */
+@keyframes ai-lamp-shimmer {
+  0%, 100% { opacity: 0.22; transform: scale(1); }
+  50%      { opacity: 0.36; transform: scale(1.06); }
+}
+
+.ai-video-stage-backdrop {
+  background:
+    radial-gradient(ellipse 75% 60% at 50% 35%, rgba(99, 102, 241, 0.08) 0%, transparent 70%),
+    radial-gradient(ellipse 65% 55% at 50% 65%, rgba(16, 185, 129, 0.06) 0%, transparent 72%);
+}
+
+.ai-video-lamp-glow {
+  background: radial-gradient(circle at 22% 48%, rgba(251, 191, 36, 0.24) 0%, rgba(245, 158, 11, 0.08) 26%, transparent 56%);
+  animation: ai-lamp-shimmer 7s ease-in-out infinite;
+}
+
+.ai-video-vignette {
+  background: radial-gradient(ellipse at center, transparent 62%, rgba(2, 6, 23, 0.36) 100%);
+}
+
+.ai-eq-bar {
+  height: var(--avatar-bar-h);
+  background: var(--avatar-wave);
+  transform-origin: center;
+}
+
+.ai-eq-bar--live {
+  transform: scaleY(calc(0.24 + var(--avatar-level) * var(--bar-weight, 0.7) * 0.76));
+  transition: transform 85ms ease-out;
+}
+
+.ai-eq-bar-0 { --bar-weight: 0.4;  animation-delay: 0s; }
+.ai-eq-bar-1 { --bar-weight: 0.68; animation-delay: 0.09s; }
+.ai-eq-bar-2 { --bar-weight: 0.95; animation-delay: 0.18s; }
+.ai-eq-bar-3 { --bar-weight: 1;    animation-delay: 0.27s; }
+.ai-eq-bar-4 { --bar-weight: 0.95; animation-delay: 0.36s; }
+
+/* Candidate microphone level meter */
+.interview-mic-meter {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: var(--surface1);
+}
+
+.interview-mic-meter::-webkit-progress-bar {
+  background: var(--surface1);
+  border-radius: 9999px;
+}
+
+.interview-mic-meter::-webkit-progress-value {
+  background: #10b981;
+  border-radius: 9999px;
+  transition: width 75ms ease-out;
+}
+
+.interview-mic-meter::-moz-progress-bar {
+  background: #10b981;
+  border-radius: 9999px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orb-float,
   .orb-halo,
   .orb-drift-a,
   .orb-drift-b,
   .orb-bar-idle,
-  .orb-bar-think {
+  .orb-bar-think,
+  .bot-pulse-ring,
+  .bot-pulse-ring-delay,
+  .bot-orbit,
+  .bot-blink,
+  .bot-bar-speak,
+  .bot-bar-listen,
+  .bot-scan,
+  .ai-video-lamp-glow {
     animation: none;
   }
 }
