@@ -1,7 +1,7 @@
 import { STRINGS } from '@/constants/strings';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Video, Play, Calendar, CheckCircle2, Loader2 } from 'lucide-react';
+import { Video, Play, Calendar, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { interviewService } from '@/services/interview.service';
 import { Card, CardContent } from '@/components/ui/Card';
@@ -155,24 +155,40 @@ export function InterviewListPage() {
 
                   {/* Action */}
                   {interview.attemptStatus !== 'COMPLETED' && (
-                    <Button
-                      className="w-full"
-                      leftIcon={<Play size={16} />}
-                      // Shut until the start time: the server refuses an early start anyway, and a button that
-                      // can only fail should not look available.
-                      disabled={interview.attemptStatus !== 'IN_PROGRESS' && (opensLater(interview) || isNotAttended(interview))}
-                      onClick={() =>
-                        navigate(ROUTES.CANDIDATE.INTERVIEW, { state: { interview } })
-                      }
-                    >
-                      {interview.attemptStatus === 'IN_PROGRESS'
-                        ? STRINGS.interviewStatus.continueInterview
-                        : opensLater(interview)
-                          ? STRINGS.interviewStatus.notOpenYet
-                          : isNotAttended(interview)
-                            ? STRINGS.interviewStatus.slotEnded
-                            : STRINGS.interviewStatus.startInterview}
-                    </Button>
+                    <div className="flex flex-col gap-2">
+                      {interview.attemptStatus === 'NOT_ATTEMPTED' && !isNotAttended(interview) && (
+                        <Button
+                          variant="outline"
+                          className="w-full"
+                          leftIcon={<Sparkles size={16} />}
+                          onClick={() =>
+                            navigate(ROUTES.CANDIDATE.INTERVIEW_DEMO, {
+                              state: { interview, from: 'list' },
+                            })
+                          }
+                        >
+                          {STRINGS.interviewStatus.tryDemo}
+                        </Button>
+                      )}
+                      <Button
+                        className="w-full"
+                        leftIcon={<Play size={16} />}
+                        // Shut until the start time: the server refuses an early start anyway, and a button that
+                        // can only fail should not look available.
+                        disabled={interview.attemptStatus !== 'IN_PROGRESS' && (opensLater(interview) || isNotAttended(interview))}
+                        onClick={() =>
+                          navigate(ROUTES.CANDIDATE.INTERVIEW, { state: { interview } })
+                        }
+                      >
+                        {interview.attemptStatus === 'IN_PROGRESS'
+                          ? STRINGS.interviewStatus.continueInterview
+                          : opensLater(interview)
+                            ? STRINGS.interviewStatus.notOpenYet
+                            : isNotAttended(interview)
+                              ? STRINGS.interviewStatus.slotEnded
+                              : STRINGS.interviewStatus.startInterview}
+                      </Button>
+                    </div>
                   )}
 
                   {interview.attemptStatus === 'COMPLETED' && (

@@ -77,6 +77,28 @@ export interface VoiceConversationEntryDTO {
   timestamp: string;
 }
 
+export interface DemoQuestion {
+  index: number;
+  tag: 'THEORY' | 'CODING' | 'NON-TECH';
+  isCoding: boolean;
+  text: string;
+  audioBase64: string | null;
+}
+
+export interface DemoScriptResponse {
+  round: InterviewRound;
+  roundLabel: string;
+  interviewerName: string;
+  questions: DemoQuestion[];
+}
+
+export interface DemoTranscribeResponse {
+  transcript: string;
+  durationSeconds: number;
+  empty: boolean;
+  foreignLanguage?: string;
+}
+
 /**
  * Suppresses the interceptor's error toast, so a caller that renders its own
  * failure state is not shouted over by a generic one.
@@ -356,5 +378,21 @@ export const interviewService = {
         message?: string;
       }>;
     }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATES_TO_STRENGHTOUT, payload);
+  },
+
+  getDemoScript(round?: InterviewRound) {
+    return api.get<DemoScriptResponse>(ENDPOINTS.INTERVIEWS.DEMO_SCRIPT, {
+      params: round ? { round } : undefined,
+      _skipErrorToast: true,
+    } as never);
+  },
+
+  transcribeDemoAudio(audio: Blob) {
+    const form = new FormData();
+    form.append('audio', audio, 'demo.webm');
+    return api.post<DemoTranscribeResponse>(ENDPOINTS.INTERVIEWS.DEMO_TRANSCRIBE, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      _skipErrorToast: true,
+    } as never);
   },
 };

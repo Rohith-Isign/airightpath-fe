@@ -55,6 +55,7 @@ import { AptitudeAssessmentPage } from '@/pages/candidate/AptitudeAssessmentPage
 import { CodingAssessmentPage } from '@/pages/candidate/CodingAssessmentPage';
 import { InterviewListPage } from '@/pages/candidate/InterviewListPage';
 import { InterviewPage } from '@/pages/candidate/InterviewPage';
+import { DemoInterviewPage } from '@/pages/candidate/DemoInterviewPage';
 import { InterviewSummaryPage } from '@/pages/candidate/InterviewSummaryPage';
 import { ResultsListPage } from '@/pages/candidate/ResultsListPage';
 import { ResultDetailPage } from '@/pages/candidate/ResultDetailPage';
@@ -190,6 +191,7 @@ function App() {
         }
       >
         <Route index element={<InterviewPage />} />
+        <Route path="demo" element={<DemoInterviewPage />} />
         <Route path="summary" element={<InterviewSummaryPage />} />
       </Route>
 

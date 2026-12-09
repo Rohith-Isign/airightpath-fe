@@ -1419,6 +1419,18 @@ export function InterviewPage() {
         candidateEmail={user?.email ?? ''}
         capturesReady={capturesReady}
         onCapturesReadyChange={setCapturesReady}
+        attemptStatus={interview.attemptStatus}
+        demoCompleted={Boolean((location.state as { demoCompleted?: boolean } | null)?.demoCompleted)}
+        onStartDemo={
+          interview.attemptStatus === 'NOT_ATTEMPTED'
+            ? () => {
+                stopInstruction();
+                navigate(ROUTES.CANDIDATE.INTERVIEW_DEMO, {
+                  state: { interview, from: 'pre-start' },
+                });
+              }
+            : undefined
+        }
       />
       </>
     );
