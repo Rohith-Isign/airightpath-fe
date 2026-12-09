@@ -22,6 +22,7 @@ import {
   Video,
   RotateCcw,
   Search,
+  Send,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -322,6 +323,7 @@ export function CandidateDetailsPage() {
   // Manual shortlist / referral validation in-flight flags
   const [shortlisting, setShortlisting] = useState(false);
   const [validatingReferral, setValidatingReferral] = useState(false);
+  const [movingToStrengthOut, setMovingToStrengthOut] = useState(false);
 
   // Resume viewer
   const [resumeView, setResumeView] = useState<{ url: string; name: string; type: string } | null>(null);
@@ -818,6 +820,78 @@ export function CandidateDetailsPage() {
     });
   }
 
+  const hasCompletedL1 = (email: string) => {
+    const standing = standings.get(email.toLowerCase());
+    return !!(standing?.aptitude.sat || standing?.coding.sat);
+  };
+
+  const hasCompletedInterview = (email: string) =>
+    !!interviewStandings
+      .get(email.toLowerCase())
+      ?.rounds.some((r) => (r.round === 'L2_TECHNICAL' || r.round === 'L3_BEHAVIORAL') && r.state === 'completed');
+
+  const STRENGTHOUT_ELIGIBLE_STAGES: JobApplicationStatus[] = [
+    'EXAM_COMPLETED',
+    'L2_DONE' as JobApplicationStatus,
+    'L3_SENT' as JobApplicationStatus,
+    'L3_DONE' as JobApplicationStatus,
+    'INTERVIEW_COMPLETED',
+    'SELECTED',
+  ];
+
+  const canMoveCandidateToStrengthOut = (email: string, status?: string) =>
+    hasCompletedL1(email) ||
+    hasCompletedInterview(email) ||
+    STRENGTHOUT_ELIGIBLE_STAGES.includes(status as JobApplicationStatus);
+
+  async function handleMoveToStrengthOut(targetEmails?: string[]) {
+    if (!selectedPrefix) {
+      showToast(MESSAGES.admin.common.selectJobFirst, 'warning');
+      return;
+    }
+    const rawEmails = targetEmails ?? Array.from(selectedEmails);
+    if (rawEmails.length === 0) {
+      showToast(MESSAGES.admin.common.selectCandidate, 'warning');
+      return;
+    }
+    const statusByEmail = new Map(
+      candidates.map((c) => [getAppEmail(c).toLowerCase(), c.status]),
+    );
+    const eligible = rawEmails.filter((email) =>
+      canMoveCandidateToStrengthOut(email, statusByEmail.get(email.toLowerCase())),
+    );
+    if (eligible.length === 0) {
+      showToast(STRINGS.strengthOut.noneEligible, 'warning');
+      return;
+    }
+
+    setMovingToStrengthOut(true);
+    try {
+      const res = await interviewService.moveBatchToStrengthOut({
+        jobPrefix: selectedPrefix,
+        emails: eligible,
+      });
+      const movedCount = res.data?.movedCount ?? 0;
+      const failedCount = res.data?.failedCount ?? 0;
+      if (failedCount === 0) {
+        showToast(STRINGS.strengthOut.movedBatchSuccess(movedCount), 'success');
+      } else if (movedCount === 0) {
+        const firstErr = res.data?.results?.find((r) => r.status === 'FAILED')?.message;
+        showToast(firstErr || STRINGS.strengthOut.moveBatchFailed, 'error');
+      } else {
+        showToast(STRINGS.strengthOut.movedBatchPartial(movedCount, failedCount), 'warning');
+      }
+      if (!targetEmails) {
+        setSelectedEmails(new Set());
+      }
+      reloadInterviews();
+    } catch {
+      // Error toast auto-handled by interceptor
+    } finally {
+      setMovingToStrengthOut(false);
+    }
+  }
+
   /**
    * The success toast, which for an interview says how many were booked and how
    * many were left alone — "Assign Interview sent" over a selection of five that
@@ -1224,6 +1298,20 @@ export function CandidateDetailsPage() {
                   {STRINGS.candidatesAdmin.viewAssessmentResults}
                 </Button>
               )}
+              {(STRENGTHOUT_ELIGIBLE_STAGES.includes(activeStage) ||
+                selectedEmailList.some((e) => hasCompletedL1(e) || hasCompletedInterview(e))) && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={movingToStrengthOut}
+                  leftIcon={<Send size={16} />}
+                  onClick={() => handleMoveToStrengthOut()}
+                  title={STRINGS.strengthOut.tooltipBatch}
+                >
+                  {STRINGS.strengthOut.moveButton}
+                  {selectedEmails.size > 0 ? ` (${selectedEmails.size})` : ''}
+                </Button>
+              )}
               {trailingActions.map(renderBulkAction)}
               {/* Rejection stands apart at the far end of the bar, so it never sits as a stray button under the others. */}
               {availableActions.includes('rejection') && <div className="ml-auto">{renderBulkAction('rejection')}</div>}
@@ -1430,6 +1518,12 @@ export function CandidateDetailsPage() {
               ? handleViewInterviewResult
               : undefined
           }
+          onMoveToStrengthOut={
+            canMoveCandidateToStrengthOut(getAppEmail(selectedCandidate), selectedCandidate.status)
+              ? (c) => handleMoveToStrengthOut([getAppEmail(c)])
+              : undefined
+          }
+          movingToStrengthOut={movingToStrengthOut}
         />
       )}
 
