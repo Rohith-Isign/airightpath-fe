@@ -17,7 +17,14 @@ import type { DefaultPromptRecord, InterviewRound, PromptRecord } from '@/types/
  */
 const ROUND_PROMPT_TYPE: Record<InterviewRound, string> = {
   L2_TECHNICAL: 'INTERVIEW_L2_TECHNICAL',
-  L3_BEHAVIORAL: 'INTERVIEW_L3_BEHAVIORAL',
+  L3_ADVANCED_TECHNICAL: 'INTERVIEW_L3_ADVANCED_TECHNICAL',
+  L4_MANAGERIAL: 'INTERVIEW_L4_MANAGERIAL',
+};
+/** The prompt-editor tab that holds each round's start prompt. */
+const ROUND_PROMPT_TAB: Record<InterviewRound, string> = {
+  L2_TECHNICAL: 'interview-l2-start',
+  L3_ADVANCED_TECHNICAL: 'interview-l3-start',
+  L4_MANAGERIAL: 'interview-l4-start',
 };
 const SHARED_PROMPT_TYPE = 'INTERVIEW';
 const START_STAGE = 'START';
@@ -79,7 +86,7 @@ export function InterviewPromptPanel({
     navigate(ROUTES.ADMIN.PROMPTS, {
       state: {
         jobPrefix,
-        tab: round === 'L2_TECHNICAL' ? 'interview-l2-start' : 'interview-l3-start',
+        tab: ROUND_PROMPT_TAB[round],
         from: { label: originLabel, path: location.pathname, state: returnState ?? location.state },
       },
     });

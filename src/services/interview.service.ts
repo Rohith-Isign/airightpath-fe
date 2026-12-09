@@ -77,6 +77,28 @@ export interface VoiceConversationEntryDTO {
   timestamp: string;
 }
 
+export interface DemoQuestion {
+  index: number;
+  tag: 'THEORY' | 'CODING' | 'NON-TECH';
+  isCoding: boolean;
+  text: string;
+  audioBase64: string | null;
+}
+
+export interface DemoScriptResponse {
+  round: InterviewRound;
+  roundLabel: string;
+  interviewerName: string;
+  questions: DemoQuestion[];
+}
+
+export interface DemoTranscribeResponse {
+  transcript: string;
+  durationSeconds: number;
+  empty: boolean;
+  foreignLanguage?: string;
+}
+
 /**
  * Suppresses the interceptor's error toast, so a caller that renders its own
  * failure state is not shouted over by a generic one.
@@ -315,5 +337,62 @@ export const interviewService = {
     return api.get<VoiceConversationEntryDTO[]>(
       ENDPOINTS.INTERVIEW_ADMIN.CONVERSATION(scheduleId),
     );
+  },
+
+  moveToStrengthOut(payload: {
+    scheduleId?: number;
+    jobPrefix?: string;
+    email?: string;
+    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_ADVANCED_TECHNICAL' | 'L4_MANAGERIAL';
+  }) {
+    return api.post<{
+      scheduleId?: number;
+      email: string;
+      jobPrefix: string;
+      round?: string;
+      roundLabel?: string;
+      status: string;
+      strengthOutCandidateId?: string;
+      movedToStrengthOutAt?: string;
+      message: string;
+    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATE_TO_STRENGHTOUT, payload);
+  },
+
+  moveBatchToStrengthOut(payload: {
+    jobPrefix?: string;
+    emails?: string[];
+    scheduleIds?: number[];
+    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_ADVANCED_TECHNICAL' | 'L4_MANAGERIAL';
+  }) {
+    return api.post<{
+      totalProcessed: number;
+      movedCount: number;
+      failedCount: number;
+      results: Array<{
+        scheduleId?: number;
+        email?: string;
+        round?: string;
+        status: string;
+        strengthOutCandidateId?: string;
+        movedToStrengthOutAt?: string;
+        message?: string;
+      }>;
+    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATES_TO_STRENGHTOUT, payload);
+  },
+
+  getDemoScript(round?: InterviewRound) {
+    return api.get<DemoScriptResponse>(ENDPOINTS.INTERVIEWS.DEMO_SCRIPT, {
+      params: round ? { round } : undefined,
+      _skipErrorToast: true,
+    } as never);
+  },
+
+  transcribeDemoAudio(audio: Blob) {
+    const form = new FormData();
+    form.append('audio', audio, 'demo.webm');
+    return api.post<DemoTranscribeResponse>(ENDPOINTS.INTERVIEWS.DEMO_TRANSCRIBE, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      _skipErrorToast: true,
+    } as never);
   },
 };

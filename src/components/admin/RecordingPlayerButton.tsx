@@ -1,11 +1,17 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CalendarClock, Download, ExternalLink, FastForward, Loader2, Play, Rewind, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
-import { interviewService } from '@/services/interview.service';
+import { AnnotatedVideoPlayer } from '@/components/admin/result/AnnotatedVideoPlayer';
+import { interviewService, type VoiceConversationEntryDTO } from '@/services/interview.service';
 import { extractApiError } from '@/services/api.service';
 import { parseServerInstant } from '@/utils/format.utils';
+import {
+  buildMarkersForPart,
+  buildTranscriptQaSegments,
+  type RecordingPartInfo,
+} from '@/utils/transcript-video.utils';
 import fixWebmDuration from 'fix-webm-duration';
 
 /**
@@ -60,14 +66,21 @@ export function RecordingPlayerButton({
   kind,
   label,
   variant = 'ghost',
+  transcript,
+  scheduleStartedAt,
+  endedAt,
 }: Readonly<{
   scheduleId: number;
   kind: 'camera' | 'screen' | 'mobile';
   label: string;
   variant?: 'ghost' | 'outline';
+  transcript?: VoiceConversationEntryDTO[];
+  scheduleStartedAt?: string | null;
+  endedAt?: string | null;
 }>) {
   const { showToast } = useToast();
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const fetchedTranscriptRef = useRef<VoiceConversationEntryDTO[] | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
@@ -86,6 +99,8 @@ export function RecordingPlayerButton({
   const [parts, setParts] = useState(1);
   /** When this file was recorded, as the server stamped it. */
   const [recordedAt, setRecordedAt] = useState<string | null>(null);
+  const [partInfos, setPartInfos] = useState<RecordingPartInfo[]>([]);
+  const [fetchedTranscript, setFetchedTranscript] = useState<VoiceConversationEntryDTO[] | null>(null);
   const [speed, setSpeed] = useState(1);
   /** The recording's real length in seconds, once the player has worked it out. */
   const [lengthSeconds, setLengthSeconds] = useState<number | null>(null);
@@ -124,6 +139,7 @@ export function RecordingPlayerButton({
     setPart(0);
     setParts(1);
     setRecordedAt(null);
+    setPartInfos([]);
     setSpeed(1);
     setLengthSeconds(null);
     setJumpTo('');
@@ -136,10 +152,63 @@ export function RecordingPlayerButton({
       const res = await interviewService.getRecordingLink(scheduleId, kind, 'inline', which);
       if (!res.data?.url) throw new Error('The server returned no link for this recording.');
       stopPlayback();
+      const resolvedPart = res.data.part ?? which;
+      const totalParts = res.data.parts ?? 1;
       setUrl(res.data.url);
-      setPart(res.data.part ?? which);
-      setParts(res.data.parts ?? 1);
+      setPart(resolvedPart);
+      setParts(totalParts);
       setRecordedAt(res.data.recordedAt ?? null);
+      setLengthSeconds(null);
+
+      const loadedPartInfo: RecordingPartInfo = {
+        part: resolvedPart,
+        parts: totalParts,
+        url: res.data.url,
+        recordedAt: res.data.recordedAt,
+      };
+      setPartInfos((prev) => {
+        const next = prev.filter((item) => item.part !== resolvedPart);
+        next.push(loadedPartInfo);
+        next.sort((a, b) => a.part - b.part);
+        return next;
+      });
+
+      // Populate sibling part timestamps in background so multi-part markers stay scoped accurately
+      if (totalParts > 1) {
+        const missing = Array.from({ length: totalParts }, (_, i) => i).filter((i) => i !== resolvedPart);
+        void Promise.allSettled(
+          missing.map((idx) => interviewService.getRecordingLink(scheduleId, kind, 'inline', idx)),
+        ).then((results) => {
+          const collected: RecordingPartInfo[] = [loadedPartInfo];
+          results.forEach((result, i) => {
+            if (result.status === 'fulfilled' && result.value.data?.url) {
+              const p = result.value.data.part ?? missing[i];
+              collected.push({
+                part: p,
+                parts: totalParts,
+                url: result.value.data.url,
+                recordedAt: result.value.data.recordedAt,
+              });
+            }
+          });
+          collected.sort((a, b) => a.part - b.part);
+          setPartInfos(collected);
+        });
+      }
+
+      if (!transcript && !fetchedTranscriptRef.current) {
+        void interviewService
+          .getConversation(scheduleId)
+          .then((convRes) => {
+            if (Array.isArray(convRes.data)) {
+              fetchedTranscriptRef.current = convRes.data;
+              setFetchedTranscript(convRes.data);
+            }
+          })
+          .catch(() => {
+            // Conversation lookup is optional; playback continues without question markers if unavailable
+          });
+      }
     } catch (err) {
       // The server distinguishes "never recorded" from a failure to sign a
       // link, and only it can say which — so its wording is preferred over a
@@ -149,7 +218,19 @@ export function RecordingPlayerButton({
     } finally {
       setLoading(false);
     }
-  }, [scheduleId, kind, stopPlayback]);
+  }, [scheduleId, kind, stopPlayback, transcript]);
+
+  const effectiveTranscript = transcript ?? fetchedTranscript;
+  const timelineMarkers = useMemo(() => {
+    if (!effectiveTranscript || effectiveTranscript.length === 0) return [];
+    const { orderedSegments } = buildTranscriptQaSegments(effectiveTranscript, endedAt);
+    if (orderedSegments.length === 0) return [];
+    const partsForCalc: RecordingPartInfo[] =
+      partInfos.length > 0
+        ? partInfos
+        : [{ part, parts, url: url ?? '', recordedAt: recordedAt ?? undefined }];
+    return buildMarkersForPart(orderedSegments, partsForCalc, part, scheduleStartedAt, lengthSeconds);
+  }, [effectiveTranscript, endedAt, partInfos, part, parts, url, recordedAt, scheduleStartedAt, lengthSeconds]);
 
   /** Jump by a number of seconds, staying inside the recording. */
   function skip(seconds: number) {
@@ -316,52 +397,53 @@ export function RecordingPlayerButton({
             )}
             {/* Black behind the video so letterboxing on a portrait recording
                 does not read as a broken player. */}
-            <div className="overflow-hidden rounded-lg bg-black">
-              {url && (
-                <video
-                  ref={videoRef}
-                  src={url}
-                  controls
-                  autoPlay
-                  playsInline
-                  // Straight on to the next part. A recording is normally one
-                  // file; it is several only where the candidate stopped sharing
-                  // and started again, and the reviewer should not have to notice
-                  // the join and press play.
-                  onLoadedMetadata={(e) => {
-                    const video = e.currentTarget;
-                    // A new file starts at normal speed; carry the chosen one over to the next part.
-                    video.playbackRate = speed;
-                    // A browser-made recording carries no length, so the player reports Infinity and has no
-                    // seek bar to drag. Asking for a point far past the end makes it find the real end, after
-                    // which it can be scrubbed and started anywhere.
-                    if (video.duration === Infinity) {
-                      const back = () => {
-                        video.removeEventListener('timeupdate', back);
-                        video.currentTime = 0;
-                      };
-                      video.addEventListener('timeupdate', back);
-                      video.currentTime = 1e101;
-                    }
-                  }}
-                  onDurationChange={(e) => {
-                    const length = e.currentTarget.duration;
-                    if (Number.isFinite(length) && length > 0) setLengthSeconds(length);
-                  }}
-                  onEnded={() => {
-                    if (part + 1 < parts) void play(part + 1);
-                  }}
-                  className="max-h-[70vh] w-full"
-                  // Without this the player simply stalls, which reads as a
-                  // recording that was never saved. The message names what the
-                  // browser actually reported rather than guessing at expiry —
-                  // the link lasts two hours, so a failure seconds in is never
-                  // that, and saying so sent at least one investigation the
-                  // wrong way.
-                  onError={() => setError(describePlaybackError(videoRef.current))}
-                />
-              )}
-            </div>
+            {url && (
+              <AnnotatedVideoPlayer
+                src={url}
+                videoRef={videoRef}
+                autoPlay
+                containerClassName="overflow-hidden rounded-lg bg-black"
+                videoClassName="max-h-[70vh] w-full"
+                markers={timelineMarkers}
+                // Straight on to the next part. A recording is normally one
+                // file; it is several only where the candidate stopped sharing
+                // and started again, and the reviewer should not have to notice
+                // the join and press play.
+                onLoadedMetadata={(e) => {
+                  const video = e.currentTarget;
+                  // A new file starts at normal speed; carry the chosen one over to the next part.
+                  video.playbackRate = speed;
+                  if (Number.isFinite(video.duration) && video.duration > 0) {
+                    setLengthSeconds(video.duration);
+                  }
+                  // A browser-made recording carries no length, so the player reports Infinity and has no
+                  // seek bar to drag. Asking for a point far past the end makes it find the real end, after
+                  // which it can be scrubbed and started anywhere.
+                  if (video.duration === Infinity) {
+                    const back = () => {
+                      video.removeEventListener('timeupdate', back);
+                      video.currentTime = 0;
+                    };
+                    video.addEventListener('timeupdate', back);
+                    video.currentTime = 1e101;
+                  }
+                }}
+                onDurationChange={(e) => {
+                  const length = e.currentTarget.duration;
+                  if (Number.isFinite(length) && length > 0) setLengthSeconds(length);
+                }}
+                onEnded={() => {
+                  if (part + 1 < parts) void play(part + 1);
+                }}
+                // Without this the player simply stalls, which reads as a
+                // recording that was never saved. The message names what the
+                // browser actually reported rather than guessing at expiry —
+                // the link lasts two hours, so a failure seconds in is never
+                // that, and saying so sent at least one investigation the
+                // wrong way.
+                onError={() => setError(describePlaybackError(videoRef.current))}
+              />
+            )}
             {/* Skip controls. The browser's seek bar is hard to hit precisely on a long recording, so these
                 jump by fixed steps, and the speed makes a long sitting quicker to get through. */}
             {url && (

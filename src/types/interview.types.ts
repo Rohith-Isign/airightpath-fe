@@ -93,11 +93,19 @@ export interface InterviewEvaluation {
  * its own deadline, prompt and result, while a phase is a stretch within one
  * conversation.
  */
-export type InterviewRound = 'L2_TECHNICAL' | 'L3_BEHAVIORAL';
+export type InterviewRound = 'L2_TECHNICAL' | 'L3_ADVANCED_TECHNICAL' | 'L4_MANAGERIAL';
 
 export const INTERVIEW_ROUND_LABELS: Record<InterviewRound, string> = {
   L2_TECHNICAL: 'L2 — Technical',
-  L3_BEHAVIORAL: 'L3 — Behavioural',
+  L3_ADVANCED_TECHNICAL: 'L3 — Advanced Technical',
+  L4_MANAGERIAL: 'L4 — Managerial',
+};
+
+/** The short tag for a round: "L2", "L3", "L4". */
+export const INTERVIEW_ROUND_SHORT: Record<InterviewRound, string> = {
+  L2_TECHNICAL: 'L2',
+  L3_ADVANCED_TECHNICAL: 'L3',
+  L4_MANAGERIAL: 'L4',
 };
 
 /** How hard a round is pitched before the candidate has answered anything. */
@@ -219,6 +227,8 @@ export interface InterviewSchedule {
   deletedAt?: string;
   deletedBy?: string;
   deleteReason?: string;
+  movedToStrengthOutAt?: string;
+  strengthOutCandidateId?: string;
 }
 
 export interface StartInterviewRequest {

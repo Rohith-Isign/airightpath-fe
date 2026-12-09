@@ -22,6 +22,7 @@ import {
   Video,
   RotateCcw,
   Search,
+  Send,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -39,7 +40,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { jobService } from '@/services/job.service';
 import { jobApplicationService } from '@/services/job-application.service';
 import { interviewService } from '@/services/interview.service';
-import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
+import { INTERVIEW_ROUND_LABELS, INTERVIEW_ROUND_SHORT } from '@/types/interview.types';
 import { INTERVIEW_ROUNDS } from '@/utils/interview-standing.utils';
 import type { InterviewRound } from '@/types/interview.types';
 import { resumeService } from '@/services/resume.service';
@@ -244,13 +245,15 @@ const STAGE_ACTIONS: Record<string, BulkAction[]> = {
   L2_DONE: ['success', 'rejection'],
   L3_SENT: ['rejection'],
   L3_DONE: ['success', 'rejection'],
+  L4_SENT: ['rejection'],
+  L4_DONE: ['success', 'rejection'],
   SELECTED: ['rejection'],
 };
 
 /**
  * The one step that moves a candidate on from each stage: the button that is filled green, with the rest outlined.
  * Stages not listed have no next step for the admin to take (waiting on the candidate, or finished). The interview
- * buttons lead on their own where the next round is theirs: Exam Completed gives L2, L2 Done gives L3.
+ * buttons lead on their own where the next round is theirs: Exam Completed gives L2, L2 Done gives L3, L3 Done gives L4.
  */
 const NEXT_STEP: Record<string, BulkAction | 'assessment'> = {
   SHORTLISTED: 'ack',
@@ -258,7 +261,7 @@ const NEXT_STEP: Record<string, BulkAction | 'assessment'> = {
   ACKNOWLEDGED_BACK: 'reconfirmation',
   RECONFIRMED: 'assessment',
   INTERVIEW_COMPLETED: 'success',
-  L3_DONE: 'success',
+  L4_DONE: 'success',
 };
 
 /**
@@ -322,6 +325,7 @@ export function CandidateDetailsPage() {
   // Manual shortlist / referral validation in-flight flags
   const [shortlisting, setShortlisting] = useState(false);
   const [validatingReferral, setValidatingReferral] = useState(false);
+  const [movingToStrengthOut, setMovingToStrengthOut] = useState(false);
 
   // Resume viewer
   const [resumeView, setResumeView] = useState<{ url: string; name: string; type: string } | null>(null);
@@ -818,6 +822,80 @@ export function CandidateDetailsPage() {
     });
   }
 
+  const hasCompletedL1 = (email: string) => {
+    const standing = standings.get(email.toLowerCase());
+    return !!(standing?.aptitude.sat || standing?.coding.sat);
+  };
+
+  const hasCompletedInterview = (email: string) =>
+    !!interviewStandings
+      .get(email.toLowerCase())
+      ?.rounds.some((r) => r.state === 'completed');
+
+  const STRENGTHOUT_ELIGIBLE_STAGES: JobApplicationStatus[] = [
+    'EXAM_COMPLETED',
+    'L2_DONE' as JobApplicationStatus,
+    'L3_SENT' as JobApplicationStatus,
+    'L3_DONE' as JobApplicationStatus,
+    'L4_SENT' as JobApplicationStatus,
+    'L4_DONE' as JobApplicationStatus,
+    'INTERVIEW_COMPLETED',
+    'SELECTED',
+  ];
+
+  const canMoveCandidateToStrengthOut = (email: string, status?: string) =>
+    hasCompletedL1(email) ||
+    hasCompletedInterview(email) ||
+    STRENGTHOUT_ELIGIBLE_STAGES.includes(status as JobApplicationStatus);
+
+  async function handleMoveToStrengthOut(targetEmails?: string[]) {
+    if (!selectedPrefix) {
+      showToast(MESSAGES.admin.common.selectJobFirst, 'warning');
+      return;
+    }
+    const rawEmails = targetEmails ?? Array.from(selectedEmails);
+    if (rawEmails.length === 0) {
+      showToast(MESSAGES.admin.common.selectCandidate, 'warning');
+      return;
+    }
+    const statusByEmail = new Map(
+      candidates.map((c) => [getAppEmail(c).toLowerCase(), c.status]),
+    );
+    const eligible = rawEmails.filter((email) =>
+      canMoveCandidateToStrengthOut(email, statusByEmail.get(email.toLowerCase())),
+    );
+    if (eligible.length === 0) {
+      showToast(STRINGS.strengthOut.noneEligible, 'warning');
+      return;
+    }
+
+    setMovingToStrengthOut(true);
+    try {
+      const res = await interviewService.moveBatchToStrengthOut({
+        jobPrefix: selectedPrefix,
+        emails: eligible,
+      });
+      const movedCount = res.data?.movedCount ?? 0;
+      const failedCount = res.data?.failedCount ?? 0;
+      if (failedCount === 0) {
+        showToast(STRINGS.strengthOut.movedBatchSuccess(movedCount), 'success');
+      } else if (movedCount === 0) {
+        const firstErr = res.data?.results?.find((r) => r.status === 'FAILED')?.message;
+        showToast(firstErr || STRINGS.strengthOut.moveBatchFailed, 'error');
+      } else {
+        showToast(STRINGS.strengthOut.movedBatchPartial(movedCount, failedCount), 'warning');
+      }
+      if (!targetEmails) {
+        setSelectedEmails(new Set());
+      }
+      reloadInterviews();
+    } catch {
+      // Error toast auto-handled by interceptor
+    } finally {
+      setMovingToStrengthOut(false);
+    }
+  }
+
   /**
    * The success toast, which for an interview says how many were booked and how
    * many were left alone — "Assign Interview sent" over a selection of five that
@@ -1175,15 +1253,18 @@ export function CandidateDetailsPage() {
                   // yet; on L3 Sent / L3 Done both rounds have been booked. The selection can add to that, not take away.
                   const phaseHasRound =
                     round === 'L2_TECHNICAL'
-                      ? (['L2_SENT', 'L2_DONE', 'L3_SENT', 'L3_DONE'] as string[]).includes(activeStage)
-                      : (['L3_SENT', 'L3_DONE'] as string[]).includes(activeStage);
+                      ? (['L2_SENT', 'L2_DONE', 'L3_SENT', 'L3_DONE', 'L4_SENT', 'L4_DONE'] as string[]).includes(activeStage)
+                      : round === 'L3_ADVANCED_TECHNICAL'
+                        ? (['L3_SENT', 'L3_DONE', 'L4_SENT', 'L4_DONE'] as string[]).includes(activeStage)
+                        : (['L4_SENT', 'L4_DONE'] as string[]).includes(activeStage);
                   const again = phaseHasRound || selectionHasRound(round);
                   const editing = selectionHasPendingRound(round);
-                  const short = round === 'L2_TECHNICAL' ? 'L2' : 'L3';
+                  const short = INTERVIEW_ROUND_SHORT[round];
                   // The step that follows the phase being looked at leads: L2 once the exam is done, L3 once L2 is.
                   const isNextStep =
                     (round === 'L2_TECHNICAL' && activeStage === ('EXAM_COMPLETED' as JobApplicationStatus)) ||
-                    (round === 'L3_BEHAVIORAL' && activeStage === ('L2_DONE' as JobApplicationStatus));
+                    (round === 'L3_ADVANCED_TECHNICAL' && activeStage === ('L2_DONE' as JobApplicationStatus)) ||
+                    (round === 'L4_MANAGERIAL' && activeStage === ('L3_DONE' as JobApplicationStatus));
                   return (
                     <Button
                       key={round}
@@ -1222,6 +1303,20 @@ export function CandidateDetailsPage() {
                   onClick={handleViewResults}
                 >
                   {STRINGS.candidatesAdmin.viewAssessmentResults}
+                </Button>
+              )}
+              {(STRENGTHOUT_ELIGIBLE_STAGES.includes(activeStage) ||
+                selectedEmailList.some((e) => hasCompletedL1(e) || hasCompletedInterview(e))) && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={movingToStrengthOut}
+                  leftIcon={<Send size={16} />}
+                  onClick={() => handleMoveToStrengthOut()}
+                  title={STRINGS.strengthOut.tooltipBatch}
+                >
+                  {STRINGS.strengthOut.moveButton}
+                  {selectedEmails.size > 0 ? ` (${selectedEmails.size})` : ''}
                 </Button>
               )}
               {trailingActions.map(renderBulkAction)}
@@ -1430,6 +1525,12 @@ export function CandidateDetailsPage() {
               ? handleViewInterviewResult
               : undefined
           }
+          onMoveToStrengthOut={
+            canMoveCandidateToStrengthOut(getAppEmail(selectedCandidate), selectedCandidate.status)
+              ? (c) => handleMoveToStrengthOut([getAppEmail(c)])
+              : undefined
+          }
+          movingToStrengthOut={movingToStrengthOut}
         />
       )}
 

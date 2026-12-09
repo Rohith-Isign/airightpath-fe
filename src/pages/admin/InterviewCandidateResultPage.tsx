@@ -12,6 +12,7 @@ import {
   Loader2,
   RefreshCw,
   MessageSquare,
+  Play,
   Shield,
   ShieldAlert,
   Users,
@@ -24,6 +25,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { RecordingPlayerButton } from '@/components/admin/RecordingPlayerButton';
+import { MoveToStrengthOutButton } from '@/components/admin/MoveToStrengthOutButton';
 import {
   InterviewRemovalNotice,
   InterviewResultRemoveButton,
@@ -41,6 +43,8 @@ import { SkillLevelMatrix } from '@/components/admin/result/SkillLevelMatrix';
 import { ImprovementPlan } from '@/components/admin/result/ImprovementPlan';
 import { ProctoringCaptures } from '@/components/admin/result/ProctoringCaptures';
 import { MobileCaptures } from '@/components/admin/result/MobileCaptures';
+import { TranscriptClipModal } from '@/components/admin/result/TranscriptClipModal';
+import { availableRecordingKinds, buildTranscriptQaSegments } from '@/utils/transcript-video.utils';
 import { CodeBlock } from '@/components/interview/CodeBlock';
 import { InterviewReviewPanel } from '@/components/admin/InterviewReviewPanel';
 import { InterviewSubmissionInfo } from '@/components/admin/result/InterviewSubmissionInfo';
@@ -74,8 +78,8 @@ import type {
 import { scorePercent } from '@/utils/format.utils';
 import { missedReason } from '@/utils/score.utils';
 
-/** Pipeline order. L2 precedes L3 however the rows happen to be dated. */
-const ROUND_ORDER: InterviewRound[] = ['L2_TECHNICAL', 'L3_BEHAVIORAL'];
+/** Pipeline order. L2 precedes L3, and L3 precedes L4, however the rows happen to be dated. */
+const ROUND_ORDER: InterviewRound[] = ['L2_TECHNICAL', 'L3_ADVANCED_TECHNICAL', 'L4_MANAGERIAL'];
 
 type Tab = 'overview' | InterviewRound;
 
@@ -1013,7 +1017,14 @@ function AttemptSection({
             )}
           </div>
           {schedule.recordReferences ? (
-            <RecordingPlayerButton scheduleId={schedule.id} kind="camera" label={STRINGS.candidateResult.camera} />
+            <RecordingPlayerButton
+              scheduleId={schedule.id}
+              kind="camera"
+              label={STRINGS.candidateResult.camera}
+              transcript={attempt.transcript}
+              scheduleStartedAt={schedule.startedAt}
+              endedAt={schedule.endedAt}
+            />
           ) : (
             <MissingRecording
               label={STRINGS.candidateResult.camera}
@@ -1023,7 +1034,14 @@ function AttemptSection({
             />
           )}
           {schedule.screenRecordReferences ? (
-            <RecordingPlayerButton scheduleId={schedule.id} kind="screen" label={STRINGS.candidateResult.sharedScreen} />
+            <RecordingPlayerButton
+              scheduleId={schedule.id}
+              kind="screen"
+              label={STRINGS.candidateResult.sharedScreen}
+              transcript={attempt.transcript}
+              scheduleStartedAt={schedule.startedAt}
+              endedAt={schedule.endedAt}
+            />
           ) : (
             <MissingRecording
               label={STRINGS.candidateResult.sharedScreen}
@@ -1043,7 +1061,14 @@ function AttemptSection({
                 (event.details ?? '').toLowerCase().startsWith('mobile recording'),
             )) &&
             (schedule.mobileRecordReferences ? (
-              <RecordingPlayerButton scheduleId={schedule.id} kind="mobile" label={STRINGS.candidateResult.phone} />
+              <RecordingPlayerButton
+                scheduleId={schedule.id}
+                kind="mobile"
+                label={STRINGS.candidateResult.phone}
+                transcript={attempt.transcript}
+                scheduleStartedAt={schedule.startedAt}
+                endedAt={schedule.endedAt}
+              />
             ) : (
               <MissingRecording
                 label={STRINGS.candidateResult.phone}
@@ -1056,6 +1081,7 @@ function AttemptSection({
               works out that a sitting is a duplicate or a test run — having
               to go back to the list to act on it is how they end up not
               acting on it. Soft and audited either way. */}
+          <MoveToStrengthOutButton interview={schedule} onMoved={() => onRefresh()} variant="primary" />
           {!schedule.deletedAt && (
             <InterviewResultRemoveButton interview={schedule} onRemoved={onRemoved} />
           )}
@@ -1093,10 +1119,27 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
     () => new Map((evaluation?.answerNotes ?? []).map((n) => [n.questionNumber, n])),
     [evaluation?.answerNotes],
   );
-  const isTechnicalRound = roundKeyOf(schedule) === 'L2_TECHNICAL';
+  const isTechnicalRound = roundKeyOf(schedule) !== 'L4_MANAGERIAL';
+  const recordingKinds = useMemo(() => availableRecordingKinds(schedule), [schedule]);
+  const { segmentsByQuestionId, orderedSegments } = useMemo(
+    () => buildTranscriptQaSegments(transcript, schedule.endedAt),
+    [transcript, schedule.endedAt],
+  );
+  const [playingQuestionId, setPlayingQuestionId] = useState<number | null>(null);
 
   return (
     <div className="space-y-6">
+      <TranscriptClipModal
+        isOpen={playingQuestionId !== null}
+        scheduleId={schedule.id}
+        scheduleStartedAt={schedule.startedAt}
+        availableKinds={recordingKinds}
+        segments={orderedSegments}
+        activeQuestionId={playingQuestionId}
+        notesByQuestion={notesByQuestion}
+        onSelectQuestion={setPlayingQuestionId}
+        onClose={() => setPlayingQuestionId(null)}
+      />
       {/* How it ended, first, because it changes how everything below reads.
           This replaces a red banner that fired for one of the six completion
           reasons — the other five ended an interview just as consequentially
@@ -1109,7 +1152,7 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
 
       {/* ── Scores by area ──────────────────────────────────────────── */}
       {/* First, because the verdict is what a reviewer came for; the evidence (proctoring, transcript) supports it
-          below. L2 gets the domain report; the behavioural round keeps its own area list. */}
+          below. L2 and L3 get the domain report; the managerial round keeps its own area list. */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
@@ -1293,6 +1336,9 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
                   entry={entry}
                   scheduleId={schedule.id}
                   onReviewed={onReviewed}
+                  questionNumber={segmentsByQuestionId.get(entry.id)?.questionNumber}
+                  hasAnyRecording={recordingKinds.length > 0}
+                  onPlayQuestion={entry.role === 'INTERVIEWER' ? setPlayingQuestionId : undefined}
                   note={
                     entry.role === 'CANDIDATE' ? notesByQuestion.get(answerNumbers.get(entry.id) ?? -1) : undefined
                   }
@@ -1599,11 +1645,17 @@ function TranscriptTurn({
   note,
   scheduleId,
   onReviewed,
+  questionNumber,
+  hasAnyRecording = false,
+  onPlayQuestion,
 }: Readonly<{
   entry: VoiceConversationEntryDTO;
   note?: { gotRight: string; missed: string };
   scheduleId: number;
   onReviewed: (entry: VoiceConversationEntryDTO) => void;
+  questionNumber?: number;
+  hasAnyRecording?: boolean;
+  onPlayQuestion?: (questionId: number) => void;
 }>) {
   const isCandidate = entry.role === 'CANDIDATE';
   const probeLabel = entry.turnKind ? TURN_KIND_LABELS[entry.turnKind] : undefined;
@@ -1630,30 +1682,48 @@ function TranscriptTurn({
         {/* Why the interview doubled back, and onto what. Without these a
             reviewer reads three questions on hash maps and cannot tell a
             deliberate probe from the model losing the thread. */}
-        {!isCandidate && (probeLabel || entry.topic || entry.level || isCodingQuestion) && (
-          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-            {entry.level && (
-              <Badge variant={LEVEL_VARIANT[entry.level]} size="sm">
-                {STRINGS.technicalReport.levelNames[entry.level]}
-              </Badge>
-            )}
-            {isCodingQuestion && (
-              <Badge variant="info" size="sm">
-                {STRINGS.technicalReport.codingQuestion}
-              </Badge>
-            )}
-            {probeLabel && (
-              <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--textSecondary)]">
-                {probeLabel}
-              </span>
-            )}
-            {/* The evaluation category the interviewer filed this under: a domain, not the kind of question. */}
-            {entry.topic && (
-              <span className="text-[10px] uppercase tracking-wider text-[var(--textTertiary)]">
-                {entry.skill ? `Skill: ${entry.skill} · ` : ''}
-                {entry.competency ? `Tests: ${entry.competency} · ` : ''}
-                {STRINGS.technicalReport.domainLabel}: {entry.topic}
-              </span>
+        {!isCandidate && (
+          <div className="mb-1.5 flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {entry.level && (
+                <Badge variant={LEVEL_VARIANT[entry.level]} size="sm">
+                  {STRINGS.technicalReport.levelNames[entry.level]}
+                </Badge>
+              )}
+              {isCodingQuestion && (
+                <Badge variant="info" size="sm">
+                  {STRINGS.technicalReport.codingQuestion}
+                </Badge>
+              )}
+              {probeLabel && (
+                <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--textSecondary)]">
+                  {probeLabel}
+                </span>
+              )}
+              {/* The evaluation category the interviewer filed this under: a domain, not the kind of question. */}
+              {entry.topic && (
+                <span className="text-[10px] uppercase tracking-wider text-[var(--textTertiary)]">
+                  {entry.skill ? `Skill: ${entry.skill} · ` : ''}
+                  {entry.competency ? `Tests: ${entry.competency} · ` : ''}
+                  {STRINGS.technicalReport.domainLabel}: {entry.topic}
+                </span>
+              )}
+            </div>
+            {onPlayQuestion && (
+              <button
+                type="button"
+                onClick={() => onPlayQuestion(entry.id)}
+                disabled={!hasAnyRecording}
+                title={
+                  hasAnyRecording
+                    ? STRINGS.candidateResult.transcriptVideo.playQuestionHint(questionNumber ?? 1)
+                    : STRINGS.candidateResult.transcriptVideo.noRecordingHint
+                }
+                className="inline-flex flex-shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--cardBg)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)] shadow-sm transition-colors hover:bg-[var(--primary)] hover:text-white disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-[var(--cardBg)] disabled:hover:text-[var(--primary)]"
+              >
+                <Play size={11} className="fill-current" />
+                <span>{STRINGS.candidateResult.transcriptVideo.playButton}</span>
+              </button>
             )}
           </div>
         )}

@@ -546,6 +546,53 @@
     background: var(--bgSubtle, var(--surface1));
     color: var(--accentPrimary, var(--primary));
   }
+
+  /* ------------------------------------------------------------------
+     StrengthOut Integration Actions & Results Table Utilities
+     ------------------------------------------------------------------ */
+  .strengthout-moved-btn {
+    @apply border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300;
+  }
+
+  .strengthout-moved-icon {
+    @apply text-emerald-600 dark:text-emerald-400;
+  }
+
+  .results-actions-group {
+    @apply flex items-center gap-1 flex-wrap;
+  }
+
+  .results-mobile-actions {
+    @apply flex items-center gap-2;
+  }
+
+  .results-action-btn {
+    @apply px-2;
+  }
+
+  .results-col-email {
+    width: 24%;
+  }
+
+  .results-col-aptitude {
+    width: 15%;
+  }
+
+  .results-col-coding {
+    width: 16%;
+  }
+
+  .results-col-overall {
+    width: 16%;
+  }
+
+  .results-col-submitted {
+    width: 12%;
+  }
+
+  .results-col-actions {
+    width: 17%;
+  }
 }
 
 /* ============================================================================

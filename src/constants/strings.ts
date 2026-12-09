@@ -22,6 +22,7 @@ export const STRINGS = {
     startInterview: 'Start Interview',
     continueInterview: 'Continue Interview',
     notOpenYet: 'Not open yet',
+    tryDemo: 'Try Demo',
   },
 
   /** The candidate's "My Interviews" list. */
@@ -89,7 +90,7 @@ export const STRINGS = {
      *
      * Ack Back is named after the status, not the action waiting on it: calling it "Reconfirm" put three different
      * things called reconfirm on one screen. "Interview Sent", not "Interview": a candidate lands there because an
-     * interview was booked and mailed to them, the mirror of "Exam Sent". L2 and L3 are phases derived from each
+     * interview was booked and mailed to them, the mirror of "Exam Sent". L2, L3 and L4 are phases derived from each
      * candidate's interviews, one tab per round.
      */
     stages: {
@@ -106,6 +107,8 @@ export const STRINGS = {
       L2_DONE: 'L2 Done',
       L3_SENT: 'L3 Sent',
       L3_DONE: 'L3 Done',
+      L4_SENT: 'L4 Sent',
+      L4_DONE: 'L4 Done',
       SELECTED: 'Selected',
       REJECTED: 'Rejected',
     } as Record<string, string>,
@@ -784,6 +787,26 @@ export const STRINGS = {
       wpm: (value: number) => `${value} WPM`,
       confidence: (value: number) => `${value}% confidence`,
     },
+    transcriptVideo: {
+      playButton: 'Play',
+      playQuestionHint: (n: number) => `Play video for Question ${n} and its answer`,
+      noRecordingHint: 'No video recording stored for this interview',
+      modalTitle: (n: number) => `Question ${n} — Video & Response`,
+      questionHeading: 'Interviewer Question',
+      responseHeading: 'Candidate Response',
+      noResponseYet: 'No candidate response recorded for this question.',
+      skippedResponse: 'Candidate skipped this question (no response).',
+      jumpToStart: (time: string) => `Jump to Q start (${time})`,
+      pauseAtEnd: 'Pause at end of this Q&A',
+      segmentWindow: (start: string, end?: string | null) =>
+        end ? `Q&A segment: ${start} – ${end}` : `Q&A starts at ${start}`,
+      reachedEnd: (n: number) => `Reached the end of Question ${n}'s answer.`,
+      replayQuestion: (n: number) => `Replay Q${n}`,
+      continueFull: 'Continue full video',
+      prevQuestion: 'Previous Question',
+      nextQuestion: 'Next Question',
+      timestampUnavailable: 'Exact timestamp unavailable — playing from start of recording.',
+    },
   },
 
   /** Candidate → the live interview screen. */
@@ -969,6 +992,125 @@ export const STRINGS = {
     },
     copied: 'Copied',
     copy: 'Copy',
+    demo: {
+      title: 'Practice Demo Interview (Recommended)',
+      subtitle:
+        'Try a 2-minute interactive walkthrough of the real interview screen — test your speaker, microphone, UI buttons, and (for L2/L3) the coding notepad before starting.',
+      startButton: 'Take 2-Min Demo First',
+      skipButton: 'Skip Demo',
+      skippedNote: 'Demo skipped. You can still launch it anytime from My Interviews before you begin.',
+      completedBadge: 'Demo Completed',
+      reopenButton: 'Practice Demo Again',
+    },
+  },
+
+  /** Candidate → interactive pre-interview demo & UI walkthrough. */
+  demoInterview: {
+    badge: 'Demo Practice',
+    notScoredBadge: 'Not Scored · Not Recorded',
+    roundSubtitle: (roundLabel: string, jobPrefix?: string) =>
+      jobPrefix ? `${roundLabel} · ${jobPrefix}` : roundLabel,
+    questionProgress: (current: number, total: number) => `Step ${current} of ${total}`,
+    uiTourButton: 'UI Guide',
+    exitDemo: 'Exit Demo',
+    proceedReal: 'Start Real Interview',
+    backToPreStart: 'Back to Instructions',
+    backToInterviews: 'Back to My Interviews',
+    practiceAgain: 'Practice Again',
+    skipQuestion: 'Next Demo Question',
+    finishDemo: 'Finish Demo',
+    demoInterviewerSuffix: ' (Demo)',
+    fallbackLoadNotice: 'Using built-in demo questions with browser voice (live TTS unavailable).',
+    pasteBlockedInfo: 'Demo tip: Copy & paste is disabled inside the coding notepad in the real interview.',
+    coach: {
+      hideTips: 'Hide tips',
+      showTips: 'Show tips',
+      listeningTitle: 'Step: Listen to the Interviewer',
+      listeningBody:
+        'The AI orb glows purple while speaking and your microphone stays locked. Wait until the question finishes.',
+      readyVoiceTitle: 'Step: Tap "Start answering" to Speak',
+      readyVoiceBody:
+        'Click the green Start answering button below to turn on your microphone and answer, or click Hear it again to replay the audio.',
+      activeFeatureBadge: 'Active Control',
+      readyCodingTitle: 'Step: Write in the Coding Notepad',
+      readyCodingBody:
+        'Type your code or pseudocode inside this Notepad (copy-paste is disabled). Start typing a few lines to unlock Submit.',
+      readyCodingSubmitTitle: 'Step: Submit Code or Explain Aloud',
+      readyCodingSubmitBody:
+        'Click Submit here (or in the top bar) to send your code — or tap Start answering below first to explain your approach out loud.',
+      recordingTitle: 'Step: Speak Clearly, Then Tap "Stop & submit"',
+      recordingBody:
+        'Watch the green microphone bar move as you talk in English. When you are done, click Stop & submit.',
+      processingTitle: 'Step: Transcribing Your Answer',
+      processingBody:
+        'Converting your spoken audio into text so you can verify your microphone and speech clarity.',
+      reviewTitle: 'Step: Check Your Answer — "Record again" & "Edit"',
+      reviewBody:
+        'See what was heard from your mic! Click "Record again" to discard and re-speak (allowed once per question), click "Edit" to fix speech-to-text typos, or click "Send now". (In the real interview this auto-sends in 5s.)',
+      reviewEditTitle: 'Step: Edit Your Transcribed Text',
+      reviewEditBody:
+        'Fix any misheard words here (up to the character limit shown below; paste is blocked). Click "Send" when ready, or "Record again" to re-speak your answer.',
+    },
+    tour: {
+      stepOf: (step: number, total: number) => `Guide ${step} of ${total}`,
+      back: 'Back',
+      next: 'Next',
+      skipTour: 'Skip Guide',
+      startPractice: 'Start Practicing',
+      steps: {
+        welcomeTitle: 'Welcome to the Interview Screen Demo',
+        welcomeBody:
+          'This screen looks and works just like your real L2/L3/L4 interview, except nothing is scored, saved, or proctored. Let us walk you through every button and panel before you practice.',
+        topBarTitle: 'Top Bar — Status, Timer & Rules',
+        topBarBody:
+          'At the top you will see the active round, question counter (Q: 1), elapsed timer, connection status, and warning count. Use "Rules" anytime to review guidelines, or "End" only if you want to finish early.',
+        avatarTitle: 'AI Interviewer Presence',
+        avatarBody:
+          'This orb shows what the AI interviewer is doing: Purple means Speaking (listen while your mic stays locked), Green means Listening to you, and Amber means Thinking about your answer.',
+        chatTitle: 'Conversation & Questions',
+        chatBody:
+          'Every question asked by the AI and every answer (or code snippet) you submit appears here as a readable transcript.',
+        controlsTitle: 'Voice Controls & Replay',
+        controlsBody:
+          'Once the AI finishes speaking, click "Start answering" to record your voice, or "Hear it again" to replay the question. While recording, watch the green mic bar and click "Stop & submit" when finished.',
+        reviewTitle: '5-Second Answer Review',
+        reviewBody:
+          'After you stop recording, your transcribed text appears for 5 seconds so you can catch speech-to-text typos. You can click "Edit", "Re-record", or "Send now" before it sends automatically.',
+        codingTitle: 'Coding Notepad (L2 / L3 Technical)',
+        codingBody:
+          'On L2 and L3 coding questions, a dark Notepad opens below the chat. Write code or pseudocode in any language (copy-paste is blocked), optionally explain it aloud, and click "Submit" in the notepad header or top bar.',
+        behavioralTitle: 'STAR Format Tips (L4 Managerial)',
+        behavioralBody:
+          'In the L4 round there is no coding notepad. Structure your spoken answers using STAR — Situation, Task, Action, and Result — for clear, complete responses.',
+        sidebarTitle: 'Right Sidebar — Proctoring Previews',
+        sidebarBody:
+          'During the real interview, this panel shows your Shared Screen, live Camera preview, and paired Phone Camera status so you can verify everything is active.',
+      },
+    },
+    sidebar: {
+      previewNote: 'Preview only — nothing is recorded or uploaded during the demo.',
+      sharedScreenPlaceholder: 'In the real interview, your shared entire screen preview appears here.',
+      cameraActive: 'Local preview active (not recorded)',
+      cameraUnavailable: 'Camera preview unavailable — check permissions on the instructions screen.',
+      phonePlaceholder: 'If you pair a phone before starting, its connection status appears here.',
+    },
+    summary: {
+      title: 'Demo Complete — You Are Ready!',
+      subtitle: 'Here is how your audio and interview controls performed during practice:',
+      audioCheckLabel: 'Speaker / AI Voice',
+      audioPlayedOk: 'Question audio played. Make sure your volume is comfortable.',
+      audioFallbackOk: 'Browser voice playback worked cleanly.',
+      micCheckLabel: 'Microphone & Speech-to-Text',
+      micGood: (words: number) => `Clear speech captured (${words} words transcribed).`,
+      micLowVoice: 'Voice level sounded low — sit closer to your microphone or raise input volume.',
+      micEmpty: 'No words were transcribed for a spoken reply — verify your default microphone before starting.',
+      micSkipped: 'You stepped through without a live voice recording. Test speaking once if unsure.',
+      micForeign: (lang: string) =>
+        `Detected speech in ${lang}. Remember to answer in English during the real interview.`,
+      codingCheckLabel: 'L2 / L3 Coding Notepad',
+      codingTested: 'Tested typing and submitting in the Coding Notepad.',
+      codingNotTested: 'You can try typing in the Coding Notepad on Question 2 before starting.',
+    },
   },
 
   /** The rules list shown before and during an interview. */
@@ -1012,5 +1154,34 @@ export const STRINGS = {
     satisfactory: 'Adequate understanding of the fundamentals, but inconsistent depth or application.',
     needsImprovement: 'Partial understanding; significant gaps for the demands of the role.',
     poor: 'Little evidence of the required knowledge; answers were incorrect, very limited or missing.',
+  },
+
+  /** RightPath → StrengthOut candidate sync buttons, tooltips, and feedback messages. */
+  strengthOut: {
+    moveButton: 'Move to StrengthOut',
+    movedButton: 'Moved to StrengthOut',
+    movingButton: 'Moving…',
+    shortMoveLabel: 'Move',
+    shortStrengthOutLabel: 'StrengthOut',
+    tooltipDefault: (roundTag: string) =>
+      `Move candidate profile, ${roundTag} interview results & stored videos to StrengthOut`,
+    tooltipMoved: (when: string) =>
+      `Moved to StrengthOut on ${when}. Click to re-sync.`,
+    tooltipBatch:
+      'Push selected candidates with completed L1 Assessment or L2/L3/L4 interviews to StrengthOut',
+    tooltipL1: 'Move candidate L1 Assessment report to StrengthOut',
+    movedSuccessSingle: (roundTag: string) =>
+      `Candidate profile, ${roundTag} results & videos moved to StrengthOut.`,
+    movedL1Success: 'L1 Assessment report moved to StrengthOut.',
+    movedL1CandidateSuccess: (email: string) =>
+      `Moved ${email}'s L1 Assessment report to StrengthOut.`,
+    movedBatchSuccess: (count: number) =>
+      `Moved ${count} candidate${count === 1 ? '' : 's'} (L1/L2/L3/L4 results & profile) to StrengthOut.`,
+    movedBatchPartial: (moved: number, failed: number) =>
+      `Moved ${moved} to StrengthOut; ${failed} failed.`,
+    moveFailed: 'Failed to move candidate to StrengthOut.',
+    moveBatchFailed: 'Failed to move selected candidate(s) to StrengthOut.',
+    noneEligible:
+      'Only candidates who have completed L1 Assessment or L2/L3/L4 interviews can be moved to StrengthOut.',
   },
 } as const;

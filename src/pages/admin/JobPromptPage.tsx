@@ -78,16 +78,25 @@ const PROMPT_TABS: PromptTab[] = [
     promptType: 'INTERVIEW_L2_TECHNICAL',
     promptStage: 'START',
     description:
-      'System prompt for the L2 technical interview, sent at the start of the round. Until this job has its own, the built-in default is used.',
+      'System prompt for the L2 technical interview (basic to intermediate, kept under about 90 minutes), sent at the start of the round. Until this job has its own, the built-in default is used.',
     placeholders: [...JOB_PLACEHOLDERS, '{{email}}', '{{interviewerName}}', '{{categories}}'],
   },
   {
     key: 'interview-l3-start',
-    label: 'L3 Behavioural',
-    promptType: 'INTERVIEW_L3_BEHAVIORAL',
+    label: 'L3 Advanced Technical',
+    promptType: 'INTERVIEW_L3_ADVANCED_TECHNICAL',
     promptStage: 'START',
     description:
-      'System prompt for the L3 behavioural round, the one usually called the HR interview. Until this job has its own, the built-in default is used.',
+      'System prompt for the L3 advanced technical round: a deeper, expert-level interview with coding questions drawn from the job description, for candidates who passed L2. Until this job has its own, the built-in default is used.',
+    placeholders: [...JOB_PLACEHOLDERS, '{{email}}', '{{interviewerName}}', '{{categories}}'],
+  },
+  {
+    key: 'interview-l4-start',
+    label: 'L4 Managerial',
+    promptType: 'INTERVIEW_L4_MANAGERIAL',
+    promptStage: 'START',
+    description:
+      'System prompt for the L4 managerial round: behavioural, leadership and culture-fit questions, the one usually called the HR / manager interview. Until this job has its own, the built-in default is used.',
     placeholders: [...JOB_PLACEHOLDERS, '{{email}}', '{{interviewerName}}', '{{categories}}'],
   },
   {
@@ -102,10 +111,19 @@ const PROMPT_TABS: PromptTab[] = [
   {
     key: 'interview-l3-summary',
     label: 'L3 Evaluation',
-    promptType: 'INTERVIEW_L3_BEHAVIORAL',
+    promptType: 'INTERVIEW_L3_ADVANCED_TECHNICAL',
     promptStage: 'SUMMARY',
     description:
-      'Extra criteria for grading L3 behavioural interviews. Added to the built-in grader, so write criteria here and not a new output format.',
+      'Extra criteria for grading L3 advanced technical interviews, including whether the candidate is suitable for the role. Added to the built-in grader, so write criteria here and not a new output format.',
+    placeholders: [...JOB_PLACEHOLDERS],
+  },
+  {
+    key: 'interview-l4-summary',
+    label: 'L4 Evaluation',
+    promptType: 'INTERVIEW_L4_MANAGERIAL',
+    promptStage: 'SUMMARY',
+    description:
+      'Extra criteria for grading L4 managerial interviews. Added to the built-in grader, so write criteria here and not a new output format.',
     placeholders: [...JOB_PLACEHOLDERS],
   },
   {

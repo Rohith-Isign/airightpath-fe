@@ -1,8 +1,9 @@
 import { CandidateJourney } from '@/components/admin/CandidateJourney';
-import { Mail, Phone, Clock, CalendarClock, Briefcase, MapPin, CheckCircle, XCircle, FileText, Loader2, Eye, BarChart3, Video } from 'lucide-react';
+import { Mail, Phone, Clock, CalendarClock, Briefcase, MapPin, CheckCircle, XCircle, FileText, Loader2, Eye, BarChart3, Video, Send } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { STRINGS } from '@/constants/strings';
 import { ReferralFields } from '@/components/application/ReferralFields';
 import { CandidateExamAssignments } from './CandidateExamAssignments';
 import { CandidateInterviewSchedules } from './CandidateInterviewSchedules';
@@ -34,6 +35,11 @@ interface CandidateDetailModalProps {
    * would lead to an empty page.
    */
   onViewInterviewResult?: (candidate: JobApplicationDTO) => void;
+  /**
+   * Moves a candidate who has completed an L2 or L3 interview to StrengthOut.
+   */
+  onMoveToStrengthOut?: (candidate: JobApplicationDTO) => void;
+  movingToStrengthOut?: boolean;
   /**
    * The job being reviewed. Without it the assignments section cannot tell this
    * job's papers from another job's, so it is left out rather than shown wrong.
@@ -68,6 +74,8 @@ export function CandidateDetailModal({
   resumeLoading,
   onViewResult,
   onViewInterviewResult,
+  onMoveToStrengthOut,
+  movingToStrengthOut,
   jobPrefix,
 }: Readonly<CandidateDetailModalProps>) {
   const referralStatus = candidate.referralStatus?.toUpperCase();
@@ -99,6 +107,16 @@ export function CandidateDetailModal({
               onClick={() => onViewInterviewResult(candidate)}
             >
               View Interview Result
+            </Button>
+          )}
+          {onMoveToStrengthOut && (
+            <Button
+              variant="primary"
+              leftIcon={<Send size={16} />}
+              isLoading={movingToStrengthOut}
+              onClick={() => onMoveToStrengthOut(candidate)}
+            >
+              {STRINGS.strengthOut.moveButton}
             </Button>
           )}
           {/* Rejected candidates can be overruled — an ATS score is advice, and

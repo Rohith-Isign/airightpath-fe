@@ -16,7 +16,7 @@ import { interviewService } from '@/services/interview.service';
 import { MESSAGES } from '@/config/messages';
 import { INTERVIEW_ASSIGN_STAGES } from '@/utils/interview-assign-stages';
 import type { JobPostDTO, JobApplicationDTO } from '@/types/job.types';
-import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
+import { INTERVIEW_ROUND_LABELS, INTERVIEW_ROUND_SHORT } from '@/types/interview.types';
 import type { InterviewRound, InterviewSchedule } from '@/types/interview.types';
 import { formatScheduledDateTime } from '@/utils/format.utils';
 
@@ -62,7 +62,7 @@ export function InterviewSchedulerPage() {
   const [sendEmail, setSendEmail] = useState(handoff.sendEmail ?? true);
   /**
    * Which interview to book. L2 first because it is the round that follows the
-   * exam; L3 is scheduled after it, for candidates who passed.
+   * exam; L3 (advanced technical) and then L4 (managerial) are scheduled after it, for candidates who passed.
    */
   const [round, setRound] = useState<InterviewRound>(handoff.round ?? 'L2_TECHNICAL');
   /**
@@ -142,7 +142,7 @@ export function InterviewSchedulerPage() {
       .filter((x) => (x.round ?? 'L2_TECHNICAL') === round && (x.email ?? '').toLowerCase() === email.toLowerCase())
       .sort((a, b) => (b.id ?? 0) - (a.id ?? 0))[0];
     if (!mine) return '';
-    const short = round === 'L2_TECHNICAL' ? 'L2' : 'L3';
+    const short = INTERVIEW_ROUND_SHORT[round];
     if (mine.attemptStatus === 'COMPLETED') return `${short} finished`;
     if (mine.deadlineTime && isPast(mine.deadlineTime)) return `${short} missed (was due ${formatScheduledDateTime(mine.deadlineTime)})`;
     return mine.attemptStatus === 'IN_PROGRESS'
@@ -307,7 +307,7 @@ export function InterviewSchedulerPage() {
       <div>
         <h1 className="text-3xl font-bold text-[var(--text)]">Schedule Interview</h1>
         <p className="text-[var(--textSecondary)] mt-1">
-          Assign L2 or L3 AI interviews, or book a further attempt, for any candidate on the job
+          Assign L2, L3 or L4 AI interviews, or book a further attempt, for any candidate on the job
         </p>
       </div>
 
