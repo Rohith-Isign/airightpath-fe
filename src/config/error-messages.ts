@@ -42,6 +42,23 @@ const ERROR_MESSAGES: Record<string, string> = {
   // Files
   FILE_TOO_LARGE: 'That file is too large. Please choose a smaller file.',
   INVALID_FILE_TYPE: "That file type isn't supported. Please choose a different file.",
+  // Learning, Grow & Career (Phase 3)
+  LEARNING_ACCESS_DENIED:
+    'Access to this learning module has not been granted yet. Please check with your administrator after your results are reviewed.',
+  LEARNING_PLAN_NOT_FOUND:
+    'No personalized learning plan was found for this job yet. Complete an assessment or generate a plan from your results.',
+  LEARNING_TOPIC_NOT_FOUND:
+    'The selected learning topic could not be found. Please refresh your roadmap.',
+  LEARNING_AI_UNAVAILABLE:
+    'The AI Learning Tutor is temporarily unavailable. Your notes and progress are safe — please try again shortly.',
+  LEARNING_QUOTA_EXCEEDED:
+    'You have reached your current learning plan usage limit. Please try again later or contact your administrator.',
+  LEARNING_NOTE_SAVE_FAILED:
+    'Could not save your study note right now. Please try again.',
+  LEARNING_GROW_UNAVAILABLE:
+    'The AI Professor session is temporarily unavailable. Please try again in a moment.',
+  LEARNING_REASSESSMENT_FAILED:
+    'Could not evaluate your practice reassessment right now. Please try again.',
   // Network
   NETWORK_ERROR: 'Unable to connect. Please check your internet connection and try again.',
   TIMEOUT_ERROR: 'The request took too long. Please try again.',

@@ -9,6 +9,7 @@ import {
   UserCheck,
   MessageSquare,
   BookOpen,
+  ShieldCheck,
   Award,
   Library,
   FileSearch,
@@ -130,6 +131,11 @@ const adminNavItems: NavItem[] = [
     path: ROUTES.ADMIN.INTERVIEWS_RESULTS,
   },
   {
+    label: "Learning Access",
+    icon: <ShieldCheck size={18} />,
+    path: ROUTES.ADMIN.LEARNING_ACCESS,
+  },
+  {
     // A scoring sandbox: paste any job description, upload resumes, read the
     // scores. No job post, no applicants, nothing written to the pipeline.
     label: "Bulk ATS Check",
@@ -199,6 +205,16 @@ const candidateNavItems: NavItem[] = [
     label: "Results",
     icon: <Award size={18} />,
     path: ROUTES.CANDIDATE.RESULTS,
+  },
+  {
+    label: "Learning",
+    icon: <BookOpen size={18} />,
+    path: ROUTES.CANDIDATE.LEARN,
+    children: [
+      { label: "Learn", path: `${ROUTES.CANDIDATE.LEARN}?plan=learn` },
+      { label: "Grow", path: ROUTES.CANDIDATE.GROW },
+      { label: "Career", path: ROUTES.CANDIDATE.CAREER },
+    ],
   },
   {
     label: "Resume Management",
@@ -394,7 +410,6 @@ export function Sidebar({ environment = "prod" }: SidebarProps) {
           `}
         >
           {navItems.map((item) => {
-            const isActive = location.pathname === item.path;
             // One item carries one kind of count, so a single number and the
             // noun that goes with it is all the badge below needs.
             const pendingCount = item.showsPendingAssessments
@@ -406,6 +421,14 @@ export function Sidebar({ environment = "prod" }: SidebarProps) {
             // Children are only reachable while the rail shows labels. Collapsed,
             // the parent still navigates to its hub, which lists the same links.
             const hasChildren = !!item.children?.length && isExpanded;
+            const anyChildActive =
+              hasChildren &&
+              item.children!.some((child) =>
+                child.path.includes("?")
+                  ? `${location.pathname}${location.search}` === child.path
+                  : location.pathname === child.path,
+              );
+            const isActive = !anyChildActive && location.pathname === item.path;
             const isOpen = openGroups.includes(item.path);
             return (
               <li
@@ -415,7 +438,12 @@ export function Sidebar({ environment = "prod" }: SidebarProps) {
                 <div className={hasChildren ? "flex items-center gap-0.5" : ""}>
                 <Link
                   to={item.path}
-                  onClick={closeMobile}
+                  onClick={() => {
+                    if (hasChildren && !isOpen) {
+                      toggleGroup(item.path);
+                    }
+                    closeMobile();
+                  }}
                   onMouseEnter={() => setHoveredItem(item.path)}
                   onMouseLeave={() => setHoveredItem(null)}
                   className={`
@@ -507,7 +535,9 @@ export function Sidebar({ environment = "prod" }: SidebarProps) {
                 {hasChildren && isOpen && (
                   <ul className="mt-0.5 mb-1 ml-5 pl-3 border-l border-[var(--sidebarBorder,var(--border))] space-y-0.5">
                     {item.children!.map((child) => {
-                      const childActive = location.pathname === child.path;
+                      const childActive = child.path.includes("?")
+                        ? `${location.pathname}${location.search}` === child.path
+                        : location.pathname === child.path;
                       return (
                         <li key={child.path}>
                           {/* Group heading, not a link: it names the pair below
@@ -522,7 +552,8 @@ export function Sidebar({ environment = "prod" }: SidebarProps) {
                             onClick={closeMobile}
                             className={`
                               block rounded-xl px-2.5 py-2 text-[0.8125rem] tracking-[-0.01em] truncate
-                              transition-all duration-200
+                              transition-all duration-200 hover:translate-x-1
+                              hover:bg-[var(--sidebarItemHover,var(--bgOverlay,var(--surface1)))]
                               ${
                                 childActive
                                   ? "sidebar-nav-active text-[var(--sidebarTextActive)] font-semibold"
