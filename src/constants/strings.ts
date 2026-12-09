@@ -785,6 +785,26 @@ export const STRINGS = {
       wpm: (value: number) => `${value} WPM`,
       confidence: (value: number) => `${value}% confidence`,
     },
+    transcriptVideo: {
+      playButton: 'Play',
+      playQuestionHint: (n: number) => `Play video for Question ${n} and its answer`,
+      noRecordingHint: 'No video recording stored for this interview',
+      modalTitle: (n: number) => `Question ${n} — Video & Response`,
+      questionHeading: 'Interviewer Question',
+      responseHeading: 'Candidate Response',
+      noResponseYet: 'No candidate response recorded for this question.',
+      skippedResponse: 'Candidate skipped this question (no response).',
+      jumpToStart: (time: string) => `Jump to Q start (${time})`,
+      pauseAtEnd: 'Pause at end of this Q&A',
+      segmentWindow: (start: string, end?: string | null) =>
+        end ? `Q&A segment: ${start} – ${end}` : `Q&A starts at ${start}`,
+      reachedEnd: (n: number) => `Reached the end of Question ${n}'s answer.`,
+      replayQuestion: (n: number) => `Replay Q${n}`,
+      continueFull: 'Continue full video',
+      prevQuestion: 'Previous Question',
+      nextQuestion: 'Next Question',
+      timestampUnavailable: 'Exact timestamp unavailable — playing from start of recording.',
+    },
   },
 
   /** Candidate → the live interview screen. */
