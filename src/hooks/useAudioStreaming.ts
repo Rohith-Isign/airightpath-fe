@@ -518,8 +518,14 @@ export function useAudioStreaming(
   /** How many chunks have been sent for the answer just recorded. */
   const getSentChunkCount = useCallback(() => sentCountRef.current, []);
 
+  /** Reset per-answer counters after submission so stale counts never bleed into subsequent turns. */
+  const resetChunkCounters = useCallback(() => {
+    sentCountRef.current = 0;
+  }, []);
+
   return {
     getSentChunkCount,
+    resetChunkCounters,
     isRecording,
     audioLevel,
     lowVoice,

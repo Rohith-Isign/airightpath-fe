@@ -321,6 +321,8 @@ export interface VoiceStartResponse {
   expiresAt?: string;
   /** When the interview began, so a reloaded screen shows the true elapsed time. */
   startedAt?: string;
+  /** Server UTC timestamp when this response was generated, for clock-skew adjustment. */
+  serverTime?: string;
   firstQuestion: string;
   interviewerName: string;
   firstQuestionAudio: string | null; // base64 mp3
@@ -343,6 +345,9 @@ export interface VoiceSessionStatus {
   totalQuestionsAsked: number;
   warningCount: number;
   startedAt: string;
+  expiresAt?: string;
+  serverTime?: string;
+  completionReason?: string;
   interviewerName: string;
 }
 
@@ -522,10 +527,21 @@ export interface ResumeResponse {
   scheduleId?: number;
   currentQuestionIndex?: number;
   warningCount?: number;
+  interviewerName?: string;
+  reason?: string;
+  attemptStatus?: string;
+  completionReason?: string;
+  startedAt?: string;
+  expiresAt?: string;
+  serverTime?: string;
   conversationHistory?: Array<{
     role: string;
     content: string;
     timestamp: string;
+    codeContent?: string;
+    codeLanguage?: string;
+    codeOutput?: string;
+    turnKind?: string;
   }>;
 }
 
