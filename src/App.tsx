@@ -32,6 +32,7 @@ import { ResultsPage } from '@/pages/admin/ResultsPage';
 import { CandidateResultDetailPage } from '@/pages/admin/CandidateResultDetailPage';
 import { InterviewSchedulerPage } from '@/pages/admin/InterviewSchedulerPage';
 import { InterviewResultsPage } from '@/pages/admin/InterviewResultsPage';
+import { LearningAccessPage } from '@/pages/admin/LearningAccessPage';
 import { InterviewCandidateResultPage } from '@/pages/admin/InterviewCandidateResultPage';
 import { JobPromptPage } from '@/pages/admin/JobPromptPage';
 
@@ -58,6 +59,9 @@ import { InterviewPage } from '@/pages/candidate/InterviewPage';
 import { InterviewSummaryPage } from '@/pages/candidate/InterviewSummaryPage';
 import { ResultsListPage } from '@/pages/candidate/ResultsListPage';
 import { ResultDetailPage } from '@/pages/candidate/ResultDetailPage';
+import { LearnPage } from '@/pages/candidate/LearnPage';
+import { GrowPage } from '@/pages/candidate/GrowPage';
+import { CareerPage } from '@/pages/candidate/CareerPage';
 import MobileConnect from './pages/candidate/MobileConnect';
 // Public pages
 import { HomePage } from '@/pages/public/HomePage';
@@ -142,6 +146,7 @@ function App() {
         <Route path="assessments/results/:jobPrefix/:email" element={<CandidateResultDetailPage />} />
         <Route path="interviews/schedule" element={<InterviewSchedulerPage />} />
         <Route path="interviews/results" element={<InterviewResultsPage />} />
+        <Route path="learning-access" element={<LearningAccessPage />} />
         {/* Declared after the list so the bare path still matches it. */}
         <Route
           path="interviews/results/:jobPrefix/:email"
@@ -217,6 +222,9 @@ function App() {
         <Route path="interviews" element={<InterviewListPage />} />
         <Route path="results" element={<ResultsListPage />} />
         <Route path="results/:id" element={<ResultDetailPage />} />
+        <Route path="learn" element={<LearnPage />} />
+        <Route path="grow" element={<GrowPage />} />
+        <Route path="career" element={<CareerPage />} />
       </Route>
 
       {/* Error routes */}
