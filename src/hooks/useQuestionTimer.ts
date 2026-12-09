@@ -1,23 +1,34 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { APP_CONFIG } from '@/config/app.config';
+import { loadRecoveryState, saveRecoveryState } from '@/utils/interview-recovery.utils';
 import type { VoiceInterviewState } from '@/types/interview.types';
 
 interface UseQuestionTimerOptions {
   state: VoiceInterviewState;
   isPlaying: boolean;
   isCodingQuestion: boolean;
+  scheduleId?: number | null;
+  questionKey?: string | number;
   onTimeout: () => void;
   onMaxSkips: () => void;
 }
 
-export function useQuestionTimer({ state, isPlaying, isCodingQuestion, onTimeout, onMaxSkips }: UseQuestionTimerOptions) {
+export function useQuestionTimer({
+  state,
+  isPlaying,
+  isCodingQuestion,
+  scheduleId,
+  questionKey,
+  onTimeout,
+  onMaxSkips,
+}: UseQuestionTimerOptions) {
   const [secondsLeft, setSecondsLeft] = useState<number>(APP_CONFIG.INTERVIEW_QUESTION_TIMEOUT_SECONDS);
   const [consecutiveSkips, setConsecutiveSkips] = useState(0);
   const [isTimerActive, setIsTimerActive] = useState(false);
 
   const intervalRef = useRef<number | null>(null);
-  /** The seconds still to run, kept outside React state so the countdown can act on it without a state updater. */
-  const remainingRef = useRef(0);
+  /** Wall-clock deadline (epoch ms) so throttled background tabs cannot pause or stretch the question timer. */
+  const deadlineMsRef = useRef(0);
   /** Read at the moment the time runs out, so an interviewer who is speaking (or being replayed) is never skipped. */
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -42,38 +53,57 @@ export function useQuestionTimer({ state, isPlaying, isCodingQuestion, onTimeout
 
   const isCodingRef = useRef(isCodingQuestion);
   isCodingRef.current = isCodingQuestion;
+  const scheduleIdRef = useRef(scheduleId ?? null);
+  scheduleIdRef.current = scheduleId ?? null;
+  const questionKeyRef = useRef(questionKey);
+  questionKeyRef.current = questionKey;
 
   const startTimer = useCallback((seconds?: number) => {
     clearTimer();
-    const timeout = seconds ?? (isCodingRef.current
+    const defaultTimeout = isCodingRef.current
       ? APP_CONFIG.INTERVIEW_CODING_QUESTION_TIMEOUT_SECONDS
-      : APP_CONFIG.INTERVIEW_QUESTION_TIMEOUT_SECONDS);
-    remainingRef.current = timeout;
-    setSecondsLeft(timeout);
+      : APP_CONFIG.INTERVIEW_QUESTION_TIMEOUT_SECONDS;
+    const keyStr = questionKeyRef.current !== undefined ? String(questionKeyRef.current) : null;
+    const activeScheduleId = scheduleIdRef.current;
+
+    let deadlineMs = Date.now() + (seconds ?? defaultTimeout) * 1000;
+    if (seconds === undefined && activeScheduleId && keyStr !== null) {
+      const saved = loadRecoveryState(activeScheduleId)?.questionTimer;
+      if (saved && saved.key === keyStr && saved.deadlineMs > 0) {
+        deadlineMs = saved.deadlineMs;
+      } else {
+        saveRecoveryState(activeScheduleId, { questionTimer: { key: keyStr, deadlineMs } });
+      }
+    } else if (seconds !== undefined && activeScheduleId && keyStr !== null) {
+      saveRecoveryState(activeScheduleId, { questionTimer: { key: keyStr, deadlineMs } });
+    }
+
+    const initialRemaining = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+    deadlineMsRef.current = deadlineMs;
+    setSecondsLeft(initialRemaining);
     setIsTimerActive(true);
 
-    intervalRef.current = window.setInterval(() => {
-      remainingRef.current -= 1;
-      setSecondsLeft(Math.max(0, remainingRef.current));
-      if (remainingRef.current > 0) return;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((deadlineMsRef.current - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+      if (remaining > 0) return;
 
-      // The time given is up: say so once and stop. Restarting the countdown meant a question the candidate
-      // never answered was held open for ever, with the same reminder every few minutes. The page now moves the
-      // interview on, as an interviewer would when someone does not answer.
-      //
-      // Done here rather than inside a state updater: React may run an updater more than once, which could skip
-      // the question twice.
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
         intervalRef.current = null;
       }
       setIsTimerActive(false);
-      // Only a question that is waiting to be answered can run out of time. If the interviewer is speaking, as in a
-      // replay started the moment before, or the candidate has begun answering, the question is not skipped; the
-      // countdown starts again when the audio ends.
+      // Only a question that is waiting to be answered can run out of time.
       if (stateRef.current !== 'active' || isPlayingRef.current) return;
       window.setTimeout(() => onTimeoutRef.current(), 0);
-    }, 1000);
+    };
+
+    if (initialRemaining === 0) {
+      window.setTimeout(tick, 0);
+      return;
+    }
+
+    intervalRef.current = window.setInterval(tick, 500);
   }, [clearTimer]);
 
   const resetSkipCounter = useCallback(() => {

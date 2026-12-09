@@ -231,12 +231,15 @@ export const aiService = {
     return api.post<VoiceStartResponse>(ENDPOINTS.AI.VOICE_START, data);
   },
 
-  endVoiceInterview(scheduleId: number) {
+  endVoiceInterview(scheduleId: number, reason?: string) {
     // Says which window is ending it, so a window another one has replaced cannot end the interview there.
+    const params: Record<string, string> = {};
+    if (voiceSessionId) params.sessionId = voiceSessionId;
+    if (reason) params.reason = reason;
     return api.post<void>(
       ENDPOINTS.AI.VOICE_END(scheduleId),
       undefined,
-      voiceSessionId ? { params: { sessionId: voiceSessionId } } : undefined,
+      Object.keys(params).length > 0 ? { params } : undefined,
     );
   },
 
@@ -254,8 +257,11 @@ export const aiService = {
   },
 
   // Item 4: Resume endpoint
-  resumeVoiceInterview(scheduleId: number) {
-    return api.get<ResumeResponse>(ENDPOINTS.AI.VOICE_RESUME(scheduleId));
+  resumeVoiceInterview(scheduleId: number, timeoutMs?: number) {
+    return api.get<ResumeResponse>(
+      ENDPOINTS.AI.VOICE_RESUME(scheduleId),
+      timeoutMs ? { timeout: timeoutMs } : undefined,
+    );
   },
 
   compileCode(data: { code: string; language: string; stdin?: string }) {

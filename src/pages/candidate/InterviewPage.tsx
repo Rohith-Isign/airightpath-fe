@@ -21,9 +21,9 @@ import { useDevToolsDetection } from '@/hooks/useDevToolsDetection';
 import { usePageVisibility } from '@/hooks/usePageVisibility';
 import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
 import { extractApiError } from '@/services/api.service';
+import { aiService } from '@/services/ai.service';
 import { interviewWsService } from '@/services/interview-ws.service';
 import { interviewService } from '@/services/interview.service';
-import { parseServerInstant } from '@/utils/format.utils';
 import { AIAvatar } from '@/components/interview/AIAvatar';
 import { CodingEditor } from '@/components/interview/CodingEditor';
 import { Modal } from '@/components/ui/Modal';
@@ -38,9 +38,20 @@ import { MESSAGES } from '@/config/messages';
 import { InterviewPreStartScreen } from '@/components/interview/InterviewPreStartScreen';
 import { buildProctoringRules } from '@/components/interview/interview-rules';
 import { formatTimer } from '@/utils/format.utils';
+import { recordingSync, type RecordingUploadStatus } from '@/services/recording-sync.service';
+import {
+  clearActiveScheduleId,
+  clearRecoveryState,
+  computeServerClockOffsetMs,
+  getActiveScheduleId,
+  loadRecoveryState,
+  saveRecoveryState,
+  setActiveScheduleId,
+  toClientEpochMs,
+} from '@/utils/interview-recovery.utils';
 import type { InterviewSchedule } from '@/types/interview.types';
 
-type PostCompletionStep = 'ending' | 'uploading-screen' | 'done' | null;
+type PostCompletionStep = 'ending' | 'uploading-screen' | 'done' | 'failed' | null;
 
 
 /** Seconds as m:ss. */
@@ -55,10 +66,29 @@ export function InterviewPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
-  const [interview, setInterview] = useState<InterviewSchedule | undefined>(
-    (location.state as { interview?: InterviewSchedule })?.interview
-  );
+  const initialLocationInterview = (location.state as { interview?: InterviewSchedule })?.interview;
+  const [interview, setInterview] = useState<InterviewSchedule | undefined>(initialLocationInterview);
   const [loadingInterview, setLoadingInterview] = useState(false);
+  const [interviewLoadError, setInterviewLoadError] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<RecordingUploadStatus | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [retryingSubmitEnd, setRetryingSubmitEnd] = useState(false);
+  const pendingEndReasonRef = useRef<'CANDIDATE_ENDED' | 'TIMEOUT' | 'MAX_SKIPS'>('CANDIDATE_ENDED');
+  // Only block initial render with a spinner when we already know an active or pending-submit session may need recovery
+  const [checkingResume, setCheckingResume] = useState<boolean>(() => {
+    if (!initialLocationInterview?.id) return false;
+    if (initialLocationInterview.attemptStatus === 'IN_PROGRESS') return true;
+    const saved = loadRecoveryState(initialLocationInterview.id, user?.email);
+    return Boolean(saved?.pendingSubmitEnd || saved?.startedAtIso);
+  });
+  const [resumableSession, setResumableSession] = useState<{
+    questionsAnswered: number;
+    startedAt?: string;
+    expiresAt?: string;
+    serverTime?: string;
+  } | null>(null);
+  const [unrecoverableError, setUnrecoverableError] = useState<string | null>(null);
+  const completedResumeForRef = useRef<number | null>(null);
 
   // Voice interview hook
   const voiceInterview = useVoiceInterview();
@@ -100,6 +130,8 @@ export function InterviewPage() {
     state: voiceInterview.state,
     isPlaying: voiceInterview.isPlaying,
     isCodingQuestion: voiceInterview.isCodingQuestion,
+    scheduleId: voiceInterview.scheduleId ?? interview?.id ?? null,
+    questionKey: voiceInterview.questionsAsked,
     onTimeout: () => {
       // The time for this question has run out with no answer. Move on, as a person interviewing would: whatever is
       // in the editor is submitted as the answer, and with nothing there the question is skipped, and the AI
@@ -201,7 +233,9 @@ export function InterviewPage() {
     setStillThereOpen(true);
   };
   const stillThereCauseRef = useRef('no_response');
-  const runPostCompletionFlowRef = useRef<(skip: boolean) => void>(() => { });
+  const runPostCompletionFlowRef = useRef<
+    (skip: boolean, reason?: 'CANDIDATE_ENDED' | 'TIMEOUT' | 'MAX_SKIPS') => void
+  >(() => { });
 
   // How long the interview has been running. It only counts up: nothing ends the interview because of the time it
   // has taken. It ends when the interviewer has covered what it needs to, or when the candidate ends it.
@@ -455,21 +489,33 @@ export function InterviewPage() {
     checkPermissions();
   }, []);
 
-  // Instruction countdown
+  // Instruction countdown (skipped when resuming an IN_PROGRESS interview; wall-clock anchored)
+  const instructionDeadlineRef = useRef<number | null>(null);
+  const hasInstructionCountdown = instructionCountdown > 0;
   useEffect(() => {
-    if (voiceInterview.state !== 'pre-start') return;
-    if (instructionCountdown <= 0) return;
+    if (voiceInterview.state !== 'pre-start') {
+      instructionDeadlineRef.current = null;
+      return;
+    }
+    if (interview?.attemptStatus === 'IN_PROGRESS' || resumableSession || checkingResume || unrecoverableError) {
+      instructionDeadlineRef.current = null;
+      setInstructionCountdown(0);
+      return;
+    }
+    if (!hasInstructionCountdown) return;
+    if (instructionDeadlineRef.current == null) {
+      instructionDeadlineRef.current = Date.now() + APP_CONFIG.INTERVIEW_INSTRUCTION_COUNTDOWN_SECONDS * 1000;
+    }
     const timerId = window.setInterval(() => {
-      setInstructionCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerId);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      if (instructionDeadlineRef.current == null) return;
+      const left = Math.max(0, Math.ceil((instructionDeadlineRef.current - Date.now()) / 1000));
+      setInstructionCountdown(left);
+      if (left <= 0) {
+        clearInterval(timerId);
+      }
+    }, 500);
     return () => clearInterval(timerId);
-  }, [voiceInterview.state, instructionCountdown]);
+  }, [voiceInterview.state, interview?.attemptStatus, resumableSession, checkingResume, unrecoverableError, hasInstructionCountdown]);
 
   // Audio narration of instructions
   /** The narration, built from the rules as they are listed on screen. */
@@ -482,7 +528,15 @@ export function InterviewPage() {
   );
   const instructionAudioFiredRef = useRef(false);
   useEffect(() => {
-    if (voiceInterview.state !== 'pre-start') return;
+    if (
+      voiceInterview.state !== 'pre-start' ||
+      checkingResume ||
+      resumableSession ||
+      unrecoverableError ||
+      interview?.attemptStatus === 'IN_PROGRESS'
+    ) {
+      return;
+    }
     const timerId = window.setTimeout(() => {
       if (instructionAudioFiredRef.current) return;
       instructionAudioFiredRef.current = true;
@@ -496,7 +550,15 @@ export function InterviewPage() {
       instructionAudioFiredRef.current = false;
       stopInstruction();
     };
-  }, [voiceInterview.state, speakInstruction, stopInstruction]);
+  }, [
+    voiceInterview.state,
+    checkingResume,
+    resumableSession,
+    unrecoverableError,
+    interview?.attemptStatus,
+    speakInstruction,
+    stopInstruction,
+  ]);
 
   /**
    * Stops the narration while it is reading and reads it again from the start when it is not.
@@ -521,23 +583,195 @@ export function InterviewPage() {
     return () => interviewWsService.setErrorCallback(null);
   }, [showToast]);
 
-  // Fallback fetch interview
+  // Track active schedule & recover across refreshes or browser restarts
+  useEffect(() => {
+    if (interview?.id && user?.email) {
+      setActiveScheduleId(user.email, interview.id);
+    }
+  }, [interview?.id, user?.email]);
+
+  const loadActiveInterview = useCallback(() => {
+    if (!user?.email) return;
+    setLoadingInterview(true);
+    setInterviewLoadError(null);
+    const preferredId = getActiveScheduleId(user.email);
+    interviewService
+      .getActiveInterviews(user.email)
+      .then((res) => {
+        const list = (res.data ?? []).filter(
+          (i: InterviewSchedule) =>
+            i.attemptStatus === 'IN_PROGRESS' || i.attemptStatus === 'NOT_ATTEMPTED',
+        );
+        // Prefer exact schedule this candidate sat, then any IN_PROGRESS, then NOT_ATTEMPTED
+        const active =
+          (preferredId != null ? list.find((i) => i.id === preferredId) : undefined) ??
+          list.find((i) => i.attemptStatus === 'IN_PROGRESS') ??
+          list[0];
+        if (active) setInterview(active);
+      })
+      .catch((err) => {
+        const msg = extractApiError(err).message || 'Could not load your active interview. Please check your internet connection.';
+        setInterviewLoadError(msg);
+      })
+      .finally(() => setLoadingInterview(false));
+  }, [user?.email]);
+
   useEffect(() => {
     if (!interview && user?.email) {
-      setLoadingInterview(true);
-      interviewService
-        .getActiveInterviews(user.email)
-        .then((res) => {
-          const active = (res.data ?? []).find(
-            (i: InterviewSchedule) =>
-              i.attemptStatus === 'NOT_ATTEMPTED' || i.attemptStatus === 'IN_PROGRESS'
-          );
-          if (active) setInterview(active);
-        })
-        .catch(() => { })
-        .finally(() => setLoadingInterview(false));
+      loadActiveInterview();
     }
-  }, [interview, user?.email]);
+  }, [interview, user?.email, loadActiveInterview]);
+
+  // StrictMode-safe authoritative resume check: catches stale history state, interrupted ends, and active sessions
+  // without stalling fresh NOT_ATTEMPTED launches behind an uncancelled cleanup flag.
+  useEffect(() => {
+    const id = interview?.id;
+    if (!id) {
+      setCheckingResume(false);
+      return;
+    }
+    if (completedResumeForRef.current === id) {
+      setCheckingResume(false);
+      return;
+    }
+
+    let cancelled = false;
+    const saved = loadRecoveryState(id, user?.email);
+    const shouldBlock =
+      interview?.attemptStatus === 'IN_PROGRESS' ||
+      Boolean(saved?.pendingSubmitEnd || saved?.startedAtIso);
+    if (shouldBlock) {
+      setCheckingResume(true);
+    }
+
+    void (async () => {
+      try {
+        const { data } = await aiService.resumeVoiceInterview(id, 6000);
+        if (cancelled || !data) return;
+        completedResumeForRef.current = id;
+
+        if (data.attemptStatus) {
+          setInterview((prev) =>
+            prev && prev.id === id
+              ? { ...prev, attemptStatus: data.attemptStatus as InterviewSchedule['attemptStatus'] }
+              : prev,
+          );
+        }
+
+        if (saved?.pendingSubmitEnd) {
+          if (data.hasActiveSession) {
+            stopInstruction();
+            setInstructionCountdown(0);
+            const reason = saved.pendingSubmitEnd.reason as 'CANDIDATE_ENDED' | 'TIMEOUT' | 'MAX_SKIPS';
+            runPostCompletionFlowRef.current(false, reason);
+            return;
+          }
+          clearRecoveryState(id);
+          clearActiveScheduleId(user?.email, id);
+          setUnrecoverableError(
+            data.reason === 'TIME_EXPIRED'
+              ? 'Your interview time expired and the session was submitted automatically.'
+              : 'Your interview has been submitted and finalized.',
+          );
+          return;
+        }
+
+        if (
+          !data.hasActiveSession &&
+          ['ALREADY_COMPLETED', 'TIME_EXPIRED', 'NOT_FOUND', 'CANCELLED', 'TERMINATED'].includes(data.reason ?? '')
+        ) {
+          clearRecoveryState(id);
+          clearActiveScheduleId(user?.email, id);
+          setUnrecoverableError(
+            data.reason === 'TIME_EXPIRED'
+              ? 'Your interview time has expired and the session was closed automatically.'
+              : data.reason === 'ALREADY_COMPLETED'
+                ? 'This interview has already been completed and submitted.'
+                : 'This interview session can no longer be resumed.',
+          );
+          return;
+        }
+
+        if (data.hasActiveSession) {
+          stopInstruction();
+          setInstructionCountdown(0);
+          setResumableSession({
+            questionsAnswered: data.currentQuestionIndex ?? 0,
+            startedAt: data.startedAt,
+            expiresAt: data.expiresAt,
+            serverTime: data.serverTime,
+          });
+        }
+      } catch (err) {
+        console.warn('Could not check active server session on mount:', err);
+        if (!cancelled) completedResumeForRef.current = id;
+      } finally {
+        if (!cancelled) setCheckingResume(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [interview?.id, interview?.attemptStatus, user?.email, stopInstruction]);
+
+  // Subscribe to background recording upload queue status for live visibility
+  const activeScheduleForSync = voiceInterview.scheduleId ?? interview?.id ?? null;
+  useEffect(() => {
+    if (!activeScheduleForSync) return;
+    return recordingSync.subscribeUploadStatus(activeScheduleForSync, setUploadStatus);
+  }, [activeScheduleForSync]);
+
+  // Server-anchored interview countdown when the schedule enforces a maximum duration
+  const [interviewSecondsLeft, setInterviewSecondsLeft] = useState<number | null>(null);
+  const fiveMinWarnedRef = useRef(false);
+  const oneMinWarnedRef = useRef(false);
+  const timeUpTriggeredRef = useRef(false);
+  useEffect(() => {
+    const expiresIso = voiceInterview.expiresAtIso;
+    if (
+      !expiresIso ||
+      voiceInterview.state === 'pre-start' ||
+      voiceInterview.state === 'completed' ||
+      voiceInterview.state === 'error'
+    ) {
+      setInterviewSecondsLeft(null);
+      return;
+    }
+    const deadlineMs = toClientEpochMs(expiresIso, voiceInterview.serverClockOffsetMs);
+    if (deadlineMs == null) return;
+
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+      setInterviewSecondsLeft(left);
+      if (left > 0 && left <= 300 && !fiveMinWarnedRef.current) {
+        fiveMinWarnedRef.current = true;
+        showToast('5 minutes remaining in this interview.', 'warning');
+      }
+      if (left > 0 && left <= 60 && !oneMinWarnedRef.current) {
+        oneMinWarnedRef.current = true;
+        showToast('Less than 1 minute remaining. Wrap up your current answer.', 'warning');
+      }
+      if (left <= 0 && !timeUpTriggeredRef.current && !postCompletionStartedRef.current) {
+        timeUpTriggeredRef.current = true;
+        endCauseRef.current = 'time_up';
+        showToast(STRINGS.interviewEnd.timeUp, 'warning');
+        runPostCompletionFlowRef.current(false, 'TIMEOUT');
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [
+    voiceInterview.expiresAtIso,
+    voiceInterview.serverClockOffsetMs,
+    voiceInterview.state,
+    showToast,
+  ]);
 
   const totalWarnings = faceWarnings + fullscreenWarnings + devToolsCount;
 
@@ -573,23 +807,22 @@ export function InterviewPage() {
   // this page, a closed tab, or the candidate waiting. Anything not yet
   // uploaded is kept in the browser and sent the next time the app opens.
   const runPostCompletionFlow = useCallback(
-    async (skipEndCall: boolean) => {
+    async (
+      skipEndCall: boolean,
+      completionReason: 'CANDIDATE_ENDED' | 'TIMEOUT' | 'MAX_SKIPS' = 'CANDIDATE_ENDED',
+    ) => {
       if (postCompletionStartedRef.current) return;
       postCompletionStartedRef.current = true;
+      pendingEndReasonRef.current = completionReason;
+      setSubmitError(null);
       setShowEndConfirm(false);
       // The interview is over: proctoring stops, and fullscreen and the keyboard lock are released straight away.
-      // They used to stay on after the end, so the candidate was held in fullscreen with Escape captured.
       interviewRunningRef.current = false;
       void exitFullscreen();
       try {
         setPostCompletionStep('ending');
         stopDetection();
 
-        // Everything that has to happen on submit, started together instead of
-        // one after another. The recorders only wait for themselves to stop —
-        // the upload is the background uploader's job — so they cost
-        // milliseconds, and there is no reason to queue them behind the call
-        // that tells the server the interview is over.
         const closeRecorders = Promise.allSettled([
           PROCTORING_CONFIG.recording.screen.required ? stopScreenAndGetSegments() : Promise.resolve([]),
           // Called either way: it is what releases the camera.
@@ -600,26 +833,30 @@ export function InterviewPage() {
           });
         });
 
-        // The submission itself. Bounded (the call retries internally, so this
-        // allows for that): a slow reply must not hold the candidate on this
-        // screen.
-        // A request still in flight when they leave carries on regardless.
+        let endResult: { ok: boolean; error?: string } = { ok: true };
         if (!skipEndCall) {
-          await Promise.race([
-            voiceInterview.endInterview(),
-            new Promise((resolve) => setTimeout(resolve, 15000)),
-          ]);
+          saveRecoveryState(
+            interview?.id,
+            { pendingSubmitEnd: { reason: completionReason, requestedAtMs: Date.now() } },
+            user?.email,
+          );
+          endResult = await voiceInterview.endInterview(completionReason);
         }
         await closeRecorders;
 
-        // Straight out. It used to pause here to show a confirmation, which is
-        // a candidate watching a screen for no reason once they have pressed
-        // submit. The recordings carry on uploading in the background.
-        // Stays on screen until the candidate leaves: an interview that ends by itself must say so and say why.
+        if (!endResult.ok) {
+          setSubmitError(endResult.error ?? 'Failed to finalize your interview submission. Please retry.');
+          setPostCompletionStep('failed');
+          return;
+        }
+
+        clearRecoveryState(interview?.id);
+        clearActiveScheduleId(user?.email, interview?.id);
         setPostCompletionStep('done');
       } catch (err) {
         console.error('Post-completion flow error:', err);
-        navigate(ROUTES.CANDIDATE.INTERVIEWS);
+        setSubmitError('An unexpected error occurred while submitting your interview. Please retry.');
+        setPostCompletionStep('failed');
       }
     },
     [
@@ -627,12 +864,38 @@ export function InterviewPage() {
       stopScreenAndGetSegments,
       stopVideoAndGetBlob,
       stopDetection,
-      navigate,
-      mobileToken,
-      showToast,
+      interview?.id,
+      user?.email,
       exitFullscreen,
     ]
   );
+
+  const retryFinalSubmission = useCallback(async () => {
+    if (retryingSubmitEnd) return;
+    setRetryingSubmitEnd(true);
+    setSubmitError(null);
+    setPostCompletionStep('ending');
+    try {
+      const res = await voiceInterview.endInterview(pendingEndReasonRef.current);
+      if (res.ok) {
+        clearRecoveryState(interview?.id);
+        clearActiveScheduleId(user?.email, interview?.id);
+        setPostCompletionStep('done');
+      } else {
+        setSubmitError(res.error ?? 'Still unable to reach the server. Please check your connection and try again.');
+        setPostCompletionStep('failed');
+      }
+    } finally {
+      setRetryingSubmitEnd(false);
+    }
+  }, [retryingSubmitEnd, voiceInterview, interview?.id, user?.email]);
+
+  // Automatically retry failed interview finalization as soon as connectivity returns
+  useEffect(() => {
+    if (postCompletionStep === 'failed' && voiceInterview.isOnline && !retryingSubmitEnd) {
+      void retryFinalSubmission();
+    }
+  }, [postCompletionStep, voiceInterview.isOnline, retryingSubmitEnd, retryFinalSubmission]);
 
   useEffect(() => {
     runPostCompletionFlowRef.current = runPostCompletionFlow;
@@ -674,11 +937,13 @@ export function InterviewPage() {
 
   // The "time is up" countdown on a coding question. Unanswered, the notepad is sent as the answer; an empty one is
   // a skipped question, counted like any other.
+  // Wall-clock deadline for coding time-up countdown
   useEffect(() => {
     if (!codingTimeUpOpen) return;
+    const deadlineMs = Date.now() + APP_CONFIG.INTERVIEW_CODING_TIME_UP_PROMPT_SECONDS * 1000;
     const id = window.setInterval(() => {
-      setCodingTimeUpSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
+      setCodingTimeUpSeconds(Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000)));
+    }, 500);
     return () => clearInterval(id);
   }, [codingTimeUpOpen]);
 
@@ -708,11 +973,13 @@ export function InterviewPage() {
   }, [voiceInterview.state]);
 
   // The "still there?" countdown. Unanswered, the interview is closed and submitted with what was said so far.
+  // Wall-clock deadline for "still there?" countdown; finishes safely with MAX_SKIPS reason
   useEffect(() => {
     if (!stillThereOpen || stillThereCauseRef.current === 'idle') return;
+    const deadlineMs = Date.now() + APP_CONFIG.INTERVIEW_STILL_THERE_SECONDS * 1000;
     const id = window.setInterval(() => {
-      setStillThereSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
+      setStillThereSeconds(Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000)));
+    }, 500);
     return () => clearInterval(id);
   }, [stillThereOpen]);
 
@@ -724,7 +991,7 @@ export function InterviewPage() {
       'candidate_unresponsive',
       STRINGS.stillThere.closedReason,
     );
-    runPostCompletionFlowRef.current(false);
+    runPostCompletionFlowRef.current(false, 'MAX_SKIPS');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stillThereOpen, stillThereSeconds]);
 
@@ -937,22 +1204,50 @@ export function InterviewPage() {
 
   // ---------- Mobile Companion Integration ----------
   // Generate token when interview is ready (before start)
+  // Hydrate recovered pairing/setup state & fallback token generation
+  const restoredForScheduleRef = useRef<number | null>(null);
   useEffect(() => {
-    if (interview && !mobileToken) {
+    if (interview?.id) {
+      if (restoredForScheduleRef.current !== interview.id) {
+        restoredForScheduleRef.current = interview.id;
+        const saved = loadRecoveryState(interview.id, user?.email);
+        if (saved) {
+          if (saved.mobileToken) setMobileToken(saved.mobileToken);
+          if (saved.mobileSkipped) setMobileSkipped(true);
+          if (saved.mobileVerified) {
+            setMobileVerified(true);
+            setMobileConnected(true);
+          }
+          if (saved.capturesReady) setCapturesReady(true);
+        }
+        if (!saved?.mobileToken && !mobileToken) {
+          const freshToken = uuidv4();
+          setMobileToken(freshToken);
+          saveRecoveryState(interview.id, { mobileToken: freshToken }, user?.email);
+        }
+      }
+    } else if (interview && !mobileToken) {
       setMobileToken(uuidv4());
     }
-  }, [interview, mobileToken]);
+  }, [interview, user?.email, mobileToken]);
 
-  // Tell the server which interview this token belongs to.
-  //
-  // The phone records its own camera and uploads it, and it has no login: all it
-  // holds is the token in the QR code. Nothing tied that token to an interview,
-  // so a recording or photo from the phone could not be filed against anyone.
-  // Registered here, signed in as the candidate, the moment the token exists —
-  // retried, because the QR can be scanned a few seconds later and the phone's
-  // first upload must find the pairing already there.
   useEffect(() => {
-    if (!interview?.id || !mobileToken) return;
+    if (!interview?.id) return;
+    saveRecoveryState(
+      interview.id,
+      {
+        mobileToken: mobileToken ?? undefined,
+        mobileVerified,
+        mobileSkipped,
+        capturesReady,
+      },
+      user?.email,
+    );
+  }, [interview?.id, mobileToken, mobileVerified, mobileSkipped, capturesReady, user?.email]);
+
+  useEffect(() => {
+    if (!interview?.id || !mobileToken || mobileVerified || mobileSkipped) return;
+    if (interview.attemptStatus === 'IN_PROGRESS') return;
     let cancelled = false;
     (async () => {
       for (let attempt = 1; attempt <= 5 && !cancelled; attempt++) {
@@ -960,8 +1255,6 @@ export function InterviewPage() {
           await interviewService.registerMobilePairing(interview.id, mobileToken);
           return;
         } catch (err) {
-          // Refused outright (the interview has started, or pairing was closed):
-          // trying again cannot change the answer.
           if (extractApiError(err).status === 403) return;
           console.warn(`Could not register the phone pairing (attempt ${attempt} of 5):`, err);
           await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
@@ -971,7 +1264,7 @@ export function InterviewPage() {
     return () => {
       cancelled = true;
     };
-  }, [interview?.id, mobileToken]);
+  }, [interview?.id, interview?.attemptStatus, mobileToken, mobileVerified, mobileSkipped]);
 
   /**
    * Show the phone step as soon as there is a token to encode.
@@ -1117,7 +1410,7 @@ export function InterviewPage() {
   const beginInterview = async () => {
     if (!interview || !user?.email) return;
 
-    if (!mobileVerified) {
+    if (!resumableSession && interview.attemptStatus !== 'IN_PROGRESS' && !mobileVerified) {
       // Where pairing is required, this is a wall rather than a prompt —
       // otherwise the second camera is only ever advisory and an interview can
       // be sat with the step skipped and nothing recording that it was.
@@ -1208,10 +1501,15 @@ export function InterviewPage() {
         mobileToken: mobileToken || undefined,
       });
       if (!started) {
-        // The interview did not start. The screen share was taken for it; drop it
-        // rather than leave a recording of nothing, and let them try again.
+        // The interview did not start. Release screen share AND fullscreen so candidate is never trapped.
         abortScreenRecording();
         setScreenPermission('prompt');
+        void exitFullscreen();
+        return;
+      }
+      if (started.completed) {
+        setPostCompletionStep('done');
+        void exitFullscreen();
         return;
       }
       // Said out loud, because the candidate's own read on a reload is that
@@ -1297,10 +1595,10 @@ export function InterviewPage() {
           );
         }
       }
-      // Started only now that capture is under way. Anchored to the start the server recorded, so reloading the
-      // page does not set the clock back to zero.
-      const startedAtMs = started?.startedAt ? parseServerInstant(started.startedAt).getTime() : NaN;
-      startElapsedAt(Number.isNaN(startedAtMs) ? undefined : startedAtMs);
+      // Started only now that capture is under way. Anchored to server start adjusted for client clock skew.
+      const clockOffsetMs = computeServerClockOffsetMs(started?.serverTime);
+      const startedAtMs = toClientEpochMs(started?.startedAt, clockOffsetMs);
+      startElapsedAt(startedAtMs ?? undefined);
     } catch (err) {
       console.error(err);
     }
@@ -1311,14 +1609,6 @@ export function InterviewPage() {
     if (totalWarnings >= 4) return 'text-red-500';
     if (totalWarnings >= 2) return 'text-amber-500';
     return 'text-emerald-500';
-  };
-  const getStepStatus = (step: 'ending' | 'uploading-screen') => {
-    const order: PostCompletionStep[] = ['ending', 'uploading-screen', 'done'];
-    const currentIdx = order.indexOf(postCompletionStep);
-    const stepIdx = order.indexOf(step);
-    if (stepIdx < currentIdx) return 'done';
-    if (stepIdx === currentIdx) return 'active';
-    return 'pending';
   };
   // What the candidate is told about how the interview ended: a thank-you when the interviewer closed it, and
   // otherwise a plain statement that it was submitted and why.
@@ -1344,29 +1634,55 @@ export function InterviewPage() {
     }
   })();
 
-  if (loadingInterview) {
+  if (loadingInterview || checkingResume) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
         <Loader2 size={36} className="animate-spin text-[var(--primary)]" />
+        {checkingResume && (
+          <p className="text-sm text-[var(--textSecondary)]">Checking your interview session...</p>
+        )}
       </div>
     );
   }
   if (!interview) {
     return (
-      <div className="text-center py-16">
-        <p className="text-lg text-[var(--textSecondary)]">{STRINGS.candidateInterview.noInterviewData}</p>
-        <Button className="mt-4" onClick={() => navigate(ROUTES.CANDIDATE.INTERVIEWS)}>
-          {STRINGS.candidateInterview.backToInterviews}
-        </Button>
+      <div className="text-center py-16 space-y-4 px-4">
+        <p className="text-lg text-[var(--textSecondary)]">
+          {interviewLoadError ?? STRINGS.candidateInterview.noInterviewData}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {interviewLoadError && (
+            <Button variant="outline" onClick={loadActiveInterview}>
+              Retry
+            </Button>
+          )}
+          <Button onClick={() => navigate(ROUTES.CANDIDATE.INTERVIEWS)}>
+            {STRINGS.candidateInterview.backToInterviews}
+          </Button>
+        </div>
       </div>
     );
   }
 
-  const isCountdownActive = instructionCountdown > 0;
-  const canStartInterview = !isCountdownActive && micPermission !== 'denied';
+  // Unrecoverable interview error (already submitted, expired window, invalid schedule) -> safe exit
+  if (unrecoverableError || (voiceInterview.state === 'error' && voiceInterview.fatalError)) {
+    return (
+      <div className="min-h-[65vh] flex items-center justify-center px-4">
+        <div className="max-w-md w-full rounded-2xl border border-[var(--border)] bg-[var(--cardBg)] p-6 text-center space-y-4 shadow-lg">
+          <AlertTriangle size={36} className="mx-auto text-amber-500" />
+          <h2 className="text-xl font-bold text-[var(--text)]">Unable to Resume Interview</h2>
+          <p className="text-sm text-[var(--textSecondary)]">
+            {unrecoverableError ?? voiceInterview.error ?? 'This interview session can no longer be resumed.'}
+          </p>
+          <Button className="w-full" onClick={() => navigate(ROUTES.CANDIDATE.INTERVIEWS)}>
+            {STRINGS.candidateInterview.backToInterviews}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
-  // The box asking the candidate back into fullscreen. Shown over the running interview, and over the setup screen
-  // while Begin is waiting for fullscreen (the interview has not started then, so the main screen is not on show).
+  // The box asking the candidate back into fullscreen. Declared before resume/setup branches so both can show it.
   const fullscreenNotice = (
     <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center backdrop-blur-sm p-4">
       <div className="bg-[var(--cardBg)] rounded-2xl p-6 sm:p-8 w-full max-w-md text-center space-y-4 shadow-2xl">
@@ -1379,6 +1695,87 @@ export function InterviewPage() {
       </div>
     </div>
   );
+
+  // Resumable in-progress interview after reload/reconnect: skip pre-start walkthrough, countdown & pairing gates
+  if (
+    resumableSession &&
+    (voiceInterview.state === 'pre-start' || voiceInterview.state === 'starting' || voiceInterview.state === 'error')
+  ) {
+    const resumeOffsetMs = computeServerClockOffsetMs(resumableSession.serverTime);
+    const resumeExpiresMs = toClientEpochMs(resumableSession.expiresAt, resumeOffsetMs);
+    const resumeRemainingSec = resumeExpiresMs != null ? Math.max(0, Math.floor((resumeExpiresMs - Date.now()) / 1000)) : null;
+    const resumeStartedMs = toClientEpochMs(resumableSession.startedAt, resumeOffsetMs);
+    const resumeElapsedSec = resumeStartedMs != null ? Math.max(0, Math.floor((Date.now() - resumeStartedMs) / 1000)) : null;
+
+    return (
+      <>
+        {PROCTORING_CONFIG.fullscreen.enabled && !isFullscreen && awaitingFullscreen && fullscreenNotice}
+        <div className="min-h-[65vh] flex items-center justify-center px-4">
+          <div className="max-w-lg w-full rounded-2xl border border-[var(--border)] bg-[var(--cardBg)] p-6 sm:p-8 space-y-5 shadow-lg">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-full bg-emerald-500/15 flex items-center justify-center text-emerald-500">
+                <Clock size={22} />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-[var(--text)]">Resume Interview Session</h2>
+                <p className="text-xs text-[var(--textSecondary)]">{interview.jobPrefix}</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-[var(--textSecondary)]">
+              Your previous session was interrupted (page refresh or connection drop). Your progress, transcript, and saved code drafts have been preserved.
+            </p>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="rounded-lg bg-[var(--background)] border border-[var(--border)] p-3">
+                <div className="text-[var(--textTertiary)]">Questions Reached</div>
+                <div className="text-base font-semibold text-[var(--text)] mt-0.5">
+                  Q {resumableSession.questionsAnswered}
+                </div>
+              </div>
+              <div className="rounded-lg bg-[var(--background)] border border-[var(--border)] p-3">
+                <div className="text-[var(--textTertiary)]">
+                  {resumeRemainingSec != null ? 'Time Remaining' : 'Elapsed Time'}
+                </div>
+                <div className="text-base font-semibold text-[var(--text)] mt-0.5">
+                  {resumeRemainingSec != null
+                    ? formatClock(resumeRemainingSec)
+                    : resumeElapsedSec != null
+                      ? formatClock(resumeElapsedSec)
+                      : 'Active'}
+                </div>
+              </div>
+            </div>
+
+            {voiceInterview.error && (
+              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-500">
+                {voiceInterview.error}
+              </div>
+            )}
+
+            <Button
+              size="lg"
+              className="w-full"
+              onClick={handleStartInterview}
+              disabled={voiceInterview.state === 'starting' || beginning}
+            >
+              {voiceInterview.state === 'starting' || beginning ? (
+                <>
+                  <Loader2 size={18} className="animate-spin mr-2" />
+                  Restoring Session...
+                </>
+              ) : (
+                'Resume Interview'
+              )}
+            </Button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const isCountdownActive = instructionCountdown > 0;
+  const canStartInterview = !isCountdownActive && micPermission !== 'denied';
 
   // Pre-start screen with QR code.
   //
@@ -1445,17 +1842,16 @@ export function InterviewPage() {
     // sidebar, and with it the camera preview and the warning count, off the
     // bottom of the screen with no way to reach them.
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[var(--background)] flex flex-col">
-      {/* Disconnect banner.
-          Gated on hasEverConnected: before the socket has connected once there
-          is nothing to have lost, and saying otherwise sent candidates chasing
-          their wifi over a server-side failure. */}
-      {voiceInterview.hasEverConnected && !voiceInterview.isWsConnected
+      {/* Connectivity / Reconnecting banner */}
+      {(!voiceInterview.isOnline || (voiceInterview.hasEverConnected && !voiceInterview.isWsConnected))
         && voiceInterview.state !== 'completed' && !postCompletionStep && (
         <div className="bg-red-600 text-white text-center py-2 px-4 text-sm font-medium flex items-center justify-center gap-2 z-50">
           <WifiOff size={16} />
-          {/* From state, not the service field: that was read during render and
-              so never updated as attempts climbed. */}
-          <span>Connection lost. Reconnecting... (attempt {voiceInterview.reconnectAttempts})</span>
+          <span>
+            {!voiceInterview.isOnline
+              ? 'You are offline. Keep this tab open — recordings and progress are saved locally and will resume when internet returns.'
+              : `Connection lost. Reconnecting... (attempt ${voiceInterview.reconnectAttempts})`}
+          </span>
           <Loader2 size={14} className="animate-spin" />
         </div>
       )}
@@ -1575,18 +1971,21 @@ export function InterviewPage() {
       {postCompletionStep && (
         <div className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center backdrop-blur-sm p-4">
           <div className="bg-[var(--cardBg)] rounded-2xl p-6 sm:p-8 max-w-md w-full space-y-5 shadow-2xl">
-            {/* The submission, stated first and on its own. It is complete the
-                moment the interview ends and does not depend on anything
-                below — a candidate watching an upload bar had no way to know
-                their answers were already safely in, and a failed upload read
-                as a failed interview. */}
             <div className="text-center">
-              {getStepStatus('ending') === 'done' ? (
+              {postCompletionStep === 'done' ? (
                 <>
                   <CheckCircle2 size={36} className="mx-auto mb-2 text-emerald-500" />
                   <h2 className="text-xl font-bold text-[var(--text)]">{STRINGS.interviewEnd.submittedTitle}</h2>
                   <p className="mt-1 text-sm text-[var(--textSecondary)]">
                     {STRINGS.candidateInterview.answersSaved}
+                  </p>
+                </>
+              ) : postCompletionStep === 'failed' ? (
+                <>
+                  <AlertTriangle size={36} className="mx-auto mb-2 text-amber-500" />
+                  <h2 className="text-xl font-bold text-[var(--text)]">Submission Waiting on Connection</h2>
+                  <p className="mt-1 text-sm text-[var(--textSecondary)]">
+                    {submitError ?? 'Your interview answers are saved locally and will submit once connection returns.'}
                   </p>
                 </>
               ) : (
@@ -1597,17 +1996,34 @@ export function InterviewPage() {
               )}
             </div>
 
-            {/* Said once and plainly. The recordings are not the candidate's
-                to wait on: they upload in the background and, if the tab is
-                closed first, are finished the next time the app is opened. */}
-            {getStepStatus('ending') === 'done' && (
+            {postCompletionStep === 'done' && (
               <p className="rounded-xl bg-[var(--surface1)] p-3 text-center text-xs text-[var(--textSecondary)]">
-                {STRINGS.candidateInterview.recordingSavingInBackground}
+                {uploadStatus && (uploadStatus.pendingCount > 0 || uploadStatus.activeUploads > 0)
+                  ? `Recordings syncing in background (${Math.round(uploadStatus.uploadedBytes / 1024 / 1024)} MB uploaded)...`
+                  : STRINGS.candidateInterview.recordingSavingInBackground}
               </p>
             )}
 
-            {getStepStatus('ending') === 'done' && (
+            {postCompletionStep === 'done' && (
               <p className="text-center text-sm text-[var(--text)]">{endMessage}</p>
+            )}
+
+            {postCompletionStep === 'failed' && (
+              <div className="flex flex-col gap-2">
+                <Button className="w-full" onClick={retryFinalSubmission} disabled={retryingSubmitEnd}>
+                  {retryingSubmitEnd ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin mr-2" />
+                      Retrying Submission...
+                    </>
+                  ) : (
+                    'Retry Submit'
+                  )}
+                </Button>
+                <Button variant="outline" className="w-full" onClick={() => navigate(ROUTES.CANDIDATE.INTERVIEWS)}>
+                  {STRINGS.candidateInterview.backToMyInterviews}
+                </Button>
+              </div>
             )}
 
             {postCompletionStep === 'done' && (
@@ -1625,7 +2041,7 @@ export function InterviewPage() {
         onClose={() => setShowEndConfirm(false)}
         onConfirm={() => {
           endCauseRef.current = 'candidate_ended';
-          runPostCompletionFlow(false);
+          runPostCompletionFlow(false, 'CANDIDATE_ENDED');
         }}
         title={STRINGS.candidateInterview.endEarly.title}
         message={STRINGS.candidateInterview.endEarly.message}
@@ -1668,12 +2084,40 @@ export function InterviewPage() {
             </div>
             <span className="text-xs text-[var(--textSecondary)]">{STRINGS.candidateInterview.topBar.questionsShort(voiceInterview.questionsAsked)}</span>
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg font-mono text-sm font-semibold bg-[var(--surface1)] text-[var(--text)]">
-              {/* Counts up from 0:00, as the L2 and L3 rounds are run. The
-                  deadline underneath is still a countdown to the server's
-                  expiry — only what is shown is elapsed time, and the red
-                  warning still means five minutes remain. */}
               <Clock size={16} /> {formatTimer(elapsedSeconds)}
             </div>
+            {interviewSecondsLeft != null && (
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono text-xs font-semibold ${
+                  interviewSecondsLeft <= 60
+                    ? 'bg-red-500/20 text-red-600 dark:text-red-400'
+                    : interviewSecondsLeft <= 300
+                      ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
+                      : 'bg-[var(--surface1)] text-[var(--textSecondary)]'
+                }`}
+                title="Remaining interview time"
+              >
+                <Timer size={13} /> {formatClock(interviewSecondsLeft)} left
+              </div>
+            )}
+            {uploadStatus && (uploadStatus.failedUploads > 0 || uploadStatus.pendingCount > 0 || !uploadStatus.isOnline) && (
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
+                  uploadStatus.failedUploads > 0 || !uploadStatus.isOnline
+                    ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                    : 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400'
+                }`}
+                title={uploadStatus.failureReason ?? 'Background recording upload status'}
+              >
+                <span>
+                  {!uploadStatus.isOnline
+                    ? 'Recordings queued (offline)'
+                    : uploadStatus.failedUploads > 0
+                      ? 'Upload retrying...'
+                      : 'Syncing recording'}
+                </span>
+              </div>
+            )}
             {/* The warning pill and its breakdown, as the exam shows them —
                 and, like the exam's, listing only the checks that are actually
                 switched on. A counter for a check that never runs reads as a
@@ -1831,6 +2275,31 @@ export function InterviewPage() {
               whatever else is open above it. */}
           {voiceInterview.state !== 'completed' && !postCompletionStep && (
             <div className="sticky bottom-0 z-10 mt-auto flex-shrink-0 border-t border-[var(--border)] bg-[var(--cardBg)]/95 p-3 sm:p-4 backdrop-blur-md">
+              {voiceInterview.pendingAnswer && (
+                <div className="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200">
+                    <AlertTriangle size={14} className="shrink-0 text-amber-500" />
+                    <span>Your last answer is saved locally and waiting to be sent.</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={voiceInterview.clearPendingAnswer}
+                      disabled={voiceInterview.isSubmitting}
+                    >
+                      Discard
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => void voiceInterview.retryPendingAnswer()}
+                      disabled={voiceInterview.isSubmitting || !voiceInterview.isOnline}
+                    >
+                      {voiceInterview.isSubmitting ? 'Retrying...' : 'Retry Send'}
+                    </Button>
+                  </div>
+                </div>
+              )}
               {voiceInterview.transcriptionError && (
                 <div className="mb-3 p-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex items-center gap-2">
                   <AlertTriangle size={14} className="text-amber-500" />
