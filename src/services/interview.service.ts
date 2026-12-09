@@ -343,7 +343,7 @@ export const interviewService = {
     scheduleId?: number;
     jobPrefix?: string;
     email?: string;
-    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_BEHAVIORAL';
+    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_ADVANCED_TECHNICAL' | 'L4_MANAGERIAL';
   }) {
     return api.post<{
       scheduleId?: number;
@@ -362,7 +362,7 @@ export const interviewService = {
     jobPrefix?: string;
     emails?: string[];
     scheduleIds?: number[];
-    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_BEHAVIORAL';
+    round?: 'L1_ASSESSMENT' | 'L2_TECHNICAL' | 'L3_ADVANCED_TECHNICAL' | 'L4_MANAGERIAL';
   }) {
     return api.post<{
       totalProcessed: number;

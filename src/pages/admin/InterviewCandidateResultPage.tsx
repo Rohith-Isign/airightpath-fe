@@ -78,8 +78,8 @@ import type {
 import { scorePercent } from '@/utils/format.utils';
 import { missedReason } from '@/utils/score.utils';
 
-/** Pipeline order. L2 precedes L3 however the rows happen to be dated. */
-const ROUND_ORDER: InterviewRound[] = ['L2_TECHNICAL', 'L3_BEHAVIORAL'];
+/** Pipeline order. L2 precedes L3, and L3 precedes L4, however the rows happen to be dated. */
+const ROUND_ORDER: InterviewRound[] = ['L2_TECHNICAL', 'L3_ADVANCED_TECHNICAL', 'L4_MANAGERIAL'];
 
 type Tab = 'overview' | InterviewRound;
 
@@ -1119,7 +1119,7 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
     () => new Map((evaluation?.answerNotes ?? []).map((n) => [n.questionNumber, n])),
     [evaluation?.answerNotes],
   );
-  const isTechnicalRound = roundKeyOf(schedule) === 'L2_TECHNICAL';
+  const isTechnicalRound = roundKeyOf(schedule) !== 'L4_MANAGERIAL';
   const recordingKinds = useMemo(() => availableRecordingKinds(schedule), [schedule]);
   const { segmentsByQuestionId, orderedSegments } = useMemo(
     () => buildTranscriptQaSegments(transcript, schedule.endedAt),
@@ -1152,7 +1152,7 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
 
       {/* ── Scores by area ──────────────────────────────────────────── */}
       {/* First, because the verdict is what a reviewer came for; the evidence (proctoring, transcript) supports it
-          below. L2 gets the domain report; the behavioural round keeps its own area list. */}
+          below. L2 and L3 get the domain report; the managerial round keeps its own area list. */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">

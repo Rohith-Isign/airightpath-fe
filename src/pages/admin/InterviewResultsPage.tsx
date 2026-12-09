@@ -90,7 +90,8 @@ type RoundFilter = 'ALL' | InterviewRound;
 const ROUND_FILTER_OPTIONS: { value: RoundFilter; label: string }[] = [
   { value: 'ALL', label: STRINGS.interviewResults.allRounds },
   { value: 'L2_TECHNICAL', label: INTERVIEW_ROUND_LABELS.L2_TECHNICAL },
-  { value: 'L3_BEHAVIORAL', label: INTERVIEW_ROUND_LABELS.L3_BEHAVIORAL },
+  { value: 'L3_ADVANCED_TECHNICAL', label: INTERVIEW_ROUND_LABELS.L3_ADVANCED_TECHNICAL },
+  { value: 'L4_MANAGERIAL', label: INTERVIEW_ROUND_LABELS.L4_MANAGERIAL },
 ];
 
 /**
@@ -173,11 +174,11 @@ function ScoreCell({ interview }: Readonly<{ interview: InterviewSchedule }>) {
 }
 
 function RoundCell({ interview }: Readonly<{ interview: InterviewSchedule }>) {
-  // Behavioural reads as the later, softer round; technical as the default one.
+  // Managerial reads as the later, softer round; technical as the default one.
   // Neither is a pass/fail signal, so both stay clear of success/error colours.
   const round = interview.round ?? 'L2_TECHNICAL';
   return (
-    <Badge variant={round === 'L3_BEHAVIORAL' ? 'secondary' : 'info'} size="sm">
+    <Badge variant={round === 'L4_MANAGERIAL' ? 'secondary' : 'info'} size="sm">
       {roundLabelOf(interview)}
     </Badge>
   );
@@ -749,7 +750,7 @@ export function InterviewResultsPage() {
                     every row carries the same one, so it belongs to the whole
                     table, not to each line of it. */}
                 {roundFilter !== 'ALL' && (
-                  <Badge variant={roundFilter === 'L3_BEHAVIORAL' ? 'secondary' : 'info'} size="sm">
+                  <Badge variant={roundFilter === 'L4_MANAGERIAL' ? 'secondary' : 'info'} size="sm">
                     {INTERVIEW_ROUND_LABELS[roundFilter]}
                   </Badge>
                 )}

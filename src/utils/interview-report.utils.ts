@@ -133,7 +133,7 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
   };
 
   const { schedule, evaluation, transcript } = input;
-  const isTechnical = (schedule.round ?? 'L2_TECHNICAL') === 'L2_TECHNICAL';
+  const isTechnical = (schedule.round ?? 'L2_TECHNICAL') !== 'L4_MANAGERIAL';
   const rows: QuestionRow[] = questionRows(transcript);
 
   // ── Who and what ─────────────────────────────────────────────────

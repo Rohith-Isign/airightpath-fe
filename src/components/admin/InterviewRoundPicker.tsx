@@ -5,7 +5,7 @@ import type { InterviewRound, InterviewSchedule } from '@/types/interview.types'
 import { isPast } from '@/utils/datetime.utils';
 import { formatDateTime } from '@/utils/format.utils';
 
-const ROUNDS: InterviewRound[] = ['L2_TECHNICAL', 'L3_BEHAVIORAL'];
+const ROUNDS: InterviewRound[] = ['L2_TECHNICAL', 'L3_ADVANCED_TECHNICAL', 'L4_MANAGERIAL'];
 
 /** A candidate who cannot be booked yet, and the attempt that is in the way. */
 export interface BlockedCandidate {

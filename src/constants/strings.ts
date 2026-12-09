@@ -90,7 +90,7 @@ export const STRINGS = {
      *
      * Ack Back is named after the status, not the action waiting on it: calling it "Reconfirm" put three different
      * things called reconfirm on one screen. "Interview Sent", not "Interview": a candidate lands there because an
-     * interview was booked and mailed to them, the mirror of "Exam Sent". L2 and L3 are phases derived from each
+     * interview was booked and mailed to them, the mirror of "Exam Sent". L2, L3 and L4 are phases derived from each
      * candidate's interviews, one tab per round.
      */
     stages: {
@@ -107,6 +107,8 @@ export const STRINGS = {
       L2_DONE: 'L2 Done',
       L3_SENT: 'L3 Sent',
       L3_DONE: 'L3 Done',
+      L4_SENT: 'L4 Sent',
+      L4_DONE: 'L4 Done',
       SELECTED: 'Selected',
       REJECTED: 'Rejected',
     } as Record<string, string>,
@@ -993,7 +995,7 @@ export const STRINGS = {
     demo: {
       title: 'Practice Demo Interview (Recommended)',
       subtitle:
-        'Try a 2-minute interactive walkthrough of the real interview screen — test your speaker, microphone, UI buttons, and (for L2) the coding notepad before starting.',
+        'Try a 2-minute interactive walkthrough of the real interview screen — test your speaker, microphone, UI buttons, and (for L2/L3) the coding notepad before starting.',
       startButton: 'Take 2-Min Demo First',
       skipButton: 'Skip Demo',
       skippedNote: 'Demo skipped. You can still launch it anytime from My Interviews before you begin.',
@@ -1058,7 +1060,7 @@ export const STRINGS = {
       steps: {
         welcomeTitle: 'Welcome to the Interview Screen Demo',
         welcomeBody:
-          'This screen looks and works just like your real L2/L3 interview, except nothing is scored, saved, or proctored. Let us walk you through every button and panel before you practice.',
+          'This screen looks and works just like your real L2/L3/L4 interview, except nothing is scored, saved, or proctored. Let us walk you through every button and panel before you practice.',
         topBarTitle: 'Top Bar — Status, Timer & Rules',
         topBarBody:
           'At the top you will see the active round, question counter (Q: 1), elapsed timer, connection status, and warning count. Use "Rules" anytime to review guidelines, or "End" only if you want to finish early.',
@@ -1074,12 +1076,12 @@ export const STRINGS = {
         reviewTitle: '5-Second Answer Review',
         reviewBody:
           'After you stop recording, your transcribed text appears for 5 seconds so you can catch speech-to-text typos. You can click "Edit", "Re-record", or "Send now" before it sends automatically.',
-        codingTitle: 'Coding Notepad (L2 Technical)',
+        codingTitle: 'Coding Notepad (L2 / L3 Technical)',
         codingBody:
-          'On L2 coding questions, a dark Notepad opens below the chat. Write code or pseudocode in any language (copy-paste is blocked), optionally explain it aloud, and click "Submit" in the notepad header or top bar.',
-        behavioralTitle: 'STAR Format Tips (L3 Behavioural)',
+          'On L2 and L3 coding questions, a dark Notepad opens below the chat. Write code or pseudocode in any language (copy-paste is blocked), optionally explain it aloud, and click "Submit" in the notepad header or top bar.',
+        behavioralTitle: 'STAR Format Tips (L4 Managerial)',
         behavioralBody:
-          'In the L3 round there is no coding notepad. Structure your spoken answers using STAR — Situation, Task, Action, and Result — for clear, complete responses.',
+          'In the L4 round there is no coding notepad. Structure your spoken answers using STAR — Situation, Task, Action, and Result — for clear, complete responses.',
         sidebarTitle: 'Right Sidebar — Proctoring Previews',
         sidebarBody:
           'During the real interview, this panel shows your Shared Screen, live Camera preview, and paired Phone Camera status so you can verify everything is active.',
@@ -1105,7 +1107,7 @@ export const STRINGS = {
       micSkipped: 'You stepped through without a live voice recording. Test speaking once if unsure.',
       micForeign: (lang: string) =>
         `Detected speech in ${lang}. Remember to answer in English during the real interview.`,
-      codingCheckLabel: 'L2 Coding Notepad',
+      codingCheckLabel: 'L2 / L3 Coding Notepad',
       codingTested: 'Tested typing and submitting in the Coding Notepad.',
       codingNotTested: 'You can try typing in the Coding Notepad on Question 2 before starting.',
     },
@@ -1166,7 +1168,7 @@ export const STRINGS = {
     tooltipMoved: (when: string) =>
       `Moved to StrengthOut on ${when}. Click to re-sync.`,
     tooltipBatch:
-      'Push selected candidates with completed L1 Assessment or L2/L3 interviews to StrengthOut',
+      'Push selected candidates with completed L1 Assessment or L2/L3/L4 interviews to StrengthOut',
     tooltipL1: 'Move candidate L1 Assessment report to StrengthOut',
     movedSuccessSingle: (roundTag: string) =>
       `Candidate profile, ${roundTag} results & videos moved to StrengthOut.`,
@@ -1174,12 +1176,12 @@ export const STRINGS = {
     movedL1CandidateSuccess: (email: string) =>
       `Moved ${email}'s L1 Assessment report to StrengthOut.`,
     movedBatchSuccess: (count: number) =>
-      `Moved ${count} candidate${count === 1 ? '' : 's'} (L1/L2/L3 results & profile) to StrengthOut.`,
+      `Moved ${count} candidate${count === 1 ? '' : 's'} (L1/L2/L3/L4 results & profile) to StrengthOut.`,
     movedBatchPartial: (moved: number, failed: number) =>
       `Moved ${moved} to StrengthOut; ${failed} failed.`,
     moveFailed: 'Failed to move candidate to StrengthOut.',
     moveBatchFailed: 'Failed to move selected candidate(s) to StrengthOut.',
     noneEligible:
-      'Only candidates who have completed L1 Assessment or L2/L3 interviews can be moved to StrengthOut.',
+      'Only candidates who have completed L1 Assessment or L2/L3/L4 interviews can be moved to StrengthOut.',
   },
 } as const;
