@@ -237,6 +237,7 @@ export const ENDPOINTS = {
     CAREER_READINESS: "/api/learning/career/readiness",
     CAREER_REASSESSMENT_GENERATE: "/api/learning/career/reassessment/generate",
     CAREER_REASSESSMENT_SUBMIT: "/api/learning/career/reassessment/submit",
+  },
   INTEGRATIONS: {
     MOVE_CANDIDATE_TO_STRENGHTOUT: "/api/integrations/strengthout/move-candidate",
     MOVE_CANDIDATES_TO_STRENGHTOUT: "/api/integrations/strengthout/move-candidates",

@@ -2414,7 +2414,7 @@ export function InterviewPage() {
 
           {/* Voice controls: sticky at the bottom middle of the interview column */}
           {voiceInterview.state !== 'completed' && !postCompletionStep && (
-            <div className="sticky bottom-0 z-10 mt-auto flex-shrink-0 border-t border-[var(--border)] bg-[var(--cardBg)]/95 p-3 sm:p-4 backdrop-blur-md">
+            <div className="sticky bottom-0 z-10 lg:static mt-auto flex-shrink-0 border-t border-[var(--border)] bg-[var(--cardBg)] px-3 py-3 sm:px-4 sm:py-3.5">
               {voiceInterview.pendingAnswer && (
                 <div className="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200">
@@ -2440,7 +2440,6 @@ export function InterviewPage() {
                   </div>
                 </div>
               )}
-            <div className="sticky bottom-0 z-10 lg:static flex-shrink-0 border-t border-[var(--border)] bg-[var(--cardBg)] px-3 py-3 sm:px-4 sm:py-3.5">
               {voiceInterview.transcriptionError && (
                 <div className="mb-3 p-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex items-center gap-2">
                   <AlertTriangle size={14} className="text-amber-500" />
