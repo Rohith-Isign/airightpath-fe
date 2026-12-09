@@ -165,7 +165,7 @@ export function useVoiceInterview() {
    * when the candidate asks to hear the question again, so re-rendering the
    * interview on each chunk would cost a great deal and change nothing.
    */
-  const questionAudioRef = useRef<Map<number, string>>(new Map());
+  const questionAudioRef = useRef<Map<number, { audio: string; text: string }>>(new Map());
 
   // Coding question state
   const [isCodingQuestion, setIsCodingQuestion] = useState(false);
@@ -216,6 +216,7 @@ export function useVoiceInterview() {
   const foreignHeardRef = useRef(false);
   /** How often the open question's answer was held back for that; limited, in case an accent is mistaken. */
   const englishRetriesRef = useRef(0);
+  const [fillerCount, setFillerCount] = useState(0);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -256,6 +257,14 @@ export function useVoiceInterview() {
   enqueueAudioRef.current = audioPlayback.enqueueAudio;
   const playBrowserTTSRef = useRef(audioPlayback.playBrowserTTS);
   playBrowserTTSRef.current = audioPlayback.playBrowserTTS;
+  const resetSpokenWordsRef = useRef(audioPlayback.resetSpokenWords);
+  resetSpokenWordsRef.current = audioPlayback.resetSpokenWords;
+
+  useEffect(() => {
+    if (audioPlayback.isPlaying) {
+      clearAwaitingAudio();
+    }
+  }, [audioPlayback.isPlaying, clearAwaitingAudio]);
 
   // Refs for accumulated transcription
   const transcriptRef = useRef("");
@@ -338,6 +347,16 @@ export function useVoiceInterview() {
       interviewWsService.subscribe(
         `/topic/interview/${id}/ai-token`,
         (msg: AITokenMessage) => {
+          // Hold word reveal until TTS starts so text never flashes in full and resets when audio arrives.
+          if (!audioArrivedRef.current) {
+            setAwaitingInterviewerAudio(true);
+            if (awaitingAudioTimerRef.current) window.clearTimeout(awaitingAudioTimerRef.current);
+            awaitingAudioTimerRef.current = window.setTimeout(() => {
+              awaitingAudioTimerRef.current = null;
+              setAwaitingInterviewerAudio(false);
+            }, 6000);
+          }
+
           if (msg.done) {
             const rawText = msg.fullText || streamingTextRef.current;
             streamingTextRef.current = "";
@@ -406,7 +425,10 @@ export function useVoiceInterview() {
             questionAudioRef.current.clear();
           }
           if (msg.audio) {
-            questionAudioRef.current.set(msg.chunkIndex, msg.audio);
+            questionAudioRef.current.set(msg.chunkIndex, {
+              audio: msg.audio,
+              text: msg.text ?? "",
+            });
           }
           audioArrivedRef.current = true;
           clearAwaitingAudio();
@@ -418,6 +440,8 @@ export function useVoiceInterview() {
       interviewWsService.subscribe(
         `/topic/interview/${id}/tts-fallback`,
         (msg: TTSFallbackMessage) => {
+          audioArrivedRef.current = true;
+          clearAwaitingAudio();
           playBrowserTTSRef.current(msg.text);
         },
       );
@@ -426,6 +450,7 @@ export function useVoiceInterview() {
       interviewWsService.subscribe(
         `/topic/interview/${id}/filler`,
         (msg: FillerMessage) => {
+          setFillerCount((c) => c + 1);
           setConversation((prev) => [
             ...prev,
             {
@@ -631,15 +656,15 @@ export function useVoiceInterview() {
 
           setQuestionsAsked(msg.questionsAsked);
 
-          // The reply is on screen; its voice follows. Keep the mic locked until it has played, unless it came first
-          // or this was the last turn. A timeout releases the lock if no voice ever arrives (TTS down).
-          if (msg.response && !msg.isComplete && !msg.terminated && !audioArrivedRef.current) {
+          // The reply is on screen; its voice follows. Keep the mic locked and hold full-text reveal
+          // until audio starts playing, unless audio arrived first or the interview was forcibly terminated.
+          if (msg.response && !msg.terminated && !audioArrivedRef.current) {
             setAwaitingInterviewerAudio(true);
             if (awaitingAudioTimerRef.current) window.clearTimeout(awaitingAudioTimerRef.current);
             awaitingAudioTimerRef.current = window.setTimeout(() => {
               awaitingAudioTimerRef.current = null;
               setAwaitingInterviewerAudio(false);
-            }, 10_000);
+            }, 6000);
           }
 
           if (msg.isComplete || msg.terminated) {
@@ -770,7 +795,10 @@ export function useVoiceInterview() {
         setLastQuestionText(firstQuestion);
         questionAudioRef.current.clear();
         if (response.firstQuestionAudio) {
-          questionAudioRef.current.set(0, response.firstQuestionAudio);
+          questionAudioRef.current.set(0, {
+            audio: response.firstQuestionAudio,
+            text: firstQuestion,
+          });
         }
 
         const currentTurn: ConversationEntry = {
@@ -821,14 +849,22 @@ export function useVoiceInterview() {
         });
 
         // Play first question audio
+        resetSpokenWordsRef.current();
         if (response.firstQuestionAudio) {
+          audioArrivedRef.current = true;
+          setAwaitingInterviewerAudio(true);
+          if (awaitingAudioTimerRef.current) window.clearTimeout(awaitingAudioTimerRef.current);
+          awaitingAudioTimerRef.current = window.setTimeout(() => {
+            awaitingAudioTimerRef.current = null;
+            setAwaitingInterviewerAudio(false);
+          }, 2000);
           enqueueAudioRef.current(
             response.firstQuestionAudio,
-            response.firstQuestion,
+            firstQuestion,
             true,
           );
         } else {
-          playBrowserTTSRef.current(response.firstQuestion);
+          playBrowserTTSRef.current(firstQuestion);
         }
 
         setState("active");
@@ -853,11 +889,15 @@ export function useVoiceInterview() {
     [setupSubscriptions, loadResumeSnapshot, detectAndCleanCodingTag],
   );
 
-  // Start answering (recording)
-  const startAnswering = useCallback(async () => {
-    // The mic opens only when the interviewer has finished speaking. It used to interrupt the voice instead, which put
-    // the candidate's words on top of the interviewer's and cut the question short.
-    if (audioPlayback.isPlaying || awaitingInterviewerAudio) return;
+  // Start answering (recording) — interrupts any active AI audio immediately so candidate and interviewer never overlap.
+  const startAnswering = useCallback(async (allowInterrupt = false) => {
+    const wasSpeaking = audioPlayback.isPlaying || awaitingInterviewerAudio || audioPlayback.awaitingMoreChunks;
+    if (wasSpeaking && !allowInterrupt) return;
+    if (wasSpeaking) {
+      audioPlayback.stopPlayback();
+      clearAwaitingAudio();
+      sendToInterview("interrupt", { reason: "candidate_started_answering" });
+    }
     setLanguageAlert(null);
     languageNoteShownRef.current = false;
     unheardLanguageRef.current = null;
@@ -871,7 +911,7 @@ export function useVoiceInterview() {
 
     await audioStreaming.startRecording();
     setState("answering");
-  }, [audioStreaming, audioPlayback, awaitingInterviewerAudio]);
+  }, [audioStreaming, audioPlayback, awaitingInterviewerAudio, clearAwaitingAudio, sendToInterview]);
 
   /**
    * Notices an interview that ended without the page being told.
@@ -1343,6 +1383,7 @@ export function useVoiceInterview() {
 
       audioArrivedRef.current = false;
       clearAwaitingAudio();
+      resetSpokenWordsRef.current();
       setError(null);
       setState("processing");
 
@@ -1411,6 +1452,7 @@ export function useVoiceInterview() {
 
     audioArrivedRef.current = false;
     clearAwaitingAudio();
+    resetSpokenWordsRef.current();
     setState("processing");
 
     // Start safety timeout
@@ -1522,11 +1564,15 @@ export function useVoiceInterview() {
 
     const chunks = [...questionAudioRef.current.entries()]
       .sort(([a], [b]) => a - b)
-      .map(([, audio]) => audio);
+      .map(([, entry]) => entry);
 
     if (chunks.length > 0) {
-      chunks.forEach((audio, index) =>
-        enqueueAudioRef.current(audio, index === 0 ? lastQuestionText || "" : "", index === chunks.length - 1),
+      chunks.forEach(({ audio, text }, index) =>
+        enqueueAudioRef.current(
+          audio,
+          text || (index === 0 ? lastQuestionText || "" : ""),
+          index === chunks.length - 1,
+        ),
       );
       return;
     }
@@ -1611,6 +1657,7 @@ export function useVoiceInterview() {
     interviewerName,
     conversation,
     questionsAsked,
+    lastQuestionText,
     streamingText,
     isWsConnected,
     hasEverConnected,
@@ -1638,11 +1685,17 @@ export function useVoiceInterview() {
     // Audio state
     isRecording: audioStreaming.isRecording,
     isPlaying: audioPlayback.isPlaying,
+    awaitingInterviewerAudio,
+    awaitingMoreChunks: audioPlayback.awaitingMoreChunks,
+    spokenWordCount: audioPlayback.spokenWordCount,
     /** The interviewer is speaking, or is about to: its text is shown and its voice has not played yet. */
-    isInterviewerSpeaking: audioPlayback.isPlaying || awaitingInterviewerAudio,
+    isInterviewerSpeaking:
+      audioPlayback.isPlaying || audioPlayback.awaitingMoreChunks || awaitingInterviewerAudio,
     amplitude: audioPlayback.amplitude,
+    playbackTelemetryRef: audioPlayback.telemetryRef,
     audioLevel: audioStreaming.audioLevel,
     lowVoice: audioStreaming.lowVoice,
+    fillerCount,
     /**
      * The interviewer's spoken voice, for mixing into the screen recording so
      * a reviewer hears both halves of the conversation rather than a

@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
 import {
-  Clock, Mic, User, Bot, Loader2, Video, AlertTriangle, Maximize, Shield,
+  Clock, Mic, Loader2, Video, AlertTriangle, Maximize, Shield,
   Wifi, WifiOff, Square, LogOut, CheckCircle2, Volume2,
   EyeOff, Users, Timer, Monitor, MonitorUp, Send, Smartphone, BookOpen, VideoOff,
 } from 'lucide-react';
@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/Toast';
 import { useElapsed } from '@/hooks/useElapsed';
 import { reviewEditLimit, useVoiceInterview } from '@/hooks/useVoiceInterview';
+import { useInterviewerAnimationState } from '@/hooks/useInterviewerAnimationState';
 import { useQuestionTimer } from '@/hooks/useQuestionTimer';
 import { useMediaRecorder } from '@/hooks/useMediaRecorder';
 import { useScreenRecorder, ScreenSurfaceError } from '@/hooks/useScreenRecorder';
@@ -49,6 +50,7 @@ import {
   setActiveScheduleId,
   toClientEpochMs,
 } from '@/utils/interview-recovery.utils';
+import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
 import type { InterviewSchedule } from '@/types/interview.types';
 
 type PostCompletionStep = 'ending' | 'uploading-screen' | 'done' | 'failed' | null;
@@ -211,8 +213,7 @@ export function InterviewPage() {
   );
   const answerTimerRef = useRef<number | null>(null);
 
-  const chatContainerRef = useRef<HTMLDivElement>(null);
-  /** The scrolling left column, and the coding block inside it. */
+  /** The left column and coding block inside it. */
   const columnRef = useRef<HTMLDivElement>(null);
   const codingSectionRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -384,6 +385,7 @@ export function InterviewPage() {
 
   // Face detection
   const {
+    isLoaded: faceModelsLoaded,
     warningCount: faceWarnings,
     lookingAway,
     multipleFaces,
@@ -775,6 +777,32 @@ export function InterviewPage() {
 
   const totalWarnings = faceWarnings + fullscreenWarnings + devToolsCount;
 
+  const lastCandidateEntry = (() => {
+    for (let i = voiceInterview.conversation.length - 1; i >= 0; i--) {
+      if (voiceInterview.conversation[i].role === 'candidate') return voiceInterview.conversation[i];
+    }
+    return null;
+  })();
+  const hasActiveSystemNotice = (() => {
+    const last = voiceInterview.conversation[voiceInterview.conversation.length - 1];
+    return last?.role === 'system';
+  })();
+
+  const interviewerAnimation = useInterviewerAnimationState({
+    voiceState: voiceInterview.state,
+    isAudioPlaying: voiceInterview.isPlaying,
+    awaitingInterviewerAudio: voiceInterview.awaitingInterviewerAudio,
+    awaitingMoreChunks: voiceInterview.awaitingMoreChunks,
+    isCandidateRecording: voiceInterview.isRecording,
+    questionsAsked: voiceInterview.questionsAsked,
+    lastInterviewerText: voiceInterview.lastQuestionText,
+    lastCandidateText: lastCandidateEntry?.content ?? null,
+    hasSystemWarning: hasActiveSystemNotice || !!voiceInterview.languageAlert,
+    isCodingQuestion: voiceInterview.isCodingQuestion,
+    fillerSignalCount: voiceInterview.fillerCount,
+    postCompletion: !!postCompletionStep,
+  });
+
   /**
    * Whether the camera is opened at all once the interview starts.
    *
@@ -1076,23 +1104,35 @@ export function InterviewPage() {
   // being recorded. Keying them on the interview's state as well re-attaches the stream once the panel is there.
   const sidebarShown = voiceInterview.state !== 'pre-start';
 
-  // The face check reads frames from the preview. A camera that came back (reconnected, or turned on after it failed
-  // to start at Begin, where the check was never started) starts it again; it picks up the new stream from the
-  // element.
+  // Warm the face models on mount so face detection starts immediately when the camera goes live.
   useEffect(() => {
-    if (cameraState === 'live' && sidebarShown && videoRef.current && PROCTORING_CONFIG.eyeDetection.enabled) {
-      startDetection(videoRef.current);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraState, sidebarShown]);
+    if (PROCTORING_CONFIG.eyeDetection.enabled) void loadModels();
+  }, [loadModels]);
 
-  // Video preview
+  // Attach the live camera stream before starting face detection so detection always reads the active feed.
   useEffect(() => {
-    if (videoRef.current && recorderStream) {
-      videoRef.current.srcObject = recorderStream;
-      void videoRef.current.play().catch(() => {});
+    if (!sidebarShown) return;
+    const video = videoRef.current;
+    if (video && recorderStream) {
+      if (video.srcObject !== recorderStream) {
+        video.srcObject = recorderStream;
+      }
+      video.muted = true;
+      void video.play().catch(() => {});
     }
   }, [recorderStream, sidebarShown]);
+
+  // The face check reads frames from the preview. Stop detection whenever the camera drops out so no stale
+  // warnings fire during reconnects, and restart cleanly once live with a stream attached.
+  useEffect(() => {
+    if (!PROCTORING_CONFIG.eyeDetection.enabled) return;
+    if (cameraState === 'live' && sidebarShown && videoRef.current && recorderStream) {
+      startDetection(videoRef.current);
+    } else if (cameraState !== 'live' || !sidebarShown) {
+      stopDetection();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraState, sidebarShown, recorderStream, faceModelsLoaded]);
 
   /**
    * Keeps every preview showing its stream, whenever its element turns up.
@@ -1108,6 +1148,10 @@ export function InterviewPage() {
       if (stream) {
         if (element.srcObject !== stream) {
           element.srcObject = stream;
+          element.muted = true;
+          void element.play().catch(() => {});
+        } else if (element.paused) {
+          element.muted = true;
           void element.play().catch(() => {});
         }
       } else if (clearWhenNone && element.srcObject) {
@@ -1142,38 +1186,12 @@ export function InterviewPage() {
   }, []);
 
   /**
-   * Keep the newest turn in view.
-   *
-   * <p>Scrolling the chat box alone was not enough. Once the code editor is
-   * open the chat is squeezed to a few lines and the column around it is what
-   * actually scrolls, so a new question arrived below the fold of the column
-   * and the candidate was looking at an editor for a question they could not
-   * read. With the editor open the column is scrolled to the question pinned
-   * above it rather than to the bottom — the bottom is the Compile and Submit
-   * row, which puts the question off-screen again.</p>
-   */
-  useEffect(() => {
-    // The editor is the last thing in the conversation now, so the bottom of it shows the question above the editor.
-    const chat = chatContainerRef.current;
-    if (chat) chat.scrollTop = chat.scrollHeight;
-  }, [voiceInterview.conversation, voiceInterview.streamingText]);
-
-  /**
    * Bring the editor into view the moment a coding task opens it.
-   *
-   * <p>It is appended under the transcript, below the fold on every screen
-   * short of a desktop: the interviewer said "write a function" and nothing
-   * visible changed.</p>
    */
   useEffect(() => {
     if (!voiceInterview.isCodingQuestion) return;
     const id = window.setTimeout(() => {
-      const chat = chatContainerRef.current;
-      const coding = codingSectionRef.current;
-      // A little above the editor, so the question it answers is on screen with it.
-      if (chat && coding) {
-        chat.scrollTo({ top: Math.max(0, coding.offsetTop - 200), behavior: 'smooth' });
-      }
+      codingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 150);
     return () => window.clearTimeout(id);
     // The conversation length too: a coding question that follows another one (or asks for a fix) keeps the flag
@@ -1551,7 +1569,9 @@ export function InterviewPage() {
             },
           });
           if (videoRef.current && mediaStream) {
+            videoRef.current.muted = true;
             videoRef.current.srcObject = mediaStream;
+            void videoRef.current.play().catch(() => {});
             if (PROCTORING_CONFIG.eyeDetection.enabled) startDetection(videoRef.current);
           }
           if (PROCTORING_CONFIG.recording.camera.required) {
@@ -1833,6 +1853,137 @@ export function InterviewPage() {
     );
   }
 
+
+  const isBotSpeaking = voiceInterview.isInterviewerSpeaking;
+  const isBotListening = voiceInterview.isRecording || voiceInterview.state === 'answering';
+  const isBotProcessing = voiceInterview.state === 'processing';
+  const liveBotAmplitude = isBotSpeaking
+    ? voiceInterview.amplitude
+    : isBotListening
+      ? Math.min(1, (voiceInterview.audioLevel ?? 0) / 100)
+      : 0;
+  const botStatusLabel =
+    voiceInterview.state === 'completed'
+      ? STRINGS.candidateInterview.chat.complete
+      : voiceInterview.state === 'reviewing'
+        ? STRINGS.answerReview.title
+        : interviewerAnimation.profile.label;
+  const botStatusHint =
+    voiceInterview.state === 'completed'
+      ? STRINGS.candidateInterview.chat.generatingEvaluation
+      : voiceInterview.state === 'reviewing'
+        ? STRINGS.answerReview.hint
+        : interviewerAnimation.profile.hint;
+  const showCodingWorkspace =
+    voiceInterview.isCodingQuestion && voiceInterview.state !== 'completed' && !postCompletionStep;
+  const lastInterviewerIndex = (() => {
+    for (let i = voiceInterview.conversation.length - 1; i >= 0; i--) {
+      if (voiceInterview.conversation[i].role === 'interviewer') return i;
+    }
+    return -1;
+  })();
+  const lastCandidateIndex = (() => {
+    for (let i = voiceInterview.conversation.length - 1; i >= 0; i--) {
+      if (voiceInterview.conversation[i].role === 'candidate') return i;
+    }
+    return -1;
+  })();
+  const activeInterviewerEntry =
+    lastInterviewerIndex >= 0 ? voiceInterview.conversation[lastInterviewerIndex] : null;
+  const latestSystemNotice = (() => {
+    const anchor = Math.max(lastInterviewerIndex, lastCandidateIndex);
+    for (let i = voiceInterview.conversation.length - 1; i > anchor; i--) {
+      if (voiceInterview.conversation[i].role === 'system') return voiceInterview.conversation[i];
+    }
+    return null;
+  })();
+
+  const interviewRoundLabel =
+    interview.roundLabel ??
+    (interview.round ? INTERVIEW_ROUND_LABELS[interview.round] : undefined);
+  const questionCountLabel = STRINGS.candidateInterview.topBar.questionsShort(
+    voiceInterview.questionsAsked,
+  );
+
+  const wordTokens = activeInterviewerEntry
+    ? (activeInterviewerEntry.content.match(/\S+\s*/g) ?? [])
+    : [];
+  const isWordGated =
+    Boolean(activeInterviewerEntry) &&
+    (voiceInterview.isPlaying ||
+      voiceInterview.awaitingMoreChunks ||
+      voiceInterview.awaitingInterviewerAudio);
+  const visibleWordCount = isWordGated
+    ? voiceInterview.isPlaying || voiceInterview.awaitingMoreChunks
+      ? Math.min(wordTokens.length, Math.max(0, voiceInterview.spokenWordCount))
+      : 0
+    : wordTokens.length;
+  const displayedQuestionText = isWordGated
+    ? wordTokens.slice(0, visibleWordCount).join('')
+    : (activeInterviewerEntry?.content ?? '');
+  const isRevealingWords = isWordGated && visibleWordCount < wordTokens.length;
+
+  const currentQuestionCard = (
+    <div className="w-full max-w-2xl mx-auto space-y-2.5">
+      {latestSystemNotice && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-200"
+        >
+          {latestSystemNotice.content}
+        </div>
+      )}
+
+      {voiceInterview.state === 'completed' && !postCompletionStep ? (
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--cardBg)] px-5 py-4 text-center shadow-sm">
+          <Badge variant="success" size="lg">{STRINGS.candidateInterview.chat.complete}</Badge>
+          <p className="mt-2 text-sm text-[var(--textSecondary)]">
+            {STRINGS.candidateInterview.chat.generatingEvaluation}
+          </p>
+        </div>
+      ) : voiceInterview.state === 'processing' && !voiceInterview.streamingText && !isWordGated ? (
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--cardBg)] px-5 py-4 shadow-sm flex items-center justify-center gap-2.5 text-[var(--textSecondary)]">
+          <Loader2 className="h-4 w-4 animate-spin text-amber-500" />
+          <span className="text-sm font-medium">{STRINGS.candidateInterview.chat.processing}</span>
+        </div>
+      ) : activeInterviewerEntry ? (
+        <div
+          aria-live="polite"
+          className={`rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 shadow-sm transition-colors ${
+            isBotSpeaking || activeInterviewerEntry.isStreaming || isRevealingWords
+              ? 'border-indigo-300/80 bg-indigo-50/70 dark:border-indigo-500/40 dark:bg-indigo-950/35'
+              : 'border-[var(--border)] bg-[var(--cardBg)]'
+          }`}
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--textTertiary)]">
+              {isBotSpeaking && <Volume2 size={12} className="text-indigo-500 animate-pulse" />}
+              <span>{voiceInterview.interviewerName}</span>
+            </span>
+            <span className="text-[11px] font-medium text-[var(--textTertiary)]">
+              {questionCountLabel}
+            </span>
+          </div>
+          {isWordGated && visibleWordCount === 0 ? (
+            <div className="flex items-center gap-2 py-1 text-sm text-[var(--textSecondary)]">
+              <Volume2 size={14} className="text-indigo-500 animate-pulse" />
+              <span>Speaking...</span>
+            </div>
+          ) : (
+            <p className="max-h-36 sm:max-h-44 overflow-y-auto text-sm sm:text-base leading-relaxed text-[var(--text)] whitespace-pre-wrap">
+              {displayedQuestionText}
+              {isRevealingWords && (
+                <span
+                  className="inline-block w-1.5 h-4 ml-1 align-middle bg-indigo-500 rounded-full animate-pulse"
+                  aria-hidden="true"
+                />
+              )}
+            </p>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
 
   // Main interview screen
   return (
@@ -2185,75 +2336,40 @@ export function InterviewPage() {
             bottom with no way to scroll to them. Now anything that does not
             fit scrolls, and the two things that must always be reachable —
             who is speaking, and the mic — are pinned to the top and bottom. */}
-        <div ref={columnRef} className="relative flex-1 flex flex-col min-h-0 min-w-0 overflow-y-auto">
-          {/* Presence strip. Compact and horizontal: the old centred avatar
-              block cost ~10rem of height that the editor needed. */}
-          <div className="sticky top-0 z-10 flex flex-shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--background)]/90 px-4 py-2.5 backdrop-blur-md">
-            <AIAvatar
-              isSpeaking={voiceInterview.isPlaying}
-              isListening={voiceInterview.isRecording}
-              isThinking={voiceInterview.state === 'processing'}
-              amplitude={voiceInterview.amplitude}
-              size="sm"
-              layout="inline"
-            />
-            <div className="min-w-0 text-right">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--textTertiary)]">
-                {STRINGS.candidateInterview.chat.interviewer}
-              </p>
-              <p className="truncate text-sm font-semibold text-[var(--text)]">
-                {voiceInterview.interviewerName}
-              </p>
-            </div>
-          </div>
-
-          {/* Conversation area */}
-          <div
-            ref={chatContainerRef}
-            className="relative flex-1 min-h-[12rem] overflow-y-auto p-4 sm:p-6 space-y-4"
-          >
-            {voiceInterview.conversation.map((entry, idx) => (
-              <div key={idx} className={`flex items-start gap-3 ${entry.role === 'candidate' ? 'flex-row-reverse' : ''} ${entry.role === 'filler' ? 'opacity-60' : ''}`}>
-                {entry.role !== 'filler' && entry.role !== 'system' && (
-                  <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${entry.role === 'interviewer' ? 'bg-blue-100 dark:bg-blue-900/30' : 'bg-green-100 dark:bg-green-900/30'}`}>
-                    {entry.role === 'interviewer' ? <Bot className="w-4 h-4 text-blue-600 dark:text-blue-400" /> : <User className="w-4 h-4 text-green-600 dark:text-green-400" />}
-                  </div>
-                )}
-                <div className={`max-w-[85%] sm:max-w-[70%] min-w-0 break-words p-3 sm:p-4 rounded-lg ${entry.role === 'interviewer' ? 'bg-[var(--surface1)] text-[var(--text)]' : entry.role === 'candidate' ? 'bg-[var(--primary)] text-white' : entry.role === 'system' ? 'bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm border border-amber-200 dark:border-amber-800' : 'bg-transparent text-[var(--textTertiary)] italic text-sm p-2'} ${entry.isStreaming ? 'border border-blue-300 dark:border-blue-700' : ''}`}>
-                  <p className="text-base leading-relaxed whitespace-pre-wrap">{entry.content}</p>
-                  {/* What the candidate sent from the notepad, kept on screen after Send so they can see what was
-                      submitted. Read-only and plain: nothing was run, so there is no output to show. */}
-                  {entry.role === 'candidate' && entry.codeContent?.trim() && (
-                    <div className="mt-2 overflow-hidden rounded-lg border border-white/20 bg-[#1e1e1e]">
-                      <div className="border-b border-[#3c3c3c] bg-[#252526] px-3 py-1 text-xs font-medium text-gray-300">
-                        Submitted from notepad
-                      </div>
-                      <pre className="max-h-64 overflow-auto p-3 font-mono text-sm leading-relaxed text-gray-200 whitespace-pre-wrap break-words">
-                        {entry.codeContent}
-                      </pre>
-                    </div>
-                  )}
-                  {entry.role !== 'filler' && entry.role !== 'system' && <p className={`text-xs mt-2 ${entry.role === 'interviewer' ? 'text-[var(--textTertiary)]' : 'text-white/70'}`}>{new Date(entry.timestamp).toLocaleTimeString()}</p>}
-                </div>
+        {/* Left Column: L2/L3 Video-Call Stage showing the interactive AI interviewer
+            and ONLY the current question (no full chat history), with sticky bottom controls. */}
+        <div ref={columnRef} className="relative flex-1 flex flex-col min-w-0 lg:min-h-0 lg:overflow-hidden">
+          {showCodingWorkspace ? (
+            <>
+              {/* Compact video-call bar while the coding workspace is active */}
+              <div className="relative z-10 flex flex-shrink-0 items-center justify-center border-b border-[var(--border)] bg-[var(--background)] px-3 py-2 sm:px-4 sm:py-2.5">
+                <AIAvatar
+                  isSpeaking={isBotSpeaking}
+                  isListening={isBotListening}
+                  isThinking={isBotProcessing}
+                  amplitude={liveBotAmplitude}
+                  animationState={interviewerAnimation.animationState}
+                  appreciationBoost={interviewerAnimation.appreciationBoost}
+                  expressionAdjustments={interviewerAnimation.expressionAdjustments}
+                  playbackTelemetryRef={voiceInterview.playbackTelemetryRef}
+                  candidateAudioLevel={voiceInterview.audioLevel ?? 0}
+                  size="sm"
+                  layout="inline"
+                  interviewerName={voiceInterview.interviewerName}
+                  roundLabel={interviewRoundLabel}
+                  questionCountLabel={questionCountLabel}
+                  statusLabel={botStatusLabel}
+                  statusHint={botStatusHint}
+                />
               </div>
-            ))}
-            {voiceInterview.state === 'processing' && !voiceInterview.streamingText && (
-              <div className="flex items-center gap-2 text-[var(--textSecondary)]"><Loader2 className="w-4 h-4 animate-spin" /><span className="text-sm">{STRINGS.candidateInterview.chat.processing}</span></div>
-            )}
-            {voiceInterview.state === 'completed' && !postCompletionStep && (
-              <div className="text-center py-4"><Badge variant="success" size="lg">{STRINGS.candidateInterview.chat.complete}</Badge><p className="text-sm text-[var(--textSecondary)] mt-2">{STRINGS.candidateInterview.chat.generatingEvaluation}</p></div>
-            )}
 
-              {/* Coding Editor & Compile, inline in the conversation: it follows the question it belongs to and scrolls with it.
-                  No height cap of its own any more — the candidate sets the
-                  editor's height with its grip, and the column scrolls. Capping it
-                  at 55vh only meant a tall editor squeezed the transcript to
-                  nothing and pushed the controls off-screen. */}
-              {voiceInterview.isCodingQuestion && voiceInterview.state !== 'completed' && !postCompletionStep && (
-                <div ref={codingSectionRef} className="min-w-0 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-2 sm:p-3">
-                  {/* Send only: nothing is compiled or run, the interviewer reads what was written. Any spoken
-                      explanation already recorded goes with it. The button is in the notepad's header and in the top
-                      bar, never below the notepad where it scrolled out of sight. */}
+              {/* Current coding question + code editor */}
+              <div className="relative flex-1 min-h-[16rem] max-h-[58dvh] lg:max-h-none lg:min-h-0 overflow-y-auto p-3 sm:p-5 space-y-3">
+                {currentQuestionCard}
+                <div
+                  ref={codingSectionRef}
+                  className="min-w-0 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-2 sm:p-3"
+                >
                   <CodingEditor
                     code={voiceInterview.codeContent}
                     onCodeChange={voiceInterview.setCodeContent}
@@ -2267,12 +2383,36 @@ export function InterviewPage() {
                     submitLabel={STRINGS.candidateInterview.chat.submitCode}
                   />
                 </div>
-              )}
-          </div>
+              </div>
+            </>
+          ) : (
+            /* Full Video-Call Stage for L2 conversational & L3 behavioral rounds */
+            <div className="relative flex-1 min-h-[20rem] lg:min-h-0 overflow-y-auto ai-video-stage-backdrop px-3 py-3 sm:px-6 sm:py-4 flex flex-col">
+              <div className="my-auto flex w-full flex-col items-center gap-3">
+                <AIAvatar
+                  isSpeaking={isBotSpeaking}
+                  isListening={isBotListening}
+                  isThinking={isBotProcessing}
+                  amplitude={liveBotAmplitude}
+                  animationState={interviewerAnimation.animationState}
+                  appreciationBoost={interviewerAnimation.appreciationBoost}
+                  expressionAdjustments={interviewerAnimation.expressionAdjustments}
+                  playbackTelemetryRef={voiceInterview.playbackTelemetryRef}
+                  candidateAudioLevel={voiceInterview.audioLevel ?? 0}
+                  size="lg"
+                  layout="stacked"
+                  interviewerName={voiceInterview.interviewerName}
+                  roundLabel={interviewRoundLabel}
+                  questionCountLabel={questionCountLabel}
+                  statusLabel={botStatusLabel}
+                  statusHint={botStatusHint}
+                />
+                {currentQuestionCard}
+              </div>
+            </div>
+          )}
 
-          {/* Voice controls. Pinned to the bottom of the scrolling column: the
-              mic is the one control the candidate must always be able to reach,
-              whatever else is open above it. */}
+          {/* Voice controls: sticky at the bottom middle of the interview column */}
           {voiceInterview.state !== 'completed' && !postCompletionStep && (
             <div className="sticky bottom-0 z-10 mt-auto flex-shrink-0 border-t border-[var(--border)] bg-[var(--cardBg)]/95 p-3 sm:p-4 backdrop-blur-md">
               {voiceInterview.pendingAnswer && (
@@ -2300,6 +2440,7 @@ export function InterviewPage() {
                   </div>
                 </div>
               )}
+            <div className="sticky bottom-0 z-10 lg:static flex-shrink-0 border-t border-[var(--border)] bg-[var(--cardBg)] px-3 py-3 sm:px-4 sm:py-3.5">
               {voiceInterview.transcriptionError && (
                 <div className="mb-3 p-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex items-center gap-2">
                   <AlertTriangle size={14} className="text-amber-500" />
@@ -2346,9 +2487,12 @@ export function InterviewPage() {
               {voiceInterview.isRecording && (
                 <div className="mb-3 flex items-center gap-2">
                   <Mic size={14} className="text-red-500" />
-                  <div className="flex-1 h-2 bg-[var(--surface1)] rounded-full overflow-hidden">
-                    <div className="h-full bg-emerald-500 rounded-full transition-all duration-75" style={{ width: `${voiceInterview.audioLevel ?? 0}%` }} />
-                  </div>
+                  <progress
+                    className="interview-mic-meter flex-1 h-2 rounded-full overflow-hidden"
+                    value={voiceInterview.audioLevel ?? 0}
+                    max={100}
+                    aria-label="Microphone audio level"
+                  />
                   <span className="text-xs text-[var(--textTertiary)] w-8 text-right">{voiceInterview.audioLevel ?? 0}%</span>
                 </div>
               )}
@@ -2400,15 +2544,27 @@ export function InterviewPage() {
                 )}
 
                 {voiceInterview.state === 'active' && voiceInterview.isInterviewerSpeaking && (
-                  <div className="flex items-center justify-center gap-3 py-3">
-                    <span className="flex gap-1">
-                      <span className="h-4 w-1 animate-pulse rounded-full bg-emerald-400" />
-                      <span className="h-4 w-1 animate-pulse rounded-full bg-emerald-400 [animation-delay:150ms]" />
-                      <span className="h-4 w-1 animate-pulse rounded-full bg-emerald-400 [animation-delay:300ms]" />
-                    </span>
-                    <span className="text-base font-medium text-white">
-                      {STRINGS.candidateInterview.controls.interviewerSpeaking}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-center gap-3 py-2">
+                    <div className="flex items-center gap-3">
+                      <span className="flex gap-1">
+                        <span className="h-4 w-1 animate-pulse rounded-full bg-emerald-400" />
+                        <span className="h-4 w-1 animate-pulse rounded-full bg-emerald-400 [animation-delay:150ms]" />
+                        <span className="h-4 w-1 animate-pulse rounded-full bg-emerald-400 [animation-delay:300ms]" />
+                      </span>
+                      <span className="text-base font-medium text-white">
+                        {STRINGS.candidateInterview.controls.interviewerSpeaking}
+                      </span>
+                    </div>
+                    {voiceInterview.isPlaying && voiceInterview.isWsConnected && (
+                      <button
+                        type="button"
+                        onClick={() => voiceInterview.startAnswering(true)}
+                        className="flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 active:scale-[0.98]"
+                      >
+                        <Mic size={14} className="shrink-0" />
+                        <span>Interrupt &amp; answer</span>
+                      </button>
+                    )}
                   </div>
                 )}
 

@@ -6,7 +6,7 @@ import type {
   InterviewSchedule,
 } from '@/types/interview.types';
 
-export const INTERVIEW_ROUNDS: InterviewRound[] = ['L2_TECHNICAL', 'L3_BEHAVIORAL'];
+export const INTERVIEW_ROUNDS: InterviewRound[] = ['L2_TECHNICAL', 'L3_ADVANCED_TECHNICAL', 'L4_MANAGERIAL'];
 
 /**
  * Where one round stands for one candidate.
@@ -186,8 +186,9 @@ export type RoundAction = 'assign' | 'edit' | 'reassign' | null;
  * L2 is the first round: booked when nothing has been, booked again when the last attempt was missed or not passed,
  * and nothing while an attempt is live or already passed.
  *
- * L3 follows L2 and is only offered once L2 has been passed: that is the move the screen exists to make, so it is
- * put in front of the admin instead of sitting behind "Reassign". Once booked, the same rule as L2 applies.
+ * L3 (advanced technical) follows L2 and L4 (managerial) follows L3. Each is only offered once the round before it
+ * has been passed: that is the move the screen exists to make, so it is put in front of the admin instead of sitting
+ * behind "Reassign". Once booked, the same rule as L2 applies.
  */
 export function roundAction(
   standing: CandidateInterviewStanding | undefined,
@@ -196,10 +197,15 @@ export function roundAction(
   const find = (r: InterviewRound) => standing?.rounds.find((x) => x.round === r);
   const own = find(round);
 
-  if (round === 'L3_BEHAVIORAL') {
-    const l2 = find('L2_TECHNICAL');
-    const l2Passed = l2?.state === 'completed' && l2.result === 'PASSED';
-    if (!own) return l2Passed ? 'assign' : null;
+  const previous: Partial<Record<InterviewRound, InterviewRound>> = {
+    L3_ADVANCED_TECHNICAL: 'L2_TECHNICAL',
+    L4_MANAGERIAL: 'L3_ADVANCED_TECHNICAL',
+  };
+  const before = previous[round];
+  if (before) {
+    const prev = find(before);
+    const prevPassed = prev?.state === 'completed' && prev.result === 'PASSED';
+    if (!own) return prevPassed ? 'assign' : null;
   } else if (!own) {
     return 'assign';
   }

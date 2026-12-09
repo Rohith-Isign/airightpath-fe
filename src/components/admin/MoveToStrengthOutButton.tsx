@@ -5,6 +5,7 @@ import { useToast } from '@/components/ui/Toast';
 import { STRINGS } from '@/constants/strings';
 import { interviewService } from '@/services/interview.service';
 import { extractApiError } from '@/services/api.service';
+import { INTERVIEW_ROUND_SHORT } from '@/types/interview.types';
 import type { InterviewSchedule } from '@/types/interview.types';
 
 /**
@@ -27,7 +28,7 @@ export function MoveToStrengthOutButton({
     return null;
   }
 
-  const roundTag = interview.round === 'L3_BEHAVIORAL' ? 'L3' : 'L2';
+  const roundTag = INTERVIEW_ROUND_SHORT[interview.round ?? 'L2_TECHNICAL'];
   const alreadyMoved = Boolean(interview.movedToStrengthOutAt);
 
   const handleMove = async () => {

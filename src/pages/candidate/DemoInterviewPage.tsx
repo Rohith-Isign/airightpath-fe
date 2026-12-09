@@ -96,9 +96,36 @@ const FALLBACK_SCRIPTS: Record<InterviewRound, DemoScriptResponse> = {
       },
     ],
   },
-  L3_BEHAVIORAL: {
-    round: 'L3_BEHAVIORAL',
-    roundLabel: INTERVIEW_ROUND_LABELS.L3_BEHAVIORAL,
+  L3_ADVANCED_TECHNICAL: {
+    round: 'L3_ADVANCED_TECHNICAL',
+    roundLabel: INTERVIEW_ROUND_LABELS.L3_ADVANCED_TECHNICAL,
+    interviewerName: 'Sarah',
+    questions: [
+      {
+        index: 0,
+        tag: 'THEORY',
+        isCoding: false,
+        text:
+          'Welcome to the L3 Advanced Technical demo interview. Nothing here is scored or recorded. ' +
+          "Let's test your speaker and microphone: in two or three sentences, describe a technically " +
+          'difficult problem you solved and the trade-offs you weighed.',
+        audioBase64: null,
+      },
+      {
+        index: 1,
+        tag: 'CODING',
+        isCoding: true,
+        text:
+          'Thank you! The L3 round goes deeper than L2, with expert-level and coding questions based on the job. ' +
+          'Try typing a short function or pseudocode to detect a cycle in a linked list, optionally explain ' +
+          'your approach out loud, and press Submit.',
+        audioBase64: null,
+      },
+    ],
+  },
+  L4_MANAGERIAL: {
+    round: 'L4_MANAGERIAL',
+    roundLabel: INTERVIEW_ROUND_LABELS.L4_MANAGERIAL,
     interviewerName: 'Sarah',
     questions: [
       {
@@ -106,7 +133,7 @@ const FALLBACK_SCRIPTS: Record<InterviewRound, DemoScriptResponse> = {
         tag: 'NON-TECH',
         isCoding: false,
         text:
-          'Welcome to the L3 Behavioural demo interview. Nothing here is scored or recorded. ' +
+          'Welcome to the L4 Managerial demo interview. Nothing here is scored or recorded. ' +
           "Let's check your speaker and microphone: in two or three sentences, tell me about " +
           'a recent project or achievement you enjoyed working on.',
         audioBase64: null,
@@ -116,7 +143,7 @@ const FALLBACK_SCRIPTS: Record<InterviewRound, DemoScriptResponse> = {
         tag: 'NON-TECH',
         isCoding: false,
         text:
-          'Thank you! In the L3 round, questions focus on real situations using the STAR format — ' +
+          'Thank you! In the L4 round, questions focus on real situations using the STAR format — ' +
           'Situation, Task, Action, and Result. For practice, briefly share one challenge you faced in ' +
           'a team and how you handled it.',
         audioBase64: null,
@@ -144,8 +171,9 @@ export function DemoInterviewPage() {
   const effectiveRound: InterviewRound =
     interview?.round ??
     navState?.round ??
-    (roundParam === 'L3_BEHAVIORAL' ? 'L3_BEHAVIORAL' : 'L2_TECHNICAL');
-  const isL2 = effectiveRound === 'L2_TECHNICAL';
+    (roundParam === 'L3_ADVANCED_TECHNICAL' || roundParam === 'L4_MANAGERIAL' ? roundParam : 'L2_TECHNICAL');
+  // Both technical rounds run the coding notepad; only the managerial round does not.
+  const isL2 = effectiveRound !== 'L4_MANAGERIAL';
 
   // Script & conversation state
   const [script, setScript] = useState<DemoScriptResponse | null>(null);

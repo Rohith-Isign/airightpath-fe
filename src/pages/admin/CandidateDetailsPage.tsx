@@ -40,7 +40,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { jobService } from '@/services/job.service';
 import { jobApplicationService } from '@/services/job-application.service';
 import { interviewService } from '@/services/interview.service';
-import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
+import { INTERVIEW_ROUND_LABELS, INTERVIEW_ROUND_SHORT } from '@/types/interview.types';
 import { INTERVIEW_ROUNDS } from '@/utils/interview-standing.utils';
 import type { InterviewRound } from '@/types/interview.types';
 import { resumeService } from '@/services/resume.service';
@@ -245,13 +245,15 @@ const STAGE_ACTIONS: Record<string, BulkAction[]> = {
   L2_DONE: ['success', 'rejection'],
   L3_SENT: ['rejection'],
   L3_DONE: ['success', 'rejection'],
+  L4_SENT: ['rejection'],
+  L4_DONE: ['success', 'rejection'],
   SELECTED: ['rejection'],
 };
 
 /**
  * The one step that moves a candidate on from each stage: the button that is filled green, with the rest outlined.
  * Stages not listed have no next step for the admin to take (waiting on the candidate, or finished). The interview
- * buttons lead on their own where the next round is theirs: Exam Completed gives L2, L2 Done gives L3.
+ * buttons lead on their own where the next round is theirs: Exam Completed gives L2, L2 Done gives L3, L3 Done gives L4.
  */
 const NEXT_STEP: Record<string, BulkAction | 'assessment'> = {
   SHORTLISTED: 'ack',
@@ -259,7 +261,7 @@ const NEXT_STEP: Record<string, BulkAction | 'assessment'> = {
   ACKNOWLEDGED_BACK: 'reconfirmation',
   RECONFIRMED: 'assessment',
   INTERVIEW_COMPLETED: 'success',
-  L3_DONE: 'success',
+  L4_DONE: 'success',
 };
 
 /**
@@ -828,13 +830,15 @@ export function CandidateDetailsPage() {
   const hasCompletedInterview = (email: string) =>
     !!interviewStandings
       .get(email.toLowerCase())
-      ?.rounds.some((r) => (r.round === 'L2_TECHNICAL' || r.round === 'L3_BEHAVIORAL') && r.state === 'completed');
+      ?.rounds.some((r) => r.state === 'completed');
 
   const STRENGTHOUT_ELIGIBLE_STAGES: JobApplicationStatus[] = [
     'EXAM_COMPLETED',
     'L2_DONE' as JobApplicationStatus,
     'L3_SENT' as JobApplicationStatus,
     'L3_DONE' as JobApplicationStatus,
+    'L4_SENT' as JobApplicationStatus,
+    'L4_DONE' as JobApplicationStatus,
     'INTERVIEW_COMPLETED',
     'SELECTED',
   ];
@@ -1249,15 +1253,18 @@ export function CandidateDetailsPage() {
                   // yet; on L3 Sent / L3 Done both rounds have been booked. The selection can add to that, not take away.
                   const phaseHasRound =
                     round === 'L2_TECHNICAL'
-                      ? (['L2_SENT', 'L2_DONE', 'L3_SENT', 'L3_DONE'] as string[]).includes(activeStage)
-                      : (['L3_SENT', 'L3_DONE'] as string[]).includes(activeStage);
+                      ? (['L2_SENT', 'L2_DONE', 'L3_SENT', 'L3_DONE', 'L4_SENT', 'L4_DONE'] as string[]).includes(activeStage)
+                      : round === 'L3_ADVANCED_TECHNICAL'
+                        ? (['L3_SENT', 'L3_DONE', 'L4_SENT', 'L4_DONE'] as string[]).includes(activeStage)
+                        : (['L4_SENT', 'L4_DONE'] as string[]).includes(activeStage);
                   const again = phaseHasRound || selectionHasRound(round);
                   const editing = selectionHasPendingRound(round);
-                  const short = round === 'L2_TECHNICAL' ? 'L2' : 'L3';
+                  const short = INTERVIEW_ROUND_SHORT[round];
                   // The step that follows the phase being looked at leads: L2 once the exam is done, L3 once L2 is.
                   const isNextStep =
                     (round === 'L2_TECHNICAL' && activeStage === ('EXAM_COMPLETED' as JobApplicationStatus)) ||
-                    (round === 'L3_BEHAVIORAL' && activeStage === ('L2_DONE' as JobApplicationStatus));
+                    (round === 'L3_ADVANCED_TECHNICAL' && activeStage === ('L2_DONE' as JobApplicationStatus)) ||
+                    (round === 'L4_MANAGERIAL' && activeStage === ('L3_DONE' as JobApplicationStatus));
                   return (
                     <Button
                       key={round}
