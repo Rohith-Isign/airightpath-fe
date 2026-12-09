@@ -291,13 +291,31 @@ function InterviewActions({
           open — the same blank tab the result page had. Both now use the one
           player, so a recording behaves the same from either place. */}
       {interview.recordReferences && (
-        <RecordingPlayerButton scheduleId={interview.id} kind="camera" label={STRINGS.interviewResults.recording.camera} />
+        <RecordingPlayerButton
+          scheduleId={interview.id}
+          kind="camera"
+          label={STRINGS.interviewResults.recording.camera}
+          scheduleStartedAt={interview.startedAt}
+          endedAt={interview.endedAt}
+        />
       )}
       {interview.screenRecordReferences && (
-        <RecordingPlayerButton scheduleId={interview.id} kind="screen" label={STRINGS.interviewResults.recording.screen} />
+        <RecordingPlayerButton
+          scheduleId={interview.id}
+          kind="screen"
+          label={STRINGS.interviewResults.recording.screen}
+          scheduleStartedAt={interview.startedAt}
+          endedAt={interview.endedAt}
+        />
       )}
       {interview.mobileRecordReferences && (
-        <RecordingPlayerButton scheduleId={interview.id} kind="mobile" label={STRINGS.interviewResults.recording.phone} />
+        <RecordingPlayerButton
+          scheduleId={interview.id}
+          kind="mobile"
+          label={STRINGS.interviewResults.recording.phone}
+          scheduleStartedAt={interview.startedAt}
+          endedAt={interview.endedAt}
+        />
       )}
       <MoveToStrengthOutButton interview={interview} onMoved={onChanged} />
       {/* Removal is soft and reversible, so both directions live here rather
