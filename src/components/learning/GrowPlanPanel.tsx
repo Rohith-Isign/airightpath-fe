@@ -13,6 +13,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AIAvatar } from '@/components/interview/AIAvatar';
+import { RichText } from '@/components/learning/RichText';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -52,10 +53,15 @@ interface GrowPlanPanelProps {
 }
 
 /**
- * Plan 2 — GROW (Interactive AI Professor Concept Trainer).
+ * Grow — one-to-one coaching with the AI Professor, by voice or text.
  *
- * Rendered inside the unified Candidate Learning Module so candidates can switch
- * seamlessly between Learn, Grow, and Career plans in one place.
+ * Business rules (server-side):
+ * - Needs the GROW plan.
+ * - Each answer is judged STRONG / DEVELOPING / NEEDS_REVIEW and the professor
+ *   adapts: simpler re-explanation for a weak answer, a harder question for a
+ *   strong one.
+ * - Starting a topic with a session already open resumes it.
+ * - The mastery score is the average of those judgements, set when the session ends.
  */
 export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
   const { showToast } = useToast();
@@ -72,6 +78,30 @@ export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   const { isSpeaking, speak, stop } = useSpeechSynthesis();
+  /** Past and open sessions, newest first: the coaching history the candidate can reopen. */
+  const [history, setHistory] = useState<ProfessorSession[]>([]);
+
+  const refreshHistory = useCallback(() => {
+    learningService
+      .getGrowSessions()
+      .then(setHistory)
+      .catch(() => undefined); // history is secondary; the session itself still works
+  }, []);
+
+  useEffect(() => {
+    refreshHistory();
+  }, [refreshHistory]);
+
+  const openPastSession = async (sessionId: string) => {
+    stop();
+    try {
+      const loaded = await learningService.getGrowSession(sessionId);
+      setSession(loaded);
+      setSelectedTopicId(loaded.topicId);
+    } catch (err) {
+      handleError(err, 'Could not open that session.');
+    }
+  };
 
   useEffect(() => {
     if (plan?.topics.length && !selectedTopicId) {
@@ -114,6 +144,7 @@ export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
       stop();
       const started = await learningService.startGrowSession(topicId);
       setSession(started);
+      refreshHistory();
       const lastProfTurn = [...started.turns].reverse().find((t) => t.role === 'professor');
       if (lastProfTurn) speakProfessorText(lastProfTurn.content);
     } catch (err) {
@@ -152,7 +183,8 @@ export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
     try {
       const completed = await learningService.endGrowSession(session.sessionId);
       setSession(completed);
-      showToast('AI Professor session completed and mastery recorded.', 'success');
+      refreshHistory();
+      showToast('Session complete. Your mastery score and summary are saved.', 'success');
     } catch (err) {
       handleError(err, 'Could not complete AI Professor session.');
     } finally {
@@ -301,14 +333,42 @@ export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
                     <>
                       <Play className="mr-2 h-4 w-4" />
                       {session && session.topicId === selectedTopic.id
-                        ? 'Restart Professor Session'
-                        : 'Start Interactive Lesson'}
+                        ? 'Continue Session'
+                        : 'Start or Resume Session'}
                     </>
                   )}
                 </Button>
               )}
             </CardContent>
           </Card>
+
+          {history.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Session history</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {history.slice(0, 8).map((h) => (
+                  <button
+                    key={h.sessionId}
+                    type="button"
+                    onClick={() => openPastSession(h.sessionId)}
+                    className="w-full rounded-lg border border-[var(--border)] p-2.5 text-left transition hover:bg-[var(--surfaceHover)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-medium text-[var(--text)]">{h.topicTitle}</span>
+                      <Badge variant={h.status === 'ACTIVE' ? 'warning' : 'success'} size="sm">
+                        {h.status === 'ACTIVE' ? 'Open' : h.masteryScore != null ? `${h.masteryScore}%` : 'Done'}
+                      </Badge>
+                    </div>
+                    {h.startedAt && (
+                      <p className="text-xs text-[var(--textSecondary)]">{new Date(h.startedAt).toLocaleString()}</p>
+                    )}
+                  </button>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         {/* Right: AI Professor Stage + Coaching Dialogue */}
@@ -375,7 +435,7 @@ export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
                       </h3>
                     </div>
                     <Badge variant="success" size="sm">
-                      Mastery Score: {session.masteryScore ?? 78}%
+                      Mastery: {session.masteryScore != null ? `${session.masteryScore}%` : '—'}
                     </Badge>
                   </div>
                   <p className="mt-2 text-sm text-[var(--textSecondary)]">{session.summary}</p>
@@ -387,7 +447,7 @@ export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
                   <div className="rounded-lg border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--textSecondary)]">
                     Choose a topic on the left and click{' '}
                     <span className="font-semibold text-[var(--text)]">
-                      Start Interactive Lesson
+                      Start or Resume Session
                     </span>{' '}
                     to begin your 1-on-1 coaching session with Prof. Aria.
                   </div>
@@ -414,9 +474,7 @@ export function GrowPlanPanel({ plan, onSwitchToCareer }: GrowPlanPanelProps) {
                           </Badge>
                         )}
                       </div>
-                      <p className="mt-1.5 whitespace-pre-line text-sm text-[var(--text)]">
-                        {turn.content}
-                      </p>
+                      <RichText text={turn.content} className="mt-1.5" />
                       {turn.coachingTip && (
                         <div className="mt-2 flex items-start gap-2 rounded-lg bg-[var(--surfaceHover)] p-2.5 text-xs text-[var(--textSecondary)]">
                           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-[var(--primary)]" />

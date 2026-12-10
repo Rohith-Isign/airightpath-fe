@@ -1,96 +1,232 @@
 /**
- * Phase 3 — Learning, Grow & Career Module Types.
+ * Learning platform types — Learn, Grow and Career.
  *
- * Business Logic Notes:
- * 1. Entitlements (`ModuleEntitlement`) are separated by module (`LEARN`, `GROW`, `CAREER`)
- *    and billing tier (`FREE_PROMO` now, `PAID` in future) so monetization can be turned on
- *    without changing candidate or admin workflows.
- * 2. Every learning roadmap (`LearningPlan`) is generated strictly from validated
- *    `SkillGapItem` records traced to L1/L2/L3 evaluation evidence (`RP-012`), never
- *    invented skills.
- * 3. Completing learning or reassessment improves skill readiness and never guarantees hiring.
+ * Mirrors `com.rightpath.dto.learning.LearningDtos` on the backend; a change to
+ * one is a change to the other.
+ *
+ * Business rules the shapes encode:
+ * 1. Plan tiers are cumulative: FREE < LEARN < GROW < CAREER. FREE needs no
+ *    grant and covers results, skill gaps and the roadmap. The server enforces
+ *    the tier on every call; the UI only mirrors it.
+ * 2. Every skill gap comes from the candidate's own results and carries its
+ *    evidence. `NOT_ASSESSED` (never tested) is kept apart from a low score, and
+ *    has `currentScore: null` rather than 0.
+ * 3. Scores are 0-100 everywhere. The target for a skill is 70.
+ * 4. Improvement never implies a hiring outcome.
  */
 
-export type LearningModuleKey = 'LEARN' | 'GROW' | 'CAREER';
-
-export type LearningPlanTier = 'FREE_PROMO' | 'PAID';
-
-export type AccessStatus = 'GRANTED' | 'LOCKED' | 'EXPIRED';
+export type LearningTier = 'FREE' | 'LEARN' | 'GROW' | 'CAREER';
 
 export type SkillGapPriority = 'HIGH' | 'MEDIUM' | 'LOW';
 
+export type SkillGapStatus = 'WEAK' | 'PARTIAL' | 'NOT_ASSESSED';
+
 export type TopicProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
 
-/**
- * Per-candidate module access record controlled by Admin based on L1/L2/L3 results.
- */
+export type LearningModuleTab = 'learn' | 'grow' | 'career';
+
+// ── Entitlement ─────────────────────────────────────────────────────────────
+
 export interface ModuleEntitlement {
-  id?: number;
   candidateEmail: string;
-  jobPrefix: string;
+  tier: LearningTier;
   learnEnabled: boolean;
   growEnabled: boolean;
   careerEnabled: boolean;
-  /** Currently FREE_PROMO for all granted candidates; PAID reserved for Phase 4 billing. */
-  planTier: LearningPlanTier;
-  status: AccessStatus;
-  grantedBy?: string;
-  grantedAt?: string;
-  expiresAt?: string;
-  adminNote?: string;
+  expiresAt?: string | null;
+  /** True when the plan end date has passed; every plan is then off. Result visibility does not expire. */
+  expired: boolean;
+  adminNote?: string | null;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+  /** The candidate's default result visibility; a job may override it (the server applies that). */
+  results: ResultVisibility;
 }
 
-export interface GrantLearningAccessRequest {
-  candidateEmail: string;
+/** Which of L1-L4 a candidate may see. */
+export interface ResultVisibility {
+  l1: boolean;
+  l2: boolean;
+  l3: boolean;
+  l4: boolean;
+}
+
+/** A per-job override; a null level follows the candidate's setting. */
+export interface JobResultVisibility {
   jobPrefix: string;
+  jobTitle?: string | null;
+  l1: boolean | null;
+  l2: boolean | null;
+  l3: boolean | null;
+  l4: boolean | null;
+}
+
+export interface JobOption {
+  jobPrefix: string;
+  jobTitle: string;
+}
+
+/** Admin → User Management → Manage Access. */
+export interface CandidateAccessView {
+  access: ModuleEntitlement;
+  jobOverrides: JobResultVisibility[];
+  jobs: JobOption[];
+}
+
+export interface CandidateAccessUpdate {
   learnEnabled: boolean;
   growEnabled: boolean;
   careerEnabled: boolean;
-  planTier: LearningPlanTier;
-  expiresAt?: string;
+  expiresAt?: string | null;
   adminNote?: string;
+  results: ResultVisibility;
+  jobOverrides: JobResultVisibility[];
 }
 
-/**
- * Validated skill gap mapped from exam/interview rubric evidence (RP-012).
- */
+export interface AccessPreview {
+  jobPrefix: string;
+  jobTitle: string;
+  visibleLevels: string[];
+  hiddenLevels: string[];
+  visibleResults: EvidenceSource[];
+  strengths: string[];
+  weaknesses: string[];
+  skillGaps: string[];
+}
+
+// ── Skill gaps (evidence) ───────────────────────────────────────────────────
+
 export interface SkillGapItem {
   id: string;
   skillName: string;
-  currentScore: number;
+  /** 0-100; null when the skill was never assessed. */
+  currentScore: number | null;
   targetScore: number;
   priority: SkillGapPriority;
-  evidenceSummary: string;
-  sourceStage: 'L1_APTITUDE' | 'L1_CODING' | 'L2_TECHNICAL' | 'L3_BEHAVIORAL';
+  status: SkillGapStatus;
+  /** e.g. L1_APTITUDE, L1_CODING, L2_TECHNICAL, L3_ADVANCED_TECHNICAL, L4_MANAGERIAL */
+  sourceStage: string;
+  evidence: string[];
+  questionNumbers: number[];
+  recommendedAction?: string | null;
 }
 
-/**
- * Actionable topic inside a candidate's personalized Learn roadmap (RP-015).
- */
+export interface SkillStrength {
+  skillName: string;
+  score: number;
+  sourceStage: string;
+  evidence: string;
+}
+
+export interface EvidenceSource {
+  stage: string;
+  label: string;
+  completedAt?: string | null;
+  overallScore?: number | null;
+  unansweredCount: number;
+  unansweredTopics: string[];
+  needsHumanReview: boolean;
+  humanReviewed: boolean;
+}
+
+export interface SkillGapReport {
+  jobPrefix: string;
+  jobTitle: string;
+  evidenceAsOf?: string | null;
+  gaps: SkillGapItem[];
+  strengths: SkillStrength[];
+  sources: EvidenceSource[];
+  /** Levels released to the candidate for this job (e.g. ["L1","L2"]); only these are shown. */
+  visibleLevels: string[];
+  disclaimer: string;
+}
+
+export interface LearningJob {
+  jobPrefix: string;
+  jobTitle: string;
+  evidenceAsOf?: string | null;
+  hasPlan: boolean;
+  /** Newer results exist than the plan was built from. */
+  planOutdated: boolean;
+}
+
+// ── Plan, topics, lessons ───────────────────────────────────────────────────
+
 export interface LearningTopic {
   id: string;
+  position: number;
   title: string;
   skillName: string;
   priority: SkillGapPriority;
   estimatedMinutes: number;
   objectives: string[];
   conceptSummary: string;
-  lessonExplanation?: string;
-  codeExample?: string;
+  evidence?: string | null;
+  baselineScore?: number | null;
   status: TopicProgressStatus;
-  baselineScore?: number;
+  lessonReady: boolean;
+  /** Best topic-test score, 0-100; null until a test is submitted. Passing it completes the topic. */
+  testScore?: number | null;
+  /** Latest re-test score on the completed topic. */
+  retestScore?: number | null;
+  /** Where the topic sits in its skill's upskill program; null on older plans. */
+  programStage?: 'FOUNDATION' | 'INTERMEDIATE' | 'ADVANCED' | null;
+}
+
+export interface PlanProgress {
+  topicsTotal: number;
+  topicsCompleted: number;
+  topicsInProgress: number;
+  percentComplete: number;
 }
 
 export interface LearningPlan {
   id: number;
-  candidateEmail: string;
   jobPrefix: string;
   jobTitle?: string;
-  planTier: LearningPlanTier;
   generatedAt: string;
+  evidenceAsOf?: string | null;
+  outdated: boolean;
   skillGaps: SkillGapItem[];
   topics: LearningTopic[];
+  progress: PlanProgress;
 }
+
+export interface CodeExample {
+  language: string;
+  snippet: string;
+  explanation?: string | null;
+}
+
+export interface LessonSection {
+  heading: string;
+  body: string;
+  example?: CodeExample | null;
+  tip?: string | null;
+}
+
+export interface LessonExercise {
+  prompt: string;
+  hint?: string | null;
+  solution?: string | null;
+}
+
+export interface LessonContent {
+  topicId: string;
+  title: string;
+  skillName: string;
+  introduction: string;
+  sections: LessonSection[];
+  keyPoints: string[];
+  commonMistakes: string[];
+  /** Where this is used at work; empty on older lessons. */
+  useCases?: string[];
+  exercises: LessonExercise[];
+  previousTopicId?: string | null;
+  nextTopicId?: string | null;
+}
+
+// ── Tutor chat, notes, practice ─────────────────────────────────────────────
 
 export interface LearnChatMessage {
   id: string;
@@ -98,31 +234,53 @@ export interface LearnChatMessage {
   role: 'candidate' | 'assistant';
   content: string;
   createdAt: string;
-  groundedSources?: string[];
 }
 
 export interface TopicNote {
   topicId: string;
+  topicTitle: string;
   content: string;
-  updatedAt: string;
+  updatedAt?: string | null;
 }
 
+/** Before it is answered, `correctOptionIndex` and `explanation` are null. */
 export interface PracticeQuestion {
   id: string;
   topicId: string;
   prompt: string;
   options: string[];
   difficulty: 'FOUNDATIONAL' | 'STANDARD' | 'ADVANCED';
+  selectedIndex?: number | null;
+  correct?: boolean | null;
+  correctOptionIndex?: number | null;
+  explanation?: string | null;
 }
 
 export interface PracticeSubmissionResult {
   questionId: string;
-  isCorrect: boolean;
+  correct: boolean;
   correctOptionIndex: number;
-  explanation: string;
+  explanation?: string | null;
 }
 
-// ── Module 2: GROW (AI Professor — Interactive Trainer) ──────────────────────
+// ── Dashboard ───────────────────────────────────────────────────────────────
+
+export interface LearningDashboard {
+  access: ModuleEntitlement;
+  jobs: LearningJob[];
+  topicsTotal: number;
+  topicsCompleted: number;
+  topicsInProgress: number;
+  practiceAnswered: number;
+  practiceCorrect: number;
+  notesCount: number;
+  professorSessions: number;
+  averageMastery?: number | null;
+  latestReassessment?: ReassessmentAttempt | null;
+  recentNotes: TopicNote[];
+}
+
+// ── Grow: AI Professor ──────────────────────────────────────────────────────
 
 export type UnderstandingLevel = 'NEEDS_REVIEW' | 'DEVELOPING' | 'STRONG';
 
@@ -131,8 +289,8 @@ export interface ProfessorTurn {
   role: 'professor' | 'candidate';
   content: string;
   createdAt: string;
-  understandingLevel?: UnderstandingLevel;
-  coachingTip?: string;
+  understandingLevel?: UnderstandingLevel | null;
+  coachingTip?: string | null;
 }
 
 export interface ProfessorSession {
@@ -141,12 +299,22 @@ export interface ProfessorSession {
   topicTitle: string;
   skillName: string;
   status: 'ACTIVE' | 'COMPLETED';
+  /** Empty in the history list; full when a single session is loaded. */
   turns: ProfessorTurn[];
-  masteryScore?: number;
-  summary?: string;
+  masteryScore?: number | null;
+  summary?: string | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
 }
 
-// ── Module 3: CAREER (Role Readiness, Career Plans & RP-020 Reassessment) ───
+// ── Career ──────────────────────────────────────────────────────────────────
+
+export interface SkillProgress {
+  skillName: string;
+  baselineScore?: number | null;
+  currentScore?: number | null;
+  delta?: number | null;
+}
 
 export interface CareerRolePath {
   id: string;
@@ -155,17 +323,31 @@ export interface CareerRolePath {
   matchingSkills: string[];
   missingSkills: string[];
   recommendedAction: string;
-  isInternalMatch: boolean;
+  internalMatch: boolean;
 }
 
 export interface ReassessmentAttempt {
   id: string;
-  skillName: string;
-  baselineScore: number;
-  reassessmentScore: number;
-  improvementDelta: number;
-  attemptedAt: string;
+  jobPrefix: string;
+  submittedAt?: string | null;
+  baselineScore?: number | null;
+  score?: number | null;
+  delta?: number | null;
+  skills: SkillProgress[];
   summary: string;
+}
+
+export interface RoleReadinessProfile {
+  jobPrefix: string;
+  jobTitle?: string;
+  baselineScore?: number | null;
+  currentReadinessScore?: number | null;
+  deltaScore?: number | null;
+  tier: LearningTier;
+  skills: SkillProgress[];
+  recommendedRoles: CareerRolePath[];
+  reassessmentHistory: ReassessmentAttempt[];
+  disclaimer: string;
 }
 
 export interface ReassessmentQuestion {
@@ -173,17 +355,121 @@ export interface ReassessmentQuestion {
   skillName: string;
   prompt: string;
   options: string[];
-  difficulty: 'FOUNDATIONAL' | 'STANDARD' | 'ADVANCED';
+  difficulty: string;
 }
 
-export interface RoleReadinessProfile {
+export interface ReassessmentGenerated {
+  attemptId: string;
   jobPrefix: string;
-  jobTitle?: string;
-  baselineScore: number;
-  currentReadinessScore: number;
-  deltaScore: number;
-  planTier: LearningPlanTier;
-  recommendedRoles: CareerRolePath[];
-  reassessmentHistory: ReassessmentAttempt[];
+  questions: ReassessmentQuestion[];
 }
 
+export type SupportCategory =
+  | 'RESUME_REVIEW'
+  | 'MOCK_INTERVIEW'
+  | 'CAREER_GUIDANCE'
+  | 'JOB_REFERRAL'
+  | 'OTHER';
+
+export type SupportStatus = 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED';
+
+export interface CareerSupportRequest {
+  id: number;
+  candidateEmail: string;
+  jobPrefix?: string | null;
+  category: SupportCategory;
+  message: string;
+  status: SupportStatus;
+  assignedTo?: string | null;
+  followUp?: string | null;
+  createdAt: string;
+  updatedAt?: string | null;
+  resolvedAt?: string | null;
+}
+
+export interface SupportRequestUpdate {
+  status?: SupportStatus;
+  assignedTo?: string;
+  followUp?: string;
+}
+
+/** Display helpers shared by Learn, Grow, Career and the admin dialog. */
+export const TIER_LABEL: Record<LearningTier, string> = {
+  FREE: 'Free',
+  LEARN: 'Learn',
+  GROW: 'Grow',
+  CAREER: 'Career',
+};
+
+export const TIER_DESCRIPTION: Record<LearningTier, string> = {
+  FREE: 'Your released results and skill analysis',
+  LEARN: 'Tutorials, skill-gap topics, topic tests and the upskill program',
+  GROW: 'AI Professor sessions, assignments and mastery',
+  CAREER: 'Job roles, career roadmap, mentors and job readiness',
+};
+
+export const SUPPORT_CATEGORY_LABEL: Record<SupportCategory, string> = {
+  RESUME_REVIEW: 'Resume review',
+  MOCK_INTERVIEW: 'Mock interview',
+  CAREER_GUIDANCE: 'Career guidance',
+  JOB_REFERRAL: 'Job referral',
+  OTHER: 'Other',
+};
+
+// ── Topic tests, re-tests and the final plan test ─────────────────────────
+
+/** TOPIC completes the topic when passed; RETEST checks a completed topic; FINAL covers the whole plan. */
+export type TopicTestKind = 'TOPIC' | 'RETEST' | 'FINAL';
+
+/** Before submission, `correctOptionIndex`, `correct` and `explanation` are null: answers stay on the server. */
+export interface TestQuestion {
+  id: string;
+  topicId: string;
+  topicTitle: string;
+  prompt: string;
+  options: string[];
+  difficulty: string;
+  selectedOptionIndex?: number | null;
+  correctOptionIndex?: number | null;
+  correct?: boolean | null;
+  explanation?: string | null;
+}
+
+export interface TopicTestScore {
+  topicId: string;
+  topicTitle: string;
+  correct: number;
+  total: number;
+  score: number;
+  passed: boolean;
+}
+
+export interface TopicTest {
+  id: string;
+  kind: TopicTestKind;
+  jobPrefix: string;
+  topicId?: string | null;
+  title: string;
+  status: 'GENERATED' | 'SUBMITTED';
+  passMark: number;
+  questions: TestQuestion[];
+  score?: number | null;
+  correctCount?: number | null;
+  totalQuestions: number;
+  passed?: boolean | null;
+  /** On a re-test: the topic test score it is compared with. */
+  previousScore?: number | null;
+  /** Per-topic breakdown; one row on a topic test, one per topic on a final test. */
+  topicScores: TopicTestScore[];
+  createdAt: string;
+  submittedAt?: string | null;
+}
+
+/** Interview round / assessment labels for the results journey: L1 assessment, then the L2-L4 interviews. */
+export const STAGE_LEVELS = [
+  { level: 'L1', title: 'Aptitude & Coding Assessment', stages: ['L1_APTITUDE', 'L1_CODING'] },
+  { level: 'L2', title: 'Technical AI Interview', stages: ['L2_TECHNICAL'] },
+  { level: 'L3', title: 'Advanced Technical Interview', stages: ['L3_ADVANCED_TECHNICAL'] },
+  // The fourth round is stored as L4_MANAGERIAL by the interview module.
+  { level: 'L4', title: 'Final / Practical Round', stages: ['L4_MANAGERIAL'] },
+] as const;

@@ -36,7 +36,6 @@ export const ROUTES = {
       `/admin/assessments/results/${encodeURIComponent(jobPrefix)}/${encodeURIComponent(email)}`,
     INTERVIEWS_SCHEDULE: '/admin/interviews/schedule',
     INTERVIEWS_RESULTS: '/admin/interviews/results',
-    LEARNING_ACCESS: '/admin/learning-access',
     PROMPTS: '/admin/prompts',
     PROFILE: '/admin/profile',
     CHANGE_PASSWORD: '/admin/change-password',
@@ -76,6 +75,12 @@ export const ROUTES = {
     growForJob: (jobPrefix: string) => `/candidate/grow?jobPrefix=${encodeURIComponent(jobPrefix)}`,
     CAREER: '/candidate/career',
     careerForJob: (jobPrefix: string) => `/candidate/career?jobPrefix=${encodeURIComponent(jobPrefix)}`,
+    /** Learn → Job-ready skills; optionally one skill and topic. */
+    /** Learn → Job-ready skills; optionally one skill and topic, and `back` (a /candidate/ URL) for the ← button. */
+    learnSkills: (subject?: string, topic?: string, back?: string) =>
+      `/candidate/learn?section=skills${subject ? `&subject=${encodeURIComponent(subject)}` : ''}${topic ? `&ptopic=${encodeURIComponent(topic)}` : ''}${back ? `&back=${encodeURIComponent(back)}` : ''}`,
+    PRACTICE_ITEM: '/candidate/learn/practice/:itemId',
+    practiceItem: (itemId: string) => `/candidate/learn/practice/${encodeURIComponent(itemId)}`,
   },
   ERRORS: {
     UNAUTHORIZED: '/unauthorized',

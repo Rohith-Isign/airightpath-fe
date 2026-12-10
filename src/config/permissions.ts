@@ -35,6 +35,10 @@ export const PERMISSIONS = {
   RESULT_WRITE: 'RESULT_WRITE',
   PROMPT_READ: 'PROMPT_READ',
   PROMPT_WRITE: 'PROMPT_WRITE',
+  /** Candidate using their own learning profile (Learn / Grow / Career). */
+  LEARNING_USE: 'LEARNING_USE',
+  /** Staff setting a candidate's learning plan tier and handling career support requests. */
+  LEARNING_MANAGE: 'LEARNING_MANAGE',
 } as const;
 
 export type PermissionName = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
