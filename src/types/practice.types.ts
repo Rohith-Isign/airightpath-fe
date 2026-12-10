@@ -73,7 +73,11 @@ export interface SubjectCard {
   /** Linked to a skill in the candidate's released results. */
   recommended: boolean;
   topicsMastered: number;
+  /** Group on the skill map. */
+  track: SkillTrack;
 }
+
+export type SkillTrack = 'CORE' | 'LANGUAGE' | 'FRONTEND' | 'BACKEND' | 'TOOLS' | 'INTERVIEW';
 
 /** Where the candidate is weakest and should improve first, with its source. */
 export interface FocusView {

@@ -4,7 +4,8 @@ import type { LearningTopic, SkillGapItem, SkillGapPriority } from '@/types/lear
  * Soft skills (communication, presentation, HR…) are studied after the technical
  * ones: a fresher is screened out on aptitude and coding first, so those lead the plan.
  */
-const SOFT_SKILL = /communicat|soft skill|presentation|interpersonal|behavio|leadership|team ?work|attitude|english|managerial|etiquette|negotiat|\bhr\b/i;
+const SOFT_SKILL =
+  /communicat|soft skill|presentation|interpersonal|behavio|leadership|team ?work|attitude|english|managerial|etiquette|negotiat|\bhr\b/i;
 
 export const isSoftSkill = (skillName: string) => SOFT_SKILL.test(skillName);
 

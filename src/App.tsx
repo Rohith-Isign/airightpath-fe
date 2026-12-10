@@ -60,6 +60,7 @@ import { InterviewSummaryPage } from '@/pages/candidate/InterviewSummaryPage';
 import { ResultsListPage } from '@/pages/candidate/ResultsListPage';
 import { ResultDetailPage } from '@/pages/candidate/ResultDetailPage';
 import { LearnPage } from '@/pages/candidate/LearnPage';
+import { CommunicationPage } from '@/pages/candidate/CommunicationPage';
 import { GrowPage } from '@/pages/candidate/GrowPage';
 import { CareerPage } from '@/pages/candidate/CareerPage';
 import { PracticeItemPage } from '@/pages/candidate/PracticeItemPage';
@@ -148,10 +149,7 @@ function App() {
         <Route path="interviews/schedule" element={<InterviewSchedulerPage />} />
         <Route path="interviews/results" element={<InterviewResultsPage />} />
         {/* Declared after the list so the bare path still matches it. */}
-        <Route
-          path="interviews/results/:jobPrefix/:email"
-          element={<InterviewCandidateResultPage />}
-        />
+        <Route path="interviews/results/:jobPrefix/:email" element={<InterviewCandidateResultPage />} />
         <Route path="prompts" element={<JobPromptPage />} />
         <Route path="test-mode" element={<TestModeHubPage />} />
         <Route path="test-mode/aptitude" element={<TestModeAptitudePage />} />
@@ -159,17 +157,10 @@ function App() {
         {/* Phase is a prop, not a URL param: only these two phases are
             rehearsable, and a typo in the path should 404 rather than render an
             interview with no script. */}
-        <Route
-          path="test-mode/interview/technical"
-          element={<TestModeInterviewPage phase="TECHNICAL" />}
-        />
-        <Route
-          path="test-mode/interview/behavioral"
-          element={<TestModeInterviewPage phase="BEHAVIORAL" />}
-        />
+        <Route path="test-mode/interview/technical" element={<TestModeInterviewPage phase="TECHNICAL" />} />
+        <Route path="test-mode/interview/behavioral" element={<TestModeInterviewPage phase="BEHAVIORAL" />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="change-password" element={<ChangePasswordPage />} />
-
       </Route>
 
       {/* Exam routes (no sidebar/navbar — lockdown mode) */}
@@ -227,6 +218,7 @@ function App() {
         <Route path="grow" element={<GrowPage />} />
         <Route path="career" element={<CareerPage />} />
         <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />
+        <Route path="learn/communication" element={<CommunicationPage />} />
       </Route>
 
       {/* Error routes */}

@@ -12,6 +12,7 @@ import type {
   TopicRow,
   SkillLink,
 } from '@/types/practice.types';
+import type { CommAttempt, CommAttemptSummary, CommSubmit, CommunicationHome } from '@/types/communication.types';
 import type {
   CareerSupportRequest,
   AccessPreview,
@@ -87,14 +88,12 @@ function toLearningError(error: unknown): LearningServiceError {
   const parsed = extractApiError(error);
   let requiredTier: LearningTier | undefined;
   if (axios.isAxiosError(error)) {
-    const details = (error.response?.data as { details?: { requiredTier?: LearningTier } } | undefined)
-      ?.details;
+    const details = (error.response?.data as { details?: { requiredTier?: LearningTier } } | undefined)?.details;
     requiredTier = details?.requiredTier;
   }
   // For these the server's own wording is the useful part (which plan unlocks it, the daily
   // limit, "pass the topic test first"); other errors keep the friendly generic text.
-  const message =
-    SERVER_WORDED_CODES.has(parsed.code) && parsed.serverMessage ? parsed.serverMessage : parsed.message;
+  const message = SERVER_WORDED_CODES.has(parsed.code) && parsed.serverMessage ? parsed.serverMessage : parsed.message;
   return new LearningServiceError(parsed.code || 'UNKNOWN', message, parsed.status, requiredTier);
 }
 
@@ -145,8 +144,7 @@ export const learningService = {
   updateTopicStatus: (topicId: string, status: TopicProgressStatus) =>
     call(() => api.patch<LearningTopic>(R.UPDATE_TOPIC_STATUS(topicId), { status }, QUIET)),
 
-  getChatHistory: (topicId: string) =>
-    call(() => api.get<LearnChatMessage[]>(R.CHAT_HISTORY(topicId), QUIET)),
+  getChatHistory: (topicId: string) => call(() => api.get<LearnChatMessage[]>(R.CHAT_HISTORY(topicId), QUIET)),
 
   sendChatMessage: (topicId: string, message: string) =>
     call(() => api.post<LearnChatMessage>(R.CHAT_SEND, { topicId, message: message.trim() }, QUIET)),
@@ -169,8 +167,7 @@ export const learningService = {
   getFinalTests: (jobPrefix: string) =>
     call(() => api.get<TopicTest[]>(R.FINAL_TESTS, { ...QUIET, params: { jobPrefix } })),
 
-  startFinalTest: (jobPrefix: string) =>
-    call(() => api.post<TopicTest>(R.FINAL_TEST_START, { jobPrefix }, QUIET)),
+  startFinalTest: (jobPrefix: string) => call(() => api.post<TopicTest>(R.FINAL_TEST_START, { jobPrefix }, QUIET)),
 
   /** Unanswered questions may be left out; they count as wrong. */
   submitTest: (testId: string, answers: Record<string, number>) =>
@@ -183,47 +180,34 @@ export const learningService = {
   saveNote: (topicId: string, content: string) =>
     call(() => api.put<TopicNote>(R.NOTE_BY_TOPIC(topicId), { content }, QUIET)),
 
-  getPractice: (topicId: string) =>
-    call(() => api.get<PracticeQuestion[]>(R.PRACTICE_QUESTIONS(topicId), QUIET)),
+  getPractice: (topicId: string) => call(() => api.get<PracticeQuestion[]>(R.PRACTICE_QUESTIONS(topicId), QUIET)),
 
-  morePractice: (topicId: string) =>
-    call(() => api.post<PracticeQuestion[]>(R.PRACTICE_MORE(topicId), null, QUIET)),
+  morePractice: (topicId: string) => call(() => api.post<PracticeQuestion[]>(R.PRACTICE_MORE(topicId), null, QUIET)),
 
   submitPractice: (questionId: string, selectedOptionIndex: number) =>
-    call(() =>
-      api.post<PracticeSubmissionResult>(R.PRACTICE_SUBMIT, { questionId, selectedOptionIndex }, QUIET),
-    ),
+    call(() => api.post<PracticeSubmissionResult>(R.PRACTICE_SUBMIT, { questionId, selectedOptionIndex }, QUIET)),
 
   // ── Grow: AI Professor (GROW tier) ─────────────────────────────────────
-  startGrowSession: (topicId: string) =>
-    call(() => api.post<ProfessorSession>(R.GROW_START, { topicId }, QUIET)),
+  startGrowSession: (topicId: string) => call(() => api.post<ProfessorSession>(R.GROW_START, { topicId }, QUIET)),
 
   respondGrowSession: (sessionId: string, answerText: string) =>
-    call(() =>
-      api.post<ProfessorSession>(R.GROW_RESPOND, { sessionId, answerText: answerText.trim() }, QUIET),
-    ),
+    call(() => api.post<ProfessorSession>(R.GROW_RESPOND, { sessionId, answerText: answerText.trim() }, QUIET)),
 
-  endGrowSession: (sessionId: string) =>
-    call(() => api.post<ProfessorSession>(R.GROW_END, { sessionId }, QUIET)),
+  endGrowSession: (sessionId: string) => call(() => api.post<ProfessorSession>(R.GROW_END, { sessionId }, QUIET)),
 
   getGrowSessions: () => call(() => api.get<ProfessorSession[]>(R.GROW_SESSIONS, QUIET)),
 
-  getGrowSession: (sessionId: string) =>
-    call(() => api.get<ProfessorSession>(R.GROW_SESSION(sessionId), QUIET)),
+  getGrowSession: (sessionId: string) => call(() => api.get<ProfessorSession>(R.GROW_SESSION(sessionId), QUIET)),
 
   // ── Career (CAREER tier) ───────────────────────────────────────────────
   getCareerReadiness: (jobPrefix: string) =>
-    call(() =>
-      api.get<RoleReadinessProfile>(R.CAREER_READINESS, { ...QUIET, params: { jobPrefix } }),
-    ),
+    call(() => api.get<RoleReadinessProfile>(R.CAREER_READINESS, { ...QUIET, params: { jobPrefix } })),
 
   generateReassessment: (jobPrefix: string) =>
     call(() => api.post<ReassessmentGenerated>(R.CAREER_REASSESSMENT_GENERATE, { jobPrefix }, QUIET)),
 
   submitReassessment: (attemptId: string, answers: Record<string, number>) =>
-    call(() =>
-      api.post<ReassessmentAttempt>(R.CAREER_REASSESSMENT_SUBMIT, { attemptId, answers }, QUIET),
-    ),
+    call(() => api.post<ReassessmentAttempt>(R.CAREER_REASSESSMENT_SUBMIT, { attemptId, answers }, QUIET)),
 
   getMySupportRequests: () => call(() => api.get<CareerSupportRequest[]>(R.CAREER_SUPPORT, QUIET)),
 
@@ -234,6 +218,20 @@ export const learningService = {
 
   // ── Staff (LEARNING_MANAGE), from User Management ──────────────────────
   /** Practice hub: subjects → topics → MCQs and coding problems, streaks and badges (Learn plan). */
+  // ── Communication skills (LEARN plan) ───────────────────────────────
+  communication: {
+    getHome: () => call(() => api.get<CommunicationHome>(R.COMM_HOME, QUIET)),
+    history: (skill?: string) =>
+      call(() => api.get<CommAttemptSummary[]>(R.COMM_ATTEMPTS, { ...QUIET, params: { skill } })),
+    /** Writes a fresh exercise with the AI; can take up to a minute. */
+    start: (skill: string, level: string, taskType: string) =>
+      call(() => api.post<CommAttempt>(R.COMM_ATTEMPTS, { skill, level, taskType }, { ...QUIET, timeout: 240_000 })),
+    getAttempt: (id: string) => call(() => api.get<CommAttempt>(R.COMM_ATTEMPT(id), QUIET)),
+    /** Grades the attempt; speaking and writing are evaluated by the AI. */
+    submit: (id: string, body: CommSubmit) =>
+      call(() => api.post<CommAttempt>(R.COMM_SUBMIT(id), body, { ...QUIET, timeout: 240_000 })),
+  },
+
   practice: {
     getHub: () => call(() => api.get<PracticeHub>(R.PRACTICE_HUB_HOME, QUIET)),
 
@@ -274,9 +272,7 @@ export const learningService = {
       ),
 
     submit: (itemId: string, language: string, code: string) =>
-      call(() =>
-        api.post<CodeRunResult>(R.HUB_SUBMIT(itemId), { language, code }, { ...QUIET, timeout: 120_000 }),
-      ),
+      call(() => api.post<CodeRunResult>(R.HUB_SUBMIT(itemId), { language, code }, { ...QUIET, timeout: 120_000 })),
   },
 
   admin: {
@@ -292,9 +288,7 @@ export const learningService = {
       call(() => api.post<AccessPreview>(R.ADMIN_ACCESS_PREVIEW, request, { ...QUIET, params: { email } })),
 
     getSupportRequests: (email?: string) =>
-      call(() =>
-        api.get<CareerSupportRequest[]>(R.ADMIN_SUPPORT, { ...QUIET, params: email ? { email } : undefined }),
-      ),
+      call(() => api.get<CareerSupportRequest[]>(R.ADMIN_SUPPORT, { ...QUIET, params: email ? { email } : undefined })),
 
     updateSupportRequest: (id: number, update: SupportRequestUpdate) =>
       call(() => api.patch<CareerSupportRequest>(R.ADMIN_SUPPORT_UPDATE(id), update, QUIET)),

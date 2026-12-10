@@ -22,6 +22,7 @@ import { RichText } from '@/components/learning/RichText';
 import { LockedModule } from '@/components/learning/LockedModule';
 import { BadgeIcon, DifficultyChip, KindChip, StatusIcon } from '@/components/practice/PracticeWidgets';
 import { BackBar } from '@/components/learning/BackBar';
+import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { ROUTES } from '@/config/routes';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import {
@@ -50,24 +51,29 @@ export function PracticeItemPage() {
   const { itemId = '' } = useParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const [item, setItem] = useState<PracticeItemView | null>(null);
-  const [locked, setLocked] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Cached per question: going back and forth between questions is instant (then refreshed).
+  const {
+    data,
+    error: loadError,
+    setData: setItem,
+    reload,
+  } = useCachedLoad<PracticeItemView>(itemId ? `practice:item:${itemId}` : null, () =>
+    learningService.practice.getItem(itemId),
+  );
+  const item = data ?? null;
+  const locked = loadError instanceof LearningServiceError && loadError.isLocked;
+  const error =
+    loadError && !locked
+      ? loadError instanceof LearningServiceError
+        ? loadError.message
+        : 'Could not open this question.'
+      : null;
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setItem(await learningService.practice.getItem(itemId));
-    } catch (err) {
-      if (err instanceof LearningServiceError && err.isLocked) setLocked(true);
-      else setError(err instanceof LearningServiceError ? err.message : 'Could not open this question.');
-    }
-  }, [itemId]);
-
+  // The next question is fetched while this one is worked on.
+  const nextId = item?.nextId;
   useEffect(() => {
-    setItem(null);
-    void load();
-  }, [load]);
+    if (nextId) prefetchCached(`practice:item:${nextId}`, () => learningService.practice.getItem(nextId), 30_000);
+  }, [nextId]);
 
   const celebrate = useCallback(
     (badges: Badge[]) => badges.forEach((b) => showToast(`Badge earned: ${b.title}! ${b.description}`, 'success')),
@@ -148,7 +154,7 @@ export function PracticeItemPage() {
       {item.kind === 'MCQ' && item.mcq ? (
         <McqPanel item={item} onAnswered={(next, badges) => (setItem(next), celebrate(badges))} />
       ) : item.coding ? (
-        <CodingPanel item={item} coding={item.coding} onSubmitted={load} onBadges={celebrate} />
+        <CodingPanel item={item} coding={item.coding} onSubmitted={reload} onBadges={celebrate} />
       ) : null}
     </div>
   );
@@ -302,7 +308,8 @@ function CodingPanel({
     coding.lastLanguage && coding.languages.includes(coding.lastLanguage) ? coding.lastLanguage : coding.languages[0];
   const [lang, setLang] = useState(initialLang);
   const codeFor = (l: string) =>
-    readDraft(item.id, l) ?? (l === coding.lastLanguage && coding.lastCode ? coding.lastCode : coding.starterCode[l] ?? '');
+    readDraft(item.id, l) ??
+    (l === coding.lastLanguage && coding.lastCode ? coding.lastCode : (coding.starterCode[l] ?? ''));
   const [code, setCode] = useState(() => codeFor(initialLang));
   const [customInput, setCustomInput] = useState('');
   const [useCustom, setUseCustom] = useState(false);
@@ -488,7 +495,8 @@ function CodingPanel({
 
         {running && (
           <p className="flex items-center gap-2 text-sm text-[var(--textSecondary)]" role="status">
-            <Loader2 size={14} className="animate-spin" /> {running === 'run' ? 'Running your code…' : 'Grading on all tests…'}
+            <Loader2 size={14} className="animate-spin" />{' '}
+            {running === 'run' ? 'Running your code…' : 'Grading on all tests…'}
           </p>
         )}
         {result && <RunResultPanel result={result} />}
@@ -508,7 +516,9 @@ function RunResultPanel({ result }: { result: CodeRunResult }) {
             ? 'Compilation error'
             : `${result.passed}/${result.total} ${result.submission ? 'tests' : 'cases'} passed`}
         </p>
-        <span className="text-xs text-[var(--textSecondary)]">{result.submission ? 'Graded submission' : 'Run (not graded)'}</span>
+        <span className="text-xs text-[var(--textSecondary)]">
+          {result.submission ? 'Graded submission' : 'Run (not graded)'}
+        </span>
       </div>
       {result.compileError && (
         <pre className="max-h-48 overflow-auto rounded-lg bg-[var(--surfaceHover)] p-3 text-xs text-[var(--error)]">

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
@@ -12,13 +12,11 @@ import {
   BookMarked,
   Lock,
   Map as MapIcon,
-  MessageSquareWarning,
   RefreshCw,
   Sparkles,
   Target,
   Trophy,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -30,11 +28,13 @@ import { LearningChatbot } from '@/components/learning/TutorChat';
 import { FinalTestPanel } from '@/components/learning/FinalTestPanel';
 import { LockedModule } from '@/components/learning/LockedModule';
 import { BackBar } from '@/components/learning/BackBar';
+import { RoadmapPlan } from '@/components/learning/RoadmapPlan';
+import { orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
 import { CareerPlanPanel } from '@/components/learning/CareerPlanPanel';
-import { useCachedLoad } from '@/hooks/useCachedLoad';
+import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
-import { LEVEL_LABEL, type ChapterTip, type SkillLink } from '@/types/practice.types';
+import type { SkillLink } from '@/types/practice.types';
 import {
   type LearningModuleTab,
   type LearningPlan,
@@ -94,6 +94,12 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
 
   // 1. Who am I, what can I use, which jobs have results.
   const dash = useCachedLoad('learn:dashboard', learningService.getDashboard);
+  // The skill map is requested together with the dashboard, not after it.
+  useEffect(() => {
+    if (learnSection === 'skills') prefetchCached('practice:hub', learningService.practice.getHub, 5_000);
+    // only on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const dashboard = dash.data;
   const access = dashboard?.access;
   const jobs = useMemo(() => dashboard?.jobs ?? [], [dashboard]);
@@ -484,6 +490,8 @@ function Roadmap({
     () => learningService.practice.skillLinks(skillTopics),
   );
   const lessonLink = selectedTopic ? links?.find((l) => l.skillName === selectedTopic.skillName) : undefined;
+  // Technical skills first, soft skills (communication…) last; the same order everywhere on the roadmap.
+  const skillOrder = useMemo(() => (plan ? orderSkills(plan.topics, report?.gaps) : []), [plan, report]);
 
   const build = async (regenerate: boolean) => {
     setBuilding(true);
@@ -523,28 +531,86 @@ function Roadmap({
       {!plan ? (
         <div className="space-y-6">
           {jobPicker && <div className="flex justify-end">{jobPicker}</div>}
-          <LearnHeader recommended={report?.gaps.filter((g) => g.status !== 'NOT_ASSESSED').length ?? 0} plan={null} />
-          <Card>
-            <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--text)]">Build your learning plan</h2>
-                <p className="mt-1 text-sm text-[var(--textSecondary)]">
-                  We turn the gaps below into a step-by-step roadmap of lessons.
+          <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 p-6 text-white shadow-lg sm:p-8">
+            <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
+            <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-2xl">
+                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-emerald-100">
+                  <Sparkles size={14} /> Your personal upskill roadmap
                 </p>
+                <h2 className="mt-1 text-2xl font-black sm:text-3xl">
+                  Turn your interview gaps into a plan to get hired
+                </h2>
+                <p className="mt-2 text-sm text-emerald-50">
+                  Your results show {report?.gaps.filter((g) => g.status !== 'NOT_ASSESSED').length ?? 0} skill(s) to
+                  improve. In one click we build your roadmap:
+                </p>
+                <ul className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+                  {[
+                    'Where you are in each skill',
+                    'What to learn, Basics → Advanced',
+                    'Lessons, practice and tests, week by week',
+                  ].map((t) => (
+                    <li key={t} className="flex items-start gap-2 rounded-xl bg-white/15 px-3 py-2">
+                      <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> {t}
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <Button isLoading={building} leftIcon={<Sparkles size={16} />} onClick={() => build(false)}>
-                Build my plan
-              </Button>
-            </CardContent>
-          </Card>
+              <button
+                type="button"
+                disabled={building}
+                onClick={() => build(false)}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-white px-6 py-4 font-bold text-emerald-700 shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-70"
+              >
+                {building ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
+                {building ? 'Building your roadmap…' : 'Build my roadmap'}
+              </button>
+            </div>
+          </section>
           <SkillGapOverview report={report} dashboard={dashboard} plan={null} />
+        </div>
+      ) : !showFinal && !selectedTopic ? (
+        // The overview: the full-width journey. The subject bar and chapter menu appear inside a lesson.
+        <div className="space-y-6">
+          {(jobPicker || plan.outdated) && (
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {plan.outdated && (
+                <div className="flex flex-1 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                  You have newer results. Update the roadmap to match them.
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isLoading={building}
+                    leftIcon={<RefreshCw size={12} />}
+                    onClick={() => build(true)}
+                  >
+                    Update roadmap
+                  </Button>
+                </div>
+              )}
+              {jobPicker}
+            </div>
+          )}
+          <RoadmapPlan plan={plan} report={report} links={links} onOpenTopic={openTopic} onFinal={openFinal} />
+          <details className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            <summary className="cursor-pointer list-none px-5 py-4 font-semibold text-[var(--text)]">
+              See the evidence from your interview
+              <span className="ml-2 text-sm font-normal text-[var(--textSecondary)]">
+                strengths, gaps and the answers they came from
+              </span>
+            </summary>
+            <div className="border-t border-[var(--border)] p-5">
+              <SkillGapOverview report={report} dashboard={dashboard} plan={plan} />
+            </div>
+          </details>
         </div>
       ) : (
         <>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
             <div className="min-w-0 flex-1">
               <SkillBar
-                skills={Array.from(new Set(plan.topics.map((t) => t.skillName)))}
+                skills={skillOrder}
                 active={activeSkill}
                 finalActive={showFinal}
                 onHome={() => openSkill(null)}
@@ -564,6 +630,7 @@ function Roadmap({
               onFinal={openFinal}
               onRebuild={() => build(true)}
               rebuilding={building}
+              order={skillOrder}
             />
             <main className="min-w-0 space-y-4">
               {(showFinal || selectedTopic) && (
@@ -593,13 +660,7 @@ function Roadmap({
                     onStatusChange={onStatusChange}
                   />
                 </div>
-              ) : (
-                <div className="space-y-6">
-                  <LearnHeader recommended={new Set(plan.topics.map((t) => t.skillName)).size} plan={plan} />
-                  <UpskillRoadmap plan={plan} report={report} links={links} onStart={openTopic} onFinal={openFinal} />
-                  <SkillGapOverview report={report} dashboard={dashboard} plan={plan} />
-                </div>
-              )}
+              ) : null}
             </main>
           </div>
         </>
@@ -739,8 +800,10 @@ function TopicNav({
   onFinal,
   onRebuild,
   rebuilding,
+  order,
 }: {
   plan: LearningPlan;
+  order: string[];
   skill: string | null;
   selectedId: string | null;
   finalActive: boolean;
@@ -754,8 +817,8 @@ function TopicNav({
     plan.topics
       .filter((t) => !skill || t.skillName === skill)
       .forEach((t) => map.set(t.skillName, [...(map.get(t.skillName) ?? []), t]));
-    return Array.from(map.entries());
-  }, [plan.topics, skill]);
+    return Array.from(map.entries()).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+  }, [plan.topics, skill, order]);
 
   return (
     <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
@@ -860,269 +923,6 @@ function TopicNav({
 
 // ── Learn dashboard ─────────────────────────────────────────────────────────
 
-/** "PERSONALIZED LEARNING / Learn & Upskill" with the two headline stats. */
-function LearnHeader({ recommended, plan }: { recommended: number; plan: LearningPlan | null }) {
-  const stats = [
-    { label: 'Recommended Skills', value: String(recommended) },
-    {
-      label: 'Topics Completed',
-      value: plan ? `${plan.progress.topicsCompleted}/${plan.progress.topicsTotal}` : '0/0',
-    },
-  ];
-  return (
-    <div className="flex flex-col gap-4 rounded-2xl bg-[#282A35] p-6 text-white sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#04AA6D]">Personalized Learning</p>
-        <h2 className="text-2xl font-bold">Learn &amp; Upskill</h2>
-        <p className="mt-1 text-sm text-white/70">Lessons on your weak skills, with a test after every topic.</p>
-      </div>
-      <div className="flex gap-3">
-        {stats.map((s) => (
-          <div key={s.label} className="min-w-[120px] rounded-xl bg-white/10 px-4 py-3">
-            <p className="text-2xl font-bold">{s.value}</p>
-            <p className="text-xs text-white/70">{s.label}</p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-const PROGRAM_STAGES = ['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'] as const;
-const STAGE_NAME: Record<(typeof PROGRAM_STAGES)[number], string> = {
-  FOUNDATION: 'Foundation',
-  INTERMEDIATE: 'Intermediate',
-  ADVANCED: 'Advanced',
-};
-
-type StepState = 'done' | 'active' | 'todo' | 'none';
-
-const average = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
-
-/**
- * One card per weak skill with its six-step upskill program:
- * Foundation → Intermediate → Advanced (the skill's topics by programStage),
- * Practical exercises (the practice tab in each lesson), Skill assessment (every
- * topic test passed) and Reassessment (re-tests on completed topics), with the
- * baseline score from the interview against the current test and re-test scores.
- * All states come from saved progress; nothing is estimated.
- */
-function UpskillRoadmap({
-  plan,
-  report,
-  links,
-  onStart,
-  onFinal,
-}: {
-  plan: LearningPlan;
-  report: SkillGapReport | null;
-  links: SkillLink[] | undefined;
-  onStart: (topicId: string) => void;
-  onFinal: () => void;
-}) {
-  const skills = useMemo(() => {
-    const map = new Map<string, LearningTopic[]>();
-    plan.topics.forEach((t) => map.set(t.skillName, [...(map.get(t.skillName) ?? []), t]));
-    return Array.from(map.entries());
-  }, [plan.topics]);
-
-  if (skills.length === 0) return null;
-  const allDone = plan.progress.topicsTotal > 0 && plan.progress.topicsCompleted === plan.progress.topicsTotal;
-
-  return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-lg font-semibold text-[var(--text)]">Your Personalized Upskill Roadmap</h3>
-        <Button size="sm" variant={allDone ? 'primary' : 'outline'} leftIcon={<Trophy size={14} />} onClick={onFinal}>
-          Final test
-        </Button>
-      </div>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {skills.map(([skill, topics]) => {
-          const gap = report?.gaps.find((g) => g.skillName.toLowerCase() === skill.toLowerCase());
-          const baseline =
-            gap?.currentScore ?? average(topics.flatMap((t) => (t.baselineScore != null ? [t.baselineScore] : [])));
-          const current = average(topics.flatMap((t) => (t.testScore != null ? [t.testScore] : [])));
-          const retest = average(topics.flatMap((t) => (t.retestScore != null ? [t.retestScore] : [])));
-          const completed = topics.filter((t) => t.status === 'COMPLETED').length;
-          const started = topics.some((t) => t.status !== 'NOT_STARTED');
-          const next = topics.find((t) => t.status !== 'COMPLETED') ?? topics[0];
-
-          const stageState = (stage: (typeof PROGRAM_STAGES)[number]): StepState => {
-            // Older plans have no stage: their topics count as Foundation.
-            const inStage = topics.filter((t) => (t.programStage ?? 'FOUNDATION') === stage);
-            if (inStage.length === 0) return 'none';
-            if (inStage.every((t) => t.status === 'COMPLETED')) return 'done';
-            return inStage.some((t) => t.status !== 'NOT_STARTED') ? 'active' : 'todo';
-          };
-          const assessed: StepState = completed === topics.length ? 'done' : completed > 0 ? 'active' : 'todo';
-          const completedTopics = topics.filter((t) => t.status === 'COMPLETED');
-          const reassessed: StepState =
-            completedTopics.length > 0 && completedTopics.every((t) => t.retestScore != null)
-              ? 'done'
-              : completedTopics.some((t) => t.retestScore != null)
-                ? 'active'
-                : 'todo';
-
-          const steps: { label: string; state: StepState }[] = [
-            ...PROGRAM_STAGES.map((s) => ({
-              label: STAGE_NAME[s],
-              state: stageState(s),
-            })),
-            {
-              label: 'Practical exercises',
-              state: assessed === 'done' ? 'done' : started ? 'active' : 'todo',
-            },
-            { label: 'Skill assessment', state: assessed },
-            { label: 'Reassessment', state: reassessed },
-          ];
-
-          return (
-            <Card key={skill}>
-              <CardContent className="space-y-4 p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base font-semibold text-[var(--text)]">{skill}</span>
-                    {gap && (
-                      <Badge
-                        variant={gap.priority === 'HIGH' ? 'error' : gap.priority === 'MEDIUM' ? 'warning' : 'info'}
-                        size="sm"
-                      >
-                        {gap.priority.toLowerCase()} priority
-                      </Badge>
-                    )}
-                  </div>
-                  <span className="text-xs text-[var(--textSecondary)]">
-                    {completed}/{topics.length} topics
-                  </span>
-                </div>
-
-                <ol className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                  {steps.map((s, i) => (
-                    <li key={s.label} className="flex flex-col items-center gap-1 text-center">
-                      <span
-                        className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                          s.state === 'done'
-                            ? 'bg-[var(--success)] text-white'
-                            : s.state === 'active'
-                              ? 'bg-[var(--primary)] text-white'
-                              : 'bg-[var(--surfaceHover)] text-[var(--textSecondary)]'
-                        }`}
-                      >
-                        {s.state === 'done' ? <CheckCircle2 size={14} /> : i + 1}
-                      </span>
-                      <span
-                        className={`text-[11px] leading-tight ${s.state === 'none' ? 'text-[var(--textTertiary)] line-through' : 'text-[var(--textSecondary)]'}`}
-                      >
-                        {s.label}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <ScoreBox label="Baseline" value={baseline} />
-                  <ScoreBox label="Topic tests" value={current} />
-                  <ScoreBox label="Reassessment" value={retest} compare={baseline} />
-                </div>
-
-                {(() => {
-                  const link = links?.find((l) => l.skillName === skill);
-                  return link ? <CoverChapters link={link} /> : null;
-                })()}
-
-                <Button className="w-full" onClick={() => onStart(next.id)} leftIcon={<BookOpen size={16} />}>
-                  {completed === topics.length ? 'Review & re-test' : started ? 'Continue Learning' : 'Start Learning'}
-                </Button>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-const TIP_STYLE: Record<ChapterTip['source'], { label: string; className: string }> = {
-  INTERVIEW: {
-    label: 'From your interview',
-    className: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
-  },
-  PRACTICE: {
-    label: 'Weak in practice',
-    className: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-  },
-  NEXT: {
-    label: 'Next to study',
-    className: 'bg-[var(--surfaceHover)] text-[var(--textSecondary)]',
-  },
-};
-
-/**
- * "What to cover more" for one weak skill: the matching chapters of its tutorial in
- * Job-ready skills, each with why it is suggested, and a link to the whole tutorial.
- */
-function CoverChapters({ link }: { link: SkillLink }) {
-  const navigate = useNavigate();
-  const here = useLocation();
-  const from = here.pathname + here.search;
-  if (link.chapters.length === 0) return null;
-  return (
-    <div className="rounded-xl border border-[#04AA6D]/30 bg-[#04AA6D]/5 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#04AA6D]">
-          <BookMarked size={13} /> Cover more in the {link.subjectTitle} tutorial
-        </p>
-        <span className="text-[11px] text-[var(--textSecondary)]">
-          {link.chaptersMastered}/{link.chaptersTotal} chapters mastered
-        </span>
-      </div>
-      <ul className="mt-2 space-y-1">
-        {link.chapters.map((c) => (
-          <li key={c.topicKey}>
-            <button
-              type="button"
-              onClick={() => navigate(ROUTES.CANDIDATE.learnSkills(link.subjectKey, c.topicKey, from))}
-              className="group flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--surface)]"
-            >
-              {c.mastered ? (
-                <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[var(--success)]" />
-              ) : c.source === 'NEXT' ? (
-                <Circle size={15} className="mt-0.5 shrink-0 text-[var(--textTertiary)]" />
-              ) : (
-                <MessageSquareWarning size={15} className="mt-0.5 shrink-0 text-rose-500" />
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-sm font-medium text-[var(--text)] group-hover:text-[#04AA6D]">{c.title}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${TIP_STYLE[c.source].className}`}
-                  >
-                    {TIP_STYLE[c.source].label}
-                  </span>
-                  <span className="text-[10px] uppercase tracking-wide text-[var(--textTertiary)]">
-                    {LEVEL_LABEL[c.level]}
-                  </span>
-                </span>
-                <span className="block text-xs text-[var(--textSecondary)]">{c.reason}</span>
-              </span>
-              <ArrowRight size={14} className="mt-1 shrink-0 text-[var(--textTertiary)] group-hover:text-[#04AA6D]" />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        onClick={() => navigate(ROUTES.CANDIDATE.learnSkills(link.subjectKey, undefined, from))}
-        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#04AA6D] hover:underline"
-      >
-        Open the full {link.subjectTitle} tutorial <ArrowRight size={12} />
-      </button>
-    </div>
-  );
-}
-
-/** Above a roadmap lesson: the same subject's tutorial chapter, to read in depth with runnable examples. */
 function TutorialBanner({ link, topicTitle }: { link: SkillLink; topicTitle: string }) {
   const navigate = useNavigate();
   const here = useLocation();
@@ -1152,22 +952,6 @@ function TutorialBanner({ link, topicTitle }: { link: SkillLink; topicTitle: str
       >
         Open chapter
       </Button>
-    </div>
-  );
-}
-
-function ScoreBox({ label, value, compare }: { label: string; value: number | null; compare?: number | null }) {
-  const delta = value != null && compare != null ? value - compare : null;
-  return (
-    <div className="rounded-lg bg-[var(--surfaceHover)] px-2 py-2">
-      <p className="text-lg font-bold text-[var(--text)]">{value != null ? `${value}%` : '—'}</p>
-      <p className="text-[11px] text-[var(--textSecondary)]">{label}</p>
-      {delta != null && (
-        <p className={`text-[11px] font-semibold ${delta >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}>
-          {delta >= 0 ? '+' : ''}
-          {delta} vs baseline
-        </p>
-      )}
     </div>
   );
 }

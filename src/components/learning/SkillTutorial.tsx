@@ -21,6 +21,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useTheme } from '@/contexts/ThemeContext';
 import { RichText } from '@/components/learning/RichText';
 import { BackBar } from '@/components/learning/BackBar';
+import { LivePreview, PreviewFrame, type PreviewLanguage } from '@/components/learning/LivePreview';
 import { Bar, ItemRow } from '@/components/practice/PracticeWidgets';
 import { ROUTES } from '@/config/routes';
 import { LearningServiceError, learningService } from '@/services/learning.service';
@@ -494,6 +495,10 @@ function ListBlock({ title, items, icon }: { title: string; items: string[]; ico
 /** A W3Schools example box: code, its real output, and "Try it Yourself" in place. */
 function ExampleBox({ example, runnable }: { example: LessonExample; runnable: boolean }) {
   const [trying, setTrying] = useState(false);
+  // HTML and React examples render in the browser (sandboxed); code examples run on the server.
+  const preview: PreviewLanguage | null =
+    example.language === 'html' || example.language === 'jsx' ? example.language : null;
+  const canTry = runnable || preview !== null;
   return (
     <div className="space-y-4">
       <div className="rounded-lg bg-[#E7E9EB] p-5 dark:bg-[var(--surfaceHover)]">
@@ -509,7 +514,13 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
             </pre>
           </div>
         )}
-        {runnable && !trying && (
+        {preview === 'html' && !trying && (
+          <div className="mt-3">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--textSecondary)]">Result</p>
+            <PreviewFrame code={example.code} language="html" height={180} />
+          </div>
+        )}
+        {canTry && !trying && (
           <button
             type="button"
             onClick={() => setTrying(true)}
@@ -518,7 +529,12 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
             Try it Yourself <ChevronRight size={16} />
           </button>
         )}
-        {runnable && trying && <TryIt initialCode={example.code} language={example.language} />}
+        {trying &&
+          (preview ? (
+            <LivePreview initialCode={example.code} language={preview} />
+          ) : (
+            <TryIt initialCode={example.code} language={example.language} />
+          ))}
       </div>
       {example.explanation && (
         <div>
@@ -621,6 +637,19 @@ function TopicPractice({
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const total = topic.items.length;
+
+  // The first unsolved questions are fetched in the background, so opening one is instant.
+  const toWarm = topic.items
+    .filter((i) => i.status !== 'SOLVED')
+    .slice(0, 3)
+    .map((i) => i.id)
+    .join(',');
+  useEffect(() => {
+    toWarm
+      .split(',')
+      .filter(Boolean)
+      .forEach((id) => prefetchCached(`practice:item:${id}`, () => learningService.practice.getItem(id), 30_000));
+  }, [toWarm]);
 
   const load = async (more: boolean) => {
     setBusy(true);

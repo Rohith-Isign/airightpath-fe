@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, ClipboardCheck, Lightbulb, Loader2, RotateCcw, AlertTriangle } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Lightbulb,
+  Loader2,
+  RotateCcw,
+  AlertTriangle,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { CodeBlock, RichText } from '@/components/learning/RichText';
@@ -7,9 +16,12 @@ import { PracticePanel } from '@/components/learning/PracticePanel';
 import { NotesPanel } from '@/components/learning/NotesPanel';
 import { TopicTestPanel } from '@/components/learning/TopicTestPanel';
 import { LearningServiceError, learningService } from '@/services/learning.service';
+import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import type { LearningTopic, LessonContent, TopicProgressStatus } from '@/types/learning.types';
 
 type LessonTab = 'lesson' | 'practice' | 'test' | 'notes';
+
+const lessonKey = (topicId: string) => `learn:lesson:${topicId}`;
 
 const TAB_LABEL: Record<LessonTab, string> = {
   lesson: 'Lesson',
@@ -41,37 +53,37 @@ export function LessonViewer({
   onStatusChange: (topicId: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
   const [tab, setTab] = useState<LessonTab>('lesson');
-  const [lesson, setLesson] = useState<LessonContent | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  // Cached: a lesson read before opens instantly (and refreshes quietly).
+  const {
+    data,
+    error: loadError,
+    reload,
+  } = useCachedLoad<LessonContent>(lessonKey(topic.id), () => learningService.getLesson(topic.id));
+  const lesson = data ?? null;
+  const loading = !lesson && !loadError;
+  const error = loadError
+    ? loadError instanceof LearningServiceError
+      ? loadError.message
+      : 'Could not load this lesson.'
+    : null;
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
     setTab('lesson');
-    learningService
-      .getLesson(topic.id)
-      .then((l) => {
-        if (cancelled) return;
-        setLesson(l);
-        // Opening a not-started topic starts it on the server; mirror that locally.
-        if (topic.status === 'NOT_STARTED') onStatusChange(topic.id, 'IN_PROGRESS');
-      })
-      .catch((err) => {
-        if (!cancelled)
-          setError(err instanceof LearningServiceError ? err.message : 'Could not load this lesson.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // onStatusChange is a parent callback; re-running on its identity would refetch the lesson.
+  }, [topic.id]);
+
+  // Opening a not-started topic starts it on the server; mirror that locally.
+  const opened = Boolean(lesson);
+  useEffect(() => {
+    if (opened && topic.status === 'NOT_STARTED') onStatusChange(topic.id, 'IN_PROGRESS');
+    // onStatusChange is a parent callback; only the topic and its first load matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topic.id, reloadKey]);
+  }, [opened, topic.id]);
+
+  // The next lesson is fetched while this one is read, so "Next" opens at once.
+  const nextId = lesson?.nextTopicId;
+  useEffect(() => {
+    if (nextId) prefetchCached(lessonKey(nextId), () => learningService.getLesson(nextId), 60_000);
+  }, [nextId]);
 
   // W3Schools-style chapter buttons: « Previous outlined, Next » solid green.
   // The server's previous/next walk the whole roadmap, so Next can cross into the next skill.
@@ -158,7 +170,7 @@ export function LessonViewer({
       ) : error ? (
         <div className="space-y-3 rounded-xl border border-[var(--border)] p-6 text-center">
           <p className="text-sm text-[var(--textSecondary)]">{error}</p>
-          <Button size="sm" variant="outline" leftIcon={<RotateCcw size={14} />} onClick={() => setReloadKey((k) => k + 1)}>
+          <Button size="sm" variant="outline" leftIcon={<RotateCcw size={14} />} onClick={() => void reload()}>
             Try again
           </Button>
         </div>
