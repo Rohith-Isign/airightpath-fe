@@ -17,6 +17,9 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { EvaluationBreakdown } from '@/components/interview/EvaluationBreakdown';
+import { CandidateSkillGaps } from '@/components/interview/CandidateSkillGaps';
+import { useSkillGapAnalysis } from '@/hooks/useSkillGapAnalysis';
+import { useAuth } from '@/contexts/AuthContext';
 import { aiService } from '@/services/ai.service';
 import { ROUTES } from '@/config/routes';
 import type {
@@ -45,11 +48,13 @@ export function InterviewSummaryPage() {
 
   const state = location.state as SummaryState | null;
   const interview = state?.interview;
-  const scheduleId = state?.scheduleId;
+  // Opened from the interview list there is no scheduleId or evaluation in the state, but the interview itself
+  // names both, so the results still load.
+  const scheduleId = state?.scheduleId ?? interview?.id;
   const conversation = state?.conversation ?? [];
   const summary = state?.summary;
   const [evaluation, setEvaluation] = useState<InterviewEvaluation | VoiceEvaluationResult | null>(
-    state?.evaluation ?? null
+    state?.evaluation ?? interview?.evaluation ?? null
   );
   const [loadingEval, setLoadingEval] = useState(false);
 
@@ -90,6 +95,13 @@ export function InterviewSummaryPage() {
       return () => { cancelled = true; };
     }
   }, [evaluation, scheduleId]);
+
+  const { user } = useAuth();
+  const skillGaps = useSkillGapAnalysis({
+    email: user?.email,
+    current: interview,
+    currentEvaluation: evaluation && isVoiceEvaluation(evaluation) ? evaluation : null,
+  });
 
   if (!interview) {
     return (
@@ -304,6 +316,16 @@ export function InterviewSummaryPage() {
             </div>
           )}
         </>
+      )}
+
+      {/* Skill gaps from this interview and the candidate's past records, with where to learn next */}
+      {voiceEval && (
+        <CandidateSkillGaps
+          analysis={skillGaps.analysis}
+          loadingHistory={skillGaps.loading}
+          historyUnavailable={skillGaps.historyUnavailable}
+          jobPrefix={interview.jobPrefix}
+        />
       )}
 
       {/* Legacy evaluation (non-voice) */}

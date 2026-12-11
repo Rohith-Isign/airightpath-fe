@@ -59,6 +59,7 @@ import { InterviewPage } from '@/pages/candidate/InterviewPage';
 import { DemoInterviewPage } from '@/pages/candidate/DemoInterviewPage';
 import { InterviewSummaryPage } from '@/pages/candidate/InterviewSummaryPage';
 import { ResultsListPage } from '@/pages/candidate/ResultsListPage';
+import { SkillGapReportPage } from '@/pages/candidate/SkillGapReportPage';
 import { ResultDetailPage } from '@/pages/candidate/ResultDetailPage';
 import { LearnPage } from '@/pages/candidate/LearnPage';
 import { GrowPage } from '@/pages/candidate/GrowPage';
@@ -223,6 +224,7 @@ function App() {
         <Route path="instructions" element={<ExamInstructionsPage />} />
         <Route path="interviews" element={<InterviewListPage />} />
         <Route path="results" element={<ResultsListPage />} />
+        <Route path="results/skill-gap" element={<SkillGapReportPage />} />
         <Route path="results/:id" element={<ResultDetailPage />} />
         <Route path="learn" element={<LearnPage />} />
         <Route path="grow" element={<GrowPage />} />
