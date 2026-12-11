@@ -64,8 +64,6 @@ export function ResultsListPage() {
 
   const { assessmentResults, interviews, loading } = useMyResults(user?.email);
 
-  const job = jobs.find((j) => j.jobPrefix === jobPrefix);
-
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
@@ -229,8 +227,4 @@ export function ResultsListPage() {
       })}
     </div>
   );
-}
-
-function errorText(err: unknown, fallback: string) {
-  return err instanceof LearningServiceError ? err.message : fallback;
 }
