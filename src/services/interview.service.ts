@@ -145,6 +145,17 @@ export const interviewService = {
     } as never);
   },
 
+  /**
+   * The signed-in candidate's own finished, graded interviews, newest first.
+   * Unlike `getActiveInterviews` this includes completed ones; the server reads
+   * the email from the session, so there is nothing to pass.
+   */
+  getMyHistory(opts?: SilentOpts) {
+    return api.get<InterviewSchedule[]>(ENDPOINTS.INTERVIEWS.MY_HISTORY, {
+      ...(opts?.silent ? { _skipErrorToast: true } : {}),
+    } as never);
+  },
+
   /** `round` omitted returns every round. Removed results are left out unless asked for. */
   getResults(
     jobPrefix?: string,

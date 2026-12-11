@@ -135,6 +135,8 @@ export const ENDPOINTS = {
     ASSIGN: "/api/interview/assign-interview",
     ASSIGN_BULK: "/api/interview/assign-interview-bulk",
     GET_ACTIVE: "/api/interview/active",
+    /** The signed-in candidate's own finished interviews, with evaluations — the skill-gap history. */
+    MY_HISTORY: "/api/interview/my-history",
     /** Move the window of a booked interview that has not been started. */
     RESCHEDULE: (id: number) => `/api/interview/schedules/${id}/schedule`,
     GET_RESULTS: "/api/interview/results",

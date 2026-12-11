@@ -69,6 +69,7 @@ export const ROUTES = {
     INTERVIEW_SUMMARY: '/candidate/interview/summary',
     RESULTS: '/candidate/results',
     RESULT_DETAIL: '/candidate/results/:id',
+    SKILL_GAP: '/candidate/results/skill-gap',
     LEARN: '/candidate/learn',
     learnForJob: (jobPrefix: string) => `/candidate/learn?jobPrefix=${encodeURIComponent(jobPrefix)}`,
     GROW: '/candidate/grow',
