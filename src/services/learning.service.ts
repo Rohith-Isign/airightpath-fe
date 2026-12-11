@@ -1,429 +1,352 @@
+import axios, { type AxiosRequestConfig } from 'axios';
 import api, { extractApiError } from '@/services/api.service';
-import { assessmentService } from '@/services/assessment.service';
 import { ENDPOINTS } from '@/config/api.endpoints';
-import { learningPreviewStore } from '@/services/learning-preview.store';
-
-const seg = (value: string): string => encodeURIComponent(value);
-
-const LEARNING_ROUTES = ENDPOINTS?.LEARNING ?? {
-  MY_ACCESS: '/api/learning/access/me',
-  CANDIDATE_ACCESS: (jobPrefix: string, email: string) =>
-    `/api/learning/access/${seg(jobPrefix)}/${seg(email)}`,
-  GRANT_ACCESS: '/api/learning/access/grant',
-  PLAN: '/api/learning/plan',
-  GENERATE_PLAN: '/api/learning/plan/generate',
-  UPDATE_TOPIC_STATUS: (topicId: string) => `/api/learning/topics/${seg(topicId)}/status`,
-  CHAT_HISTORY: (topicId: string) => `/api/learning/learn/chat/${seg(topicId)}`,
-  CHAT_SEND: '/api/learning/learn/chat',
-  NOTE_BY_TOPIC: (topicId: string) => `/api/learning/notes/${seg(topicId)}`,
-  PRACTICE_QUESTIONS: (topicId: string) => `/api/learning/practice/${seg(topicId)}`,
-  PRACTICE_SUBMIT: '/api/learning/practice/submit',
-  GROW_START: '/api/learning/grow/start',
-  GROW_RESPOND: '/api/learning/grow/respond',
-  GROW_END: '/api/learning/grow/end',
-  CAREER_READINESS: '/api/learning/career/readiness',
-  CAREER_REASSESSMENT_GENERATE: '/api/learning/career/reassessment/generate',
-  CAREER_REASSESSMENT_SUBMIT: '/api/learning/career/reassessment/submit',
-};
+import { ENV } from '@/config/env';
 import type {
-  GrantLearningAccessRequest,
+  CodeRunResult,
+  LessonView,
+  McqAnswerResult,
+  PlaygroundResult,
+  PracticeHub,
+  PracticeItemView,
+  SubjectView,
+  TopicRow,
+  SkillLink,
+} from '@/types/practice.types';
+import type { CommAttempt, CommAttemptSummary, CommSubmit, CommunicationHome } from '@/types/communication.types';
+import type {
+  CareerSupportRequest,
+  AccessPreview,
+  CandidateAccessUpdate,
+  CandidateAccessView,
   LearnChatMessage,
+  LearningDashboard,
+  LearningJob,
   LearningPlan,
+  LearningTier,
+  LearningTopic,
+  LessonContent,
   ModuleEntitlement,
   PracticeQuestion,
   PracticeSubmissionResult,
   ProfessorSession,
   ReassessmentAttempt,
-  ReassessmentQuestion,
+  ReassessmentGenerated,
   RoleReadinessProfile,
+  SkillGapReport,
+  SupportCategory,
+  SupportRequestUpdate,
   TopicNote,
   TopicProgressStatus,
+  TopicTest,
+  TopicTestKind,
 } from '@/types/learning.types';
+import type { JobResultVisibility, ResultVisibility } from '@/types/learning.types';
+
+/** Body of the admin preview: the drawer's unsaved settings and the job to preview. */
+export interface AccessPreviewRequest {
+  results: ResultVisibility;
+  jobOverrides: JobResultVisibility[];
+  jobPrefix: string;
+}
+
+const R = ENDPOINTS.LEARNING;
 
 /**
- * Standardized domain exception thrown by `learningService` so UI pages can rely
- * on global error codes (`LEARNING_ACCESS_DENIED`, `LEARNING_AI_UNAVAILABLE`, `RATE_LIMITED`, etc.)
- * without duplicating Axios error parsing in every component.
+ * Error thrown by every learning call, so screens can switch on `code` and
+ * `status` without parsing Axios errors themselves.
+ *
+ * `requiredTier` is set when the server refused because the candidate's plan
+ * does not include the module (403 LEARNING_ACCESS_DENIED), so the screen can
+ * say which plan unlocks it.
  */
 export class LearningServiceError extends Error {
   readonly code: string;
   readonly status?: number;
+  readonly requiredTier?: LearningTier;
 
-  constructor(code: string, message: string, status?: number) {
+  constructor(code: string, message: string, status?: number, requiredTier?: LearningTier) {
     super(message);
     this.name = 'LearningServiceError';
     this.code = code;
     this.status = status;
+    this.requiredTier = requiredTier;
+  }
+
+  get isLocked(): boolean {
+    return this.code === 'LEARNING_ACCESS_DENIED';
+  }
+
+  get isNotFound(): boolean {
+    return this.status === 404;
   }
 }
 
-/**
- * Global exception translator for all Learning, Grow, and Career API calls.
- *
- * Business Rule:
- * - HTTP 403 maps to `LEARNING_ACCESS_DENIED` unless a more specific backend code is returned,
- *   ensuring locked modules always guide the candidate back to Admin entitlement approval.
- * - HTTP 502/503 from AI tutor / AI Professor endpoints maps to `LEARNING_AI_UNAVAILABLE` or
- *   `LEARNING_GROW_UNAVAILABLE` so candidate study notes and roadmap progress remain undisturbed.
- */
-function normalizeLearningError(error: unknown, fallbackCode?: string): LearningServiceError {
+const SERVER_WORDED_CODES = new Set(['LEARNING_ACCESS_DENIED', 'LEARNING_DAILY_LIMIT', 'CONFLICT', 'BAD_REQUEST']);
+
+function toLearningError(error: unknown): LearningServiceError {
   if (error instanceof LearningServiceError) return error;
-
   const parsed = extractApiError(error);
-  if (parsed.status === 403 && parsed.code === 'AUTH_FORBIDDEN') {
-    return new LearningServiceError(
-      'LEARNING_ACCESS_DENIED',
-      'Access to this learning module has not been granted yet. Please contact your administrator.',
-      403,
-    );
+  let requiredTier: LearningTier | undefined;
+  if (axios.isAxiosError(error)) {
+    const details = (error.response?.data as { details?: { requiredTier?: LearningTier } } | undefined)?.details;
+    requiredTier = details?.requiredTier;
   }
-  if ((parsed.status === 502 || parsed.status === 503) && fallbackCode) {
-    return new LearningServiceError(
-      fallbackCode,
-      parsed.message || 'The AI learning service is temporarily unavailable. Please try again shortly.',
-      parsed.status,
-    );
-  }
-  return new LearningServiceError(parsed.code || fallbackCode || 'UNKNOWN', parsed.message, parsed.status);
+  // For these the server's own wording is the useful part (which plan unlocks it, the daily
+  // limit, "pass the topic test first"); other errors keep the friendly generic text.
+  const message = SERVER_WORDED_CODES.has(parsed.code) && parsed.serverMessage ? parsed.serverMessage : parsed.message;
+  return new LearningServiceError(parsed.code || 'UNKNOWN', message, parsed.status, requiredTier);
 }
 
 /**
- * Helper to execute a live backend request and fall back to `learningPreviewStore` ONLY when
- * the backend `/api/learning/*` endpoint itself is not yet deployed (HTTP 404).
- * Real auth (401/403), rate-limit (429), and server errors (500/502/503) always throw.
+ * Learning requests opt out of the global error toast: a locked module or a
+ * plan that does not exist yet is a normal state each screen shows in place,
+ * not an error to pop up.
  */
-let previewFallbackDetected = false;
+const QUIET: AxiosRequestConfig = { _skipErrorToast: true } as AxiosRequestConfig;
 
-async function withPreviewFallback<T>(
-  requestFn: () => Promise<T>,
-  previewFn: () => T,
-  fallbackCode?: string,
-): Promise<T> {
-  if (previewFallbackDetected) {
-    return previewFn();
-  }
+/**
+ * Sends a chat message and reads the reply as the server writes it (one JSON object per
+ * line: {t} pieces, then {done} with the saved message, or {error}). Anything the stream
+ * cannot handle (an expired session to refresh, a quota or plan error to word, an old
+ * server) goes through the normal request instead, which handles all of that.
+ */
+async function streamChat(
+  path: string,
+  body: unknown,
+  onToken: (text: string) => void,
+  fallback: () => Promise<LearnChatMessage>,
+): Promise<LearnChatMessage> {
+  let res: Response;
   try {
-    const result = await requestFn();
-    previewFallbackDetected = false;
-    return result;
-  } catch (error) {
-    const normalized = normalizeLearningError(error, fallbackCode);
-    if (normalized.status === 404) {
-      previewFallbackDetected = true;
-      return previewFn();
+    res = await fetch(ENV.API_BASE_URL + path, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return fallback();
+  }
+  if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').includes('ndjson')) return fallback();
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+    let newline: number;
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (!line) continue;
+      const event = JSON.parse(line) as { t?: string; done?: LearnChatMessage; error?: string };
+      if (event.t) onToken(event.t);
+      if (event.done) return event.done;
+      if (event.error) throw new LearningServiceError('STREAM_ERROR', event.error);
     }
-    throw normalized;
+    if (done) throw new LearningServiceError('STREAM_ERROR', 'The reply stopped early. Please try again.');
   }
 }
 
-/**
- * Unified Learning Service covering Phase 3:
- * - Entitlements & Admin Access Control (`FREE_PROMO` now / `PAID` future)
- * - Module 1: `LEARN` (Roadmap, Grounded AI Chatbot, Notes, Practice Questions)
- * - Module 2: `GROW` (AI Professor — interactive voice/video concept trainer)
- * - Module 3: `CAREER` (Role Readiness, `RP-020` Reassessment, Career Paths)
- */
+async function call<T>(request: () => Promise<{ data: T }>): Promise<T> {
+  try {
+    const { data } = await request();
+    return data;
+  } catch (error) {
+    throw toLearningError(error);
+  }
+}
+
+/** The learning platform API: Learn, Grow, Career, and the staff controls in User Management. */
 export const learningService = {
-  isPreviewMode(): boolean {
-    return previewFallbackDetected;
-  },
+  // ── Access & dashboard (Free) ──────────────────────────────────────────
+  getMyAccess: () => call(() => api.get<ModuleEntitlement>(R.MY_ACCESS, QUIET)),
 
-  // ── Entitlements & Admin Access Control ────────────────────────────────────
+  getDashboard: () => call(() => api.get<LearningDashboard>(R.DASHBOARD, QUIET)),
 
-  async getMyEntitlements(candidateEmail?: string): Promise<ModuleEntitlement[]> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<ModuleEntitlement[]>(LEARNING_ROUTES.MY_ACCESS);
-        return Array.isArray(data) ? data : [];
-      },
-      () => learningPreviewStore.getEntitlements(candidateEmail),
-    );
-  },
+  getJobs: () => call(() => api.get<LearningJob[]>(R.JOBS, QUIET)),
 
-  async listAllEntitlements(): Promise<ModuleEntitlement[]> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<ModuleEntitlement[]>('/api/learning/access/all');
-        return Array.isArray(data) ? data : [];
-      },
-      () => learningPreviewStore.getAllEntitlements(),
-    );
-  },
+  getSkillGaps: (jobPrefix: string) =>
+    call(() => api.get<SkillGapReport>(R.SKILL_GAPS, { ...QUIET, params: { jobPrefix } })),
 
-  async getCandidateEntitlements(jobPrefix: string, email: string): Promise<ModuleEntitlement | null> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<ModuleEntitlement>(
-          LEARNING_ROUTES.CANDIDATE_ACCESS(jobPrefix, email),
-        );
-        return data ?? null;
-      },
-      () => learningPreviewStore.getCandidateEntitlement(jobPrefix, email),
-    );
-  },
-
-  async grantCandidateEntitlements(payload: GrantLearningAccessRequest): Promise<ModuleEntitlement> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<ModuleEntitlement>(LEARNING_ROUTES.GRANT_ACCESS, payload);
-        return data;
-      },
-      () => learningPreviewStore.grantEntitlement(payload),
-    );
-  },
-
-  // ── Module 1: LEARN (Roadmap, AI Chatbot, Notes, Practice) ─────────────────
-
-  async getLearningPlan(jobPrefix?: string): Promise<LearningPlan | null> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<LearningPlan>(LEARNING_ROUTES.PLAN, {
-          params: jobPrefix ? { jobPrefix } : undefined,
-        });
-        return data ?? null;
-      },
-      () => learningPreviewStore.getPlan(jobPrefix),
-      'LEARNING_PLAN_NOT_FOUND',
-    );
-  },
-
-  /**
-   * Analyzes a candidate's real attended assessments (`L1_APTITUDE` / `L1_CODING`)
-   * when backend `/api/learning/plan` is in preview mode, building a roadmap
-   * grounded in their actual weak areas.
-   */
-  async getAnalyzedLearningPlan(
-    jobPrefix?: string,
-    candidateEmail?: string,
-  ): Promise<LearningPlan | null> {
-    const plan = await this.getLearningPlan(jobPrefix);
-    if (!previewFallbackDetected || !candidateEmail) return plan;
-
+  /** The plan for a job, or null when none has been generated yet. */
+  async getPlan(jobPrefix: string): Promise<LearningPlan | null> {
     try {
-      const res = await assessmentService.getCandidateAssessments(candidateEmail, { silent: true });
-      const attended = (res.data ?? []).filter((a) => a.examAttended);
-      if (attended.length === 0) {
-        return learningPreviewStore.buildAnalyzedPlan(jobPrefix ?? 'GLOBAL', candidateEmail, []);
-      }
-
-      const assessedItems: Array<{
-        assessmentType: string;
-        jobPrefix: string;
-        scorePercent: number;
-      }> = [];
-
-      const uniquePrefixes = Array.from(new Set(attended.map((a) => a.jobPrefix)));
-      for (const prefix of uniquePrefixes.slice(0, 3)) {
-        const resultRes = await assessmentService
-          .getResultsByEmailAndJobPrefix(candidateEmail, prefix)
-          .catch(() => null);
-        const rows = resultRes?.data ?? [];
-        for (const row of rows) {
-          const scorePercent =
-            typeof row.score === 'number'
-              ? row.score <= 1
-                ? row.score * 100
-                : row.score
-              : 60;
-          assessedItems.push({
-            assessmentType: String(row.assessmentType ?? 'APTITUDE'),
-            jobPrefix: prefix,
-            scorePercent,
-          });
-        }
-      }
-
-      return learningPreviewStore.buildAnalyzedPlan(
-        jobPrefix ?? uniquePrefixes[0] ?? 'GLOBAL',
-        candidateEmail,
-        assessedItems,
-      );
-    } catch {
-      return plan;
+      return await call(() => api.get<LearningPlan>(R.PLAN, { ...QUIET, params: { jobPrefix } }));
+    } catch (err) {
+      if (err instanceof LearningServiceError && err.isNotFound) return null;
+      throw err;
     }
   },
 
-  async generateLearningPlan(jobPrefix: string): Promise<LearningPlan> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<LearningPlan>(LEARNING_ROUTES.GENERATE_PLAN, { jobPrefix });
-        return data;
-      },
-      () => learningPreviewStore.getPlan(jobPrefix),
-      'LEARNING_PLAN_NOT_FOUND',
-    );
+  generatePlan: (jobPrefix: string, regenerate = false) =>
+    call(() => api.post<LearningPlan>(R.GENERATE_PLAN, { jobPrefix, regenerate }, QUIET)),
+
+  // ── Learn (LEARN tier) ─────────────────────────────────────────────────
+  getLesson: (topicId: string) => call(() => api.get<LessonContent>(R.LESSON(topicId), QUIET)),
+
+  updateTopicStatus: (topicId: string, status: TopicProgressStatus) =>
+    call(() => api.patch<LearningTopic>(R.UPDATE_TOPIC_STATUS(topicId), { status }, QUIET)),
+
+  getChatHistory: (topicId: string) => call(() => api.get<LearnChatMessage[]>(R.CHAT_HISTORY(topicId), QUIET)),
+
+  sendChatMessage: (topicId: string, message: string) =>
+    call(() => api.post<LearnChatMessage>(R.CHAT_SEND, { topicId, message: message.trim() }, QUIET)),
+
+  // ── Learning assistant (Free, daily allowance) ─────────────────────────
+  getAssistantHistory: (jobPrefix: string) =>
+    call(() => api.get<LearnChatMessage[]>(R.ASSISTANT, { ...QUIET, params: { jobPrefix } })),
+
+  sendAssistantMessage: (jobPrefix: string, message: string) =>
+    call(() => api.post<LearnChatMessage>(R.ASSISTANT, { jobPrefix, message: message.trim() }, QUIET)),
+  /** The tutor's reply streamed piece by piece to onToken; resolves with the saved message. */
+  streamChatMessage: (topicId: string, message: string, onToken: (text: string) => void) =>
+    streamChat(R.CHAT_STREAM, { topicId, message: message.trim() }, onToken, () =>
+      learningService.sendChatMessage(topicId, message),
+    ),
+  /** The assistant's reply streamed piece by piece to onToken; resolves with the saved message. */
+  streamAssistantMessage: (jobPrefix: string, message: string, onToken: (text: string) => void) =>
+    streamChat(R.ASSISTANT_STREAM, { jobPrefix, message: message.trim() }, onToken, () =>
+      learningService.sendAssistantMessage(jobPrefix, message),
+    ),
+
+  // ── Tests (LEARN tier) ─────────────────────────────────────────────────
+  /** A topic's tests and re-tests, newest first. */
+  getTopicTests: (topicId: string) => call(() => api.get<TopicTest[]>(R.TOPIC_TESTS(topicId), QUIET)),
+
+  /** Starts a test, or returns the one already open (the server never rerolls an open test). */
+  startTopicTest: (topicId: string, kind: TopicTestKind) =>
+    call(() => api.post<TopicTest>(R.TOPIC_TEST_START(topicId), { kind }, QUIET)),
+
+  getFinalTests: (jobPrefix: string) =>
+    call(() => api.get<TopicTest[]>(R.FINAL_TESTS, { ...QUIET, params: { jobPrefix } })),
+
+  startFinalTest: (jobPrefix: string) => call(() => api.post<TopicTest>(R.FINAL_TEST_START, { jobPrefix }, QUIET)),
+
+  /** Unanswered questions may be left out; they count as wrong. */
+  submitTest: (testId: string, answers: Record<string, number>) =>
+    call(() => api.post<TopicTest>(R.TEST_SUBMIT, { testId, answers }, QUIET)),
+
+  getAllNotes: () => call(() => api.get<TopicNote[]>(R.NOTES, QUIET)),
+
+  getNote: (topicId: string) => call(() => api.get<TopicNote>(R.NOTE_BY_TOPIC(topicId), QUIET)),
+
+  saveNote: (topicId: string, content: string) =>
+    call(() => api.put<TopicNote>(R.NOTE_BY_TOPIC(topicId), { content }, QUIET)),
+
+  getPractice: (topicId: string) => call(() => api.get<PracticeQuestion[]>(R.PRACTICE_QUESTIONS(topicId), QUIET)),
+
+  morePractice: (topicId: string) => call(() => api.post<PracticeQuestion[]>(R.PRACTICE_MORE(topicId), null, QUIET)),
+
+  submitPractice: (questionId: string, selectedOptionIndex: number) =>
+    call(() => api.post<PracticeSubmissionResult>(R.PRACTICE_SUBMIT, { questionId, selectedOptionIndex }, QUIET)),
+
+  // ── Grow: AI Professor (GROW tier) ─────────────────────────────────────
+  startGrowSession: (topicId: string) => call(() => api.post<ProfessorSession>(R.GROW_START, { topicId }, QUIET)),
+
+  respondGrowSession: (sessionId: string, answerText: string) =>
+    call(() => api.post<ProfessorSession>(R.GROW_RESPOND, { sessionId, answerText: answerText.trim() }, QUIET)),
+
+  endGrowSession: (sessionId: string) => call(() => api.post<ProfessorSession>(R.GROW_END, { sessionId }, QUIET)),
+
+  getGrowSessions: () => call(() => api.get<ProfessorSession[]>(R.GROW_SESSIONS, QUIET)),
+
+  getGrowSession: (sessionId: string) => call(() => api.get<ProfessorSession>(R.GROW_SESSION(sessionId), QUIET)),
+
+  // ── Career (CAREER tier) ───────────────────────────────────────────────
+  getCareerReadiness: (jobPrefix: string) =>
+    call(() => api.get<RoleReadinessProfile>(R.CAREER_READINESS, { ...QUIET, params: { jobPrefix } })),
+
+  generateReassessment: (jobPrefix: string) =>
+    call(() => api.post<ReassessmentGenerated>(R.CAREER_REASSESSMENT_GENERATE, { jobPrefix }, QUIET)),
+
+  submitReassessment: (attemptId: string, answers: Record<string, number>) =>
+    call(() => api.post<ReassessmentAttempt>(R.CAREER_REASSESSMENT_SUBMIT, { attemptId, answers }, QUIET)),
+
+  getMySupportRequests: () => call(() => api.get<CareerSupportRequest[]>(R.CAREER_SUPPORT, QUIET)),
+
+  createSupportRequest: (category: SupportCategory, message: string, jobPrefix?: string) =>
+    call(() =>
+      api.post<CareerSupportRequest>(R.CAREER_SUPPORT, { category, message: message.trim(), jobPrefix }, QUIET),
+    ),
+
+  // ── Staff (LEARNING_MANAGE), from User Management ──────────────────────
+  /** Practice hub: subjects → topics → MCQs and coding problems, streaks and badges (Learn plan). */
+  // ── Communication skills (LEARN plan) ───────────────────────────────
+  communication: {
+    getHome: () => call(() => api.get<CommunicationHome>(R.COMM_HOME, QUIET)),
+    history: (skill?: string) =>
+      call(() => api.get<CommAttemptSummary[]>(R.COMM_ATTEMPTS, { ...QUIET, params: { skill } })),
+    /** Writes a fresh exercise with the AI; can take up to a minute. */
+    start: (skill: string, level: string, taskType: string) =>
+      call(() => api.post<CommAttempt>(R.COMM_ATTEMPTS, { skill, level, taskType }, { ...QUIET, timeout: 240_000 })),
+    getAttempt: (id: string) => call(() => api.get<CommAttempt>(R.COMM_ATTEMPT(id), QUIET)),
+    /** Grades the attempt; speaking and writing are evaluated by the AI. */
+    submit: (id: string, body: CommSubmit) =>
+      call(() => api.post<CommAttempt>(R.COMM_SUBMIT(id), body, { ...QUIET, timeout: 240_000 })),
   },
 
-  async updateTopicProgress(topicId: string, status: TopicProgressStatus): Promise<void> {
-    return withPreviewFallback(
-      async () => {
-        await api.patch(LEARNING_ROUTES.UPDATE_TOPIC_STATUS(topicId), { status });
-      },
-      () => learningPreviewStore.updateTopicStatus(topicId, status),
-      'LEARNING_TOPIC_NOT_FOUND',
-    );
+  practice: {
+    getHub: () => call(() => api.get<PracticeHub>(R.PRACTICE_HUB_HOME, QUIET)),
+
+    getSubject: (subjectKey: string) => call(() => api.get<SubjectView>(R.HUB_SUBJECT(subjectKey), QUIET)),
+
+    /** Opens a topic; its first set of questions is written on first open, so this can take a while. */
+    openTopic: (subjectKey: string, topicKey: string, more = false) =>
+      call(() =>
+        api.post<TopicRow>(R.HUB_OPEN_TOPIC(subjectKey, topicKey), null, {
+          ...QUIET,
+          params: { more },
+          timeout: 240_000,
+        }),
+      ),
+
+    /** The topic's tutorial chapter; the first reader of a topic waits while it is written. */
+    getLesson: (subjectKey: string, topicKey: string) =>
+      call(() => api.get<LessonView>(R.HUB_LESSON(subjectKey, topicKey), { ...QUIET, timeout: 240_000 })),
+
+    /** For the interview roadmap: each weak skill's tutorial and the chapters to cover most. */
+    skillLinks: (skills: { skillName: string; topics: string[] }[]) =>
+      call(() => api.post<SkillLink[]>(R.HUB_SKILL_LINKS, { skills }, QUIET)),
+
+    /** "Try it yourself": runs a snippet once. */
+    playground: (language: string, code: string, input?: string) =>
+      call(() =>
+        api.post<PlaygroundResult>(R.HUB_PLAYGROUND, { language, code, input }, { ...QUIET, timeout: 90_000 }),
+      ),
+
+    getItem: (itemId: string) => call(() => api.get<PracticeItemView>(R.HUB_ITEM(itemId), QUIET)),
+
+    answer: (itemId: string, selectedIndex: number) =>
+      call(() => api.post<McqAnswerResult>(R.HUB_ANSWER(itemId), { selectedIndex }, QUIET)),
+
+    run: (itemId: string, language: string, code: string, customInput?: string) =>
+      call(() =>
+        api.post<CodeRunResult>(R.HUB_RUN(itemId), { language, code, customInput }, { ...QUIET, timeout: 90_000 }),
+      ),
+
+    submit: (itemId: string, language: string, code: string) =>
+      call(() => api.post<CodeRunResult>(R.HUB_SUBMIT(itemId), { language, code }, { ...QUIET, timeout: 120_000 })),
   },
 
-  async getTopicChatHistory(topicId: string): Promise<LearnChatMessage[]> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<LearnChatMessage[]>(LEARNING_ROUTES.CHAT_HISTORY(topicId));
-        return Array.isArray(data) ? data : [];
-      },
-      () => learningPreviewStore.getChatHistory(topicId),
-    );
-  },
+  admin: {
+    /** The Manage Access drawer: L1-L4 visibility, per-job overrides, Learn / Grow / Career. */
+    getAccess: (email: string) =>
+      call(() => api.get<CandidateAccessView>(R.ADMIN_ACCESS, { ...QUIET, params: { email } })),
 
-  async sendLearnChatMessage(topicId: string, message: string): Promise<LearnChatMessage> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<LearnChatMessage>(LEARNING_ROUTES.CHAT_SEND, {
-          topicId,
-          message: message.trim(),
-        });
-        return data;
-      },
-      () => learningPreviewStore.sendChatMessage(topicId, message.trim()),
-      'LEARNING_AI_UNAVAILABLE',
-    );
-  },
+    updateAccess: (email: string, request: CandidateAccessUpdate) =>
+      call(() => api.put<CandidateAccessView>(R.ADMIN_ACCESS, request, { ...QUIET, params: { email } })),
 
-  async getTopicNote(topicId: string): Promise<TopicNote | null> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<TopicNote>(LEARNING_ROUTES.NOTE_BY_TOPIC(topicId));
-        return data ?? null;
-      },
-      () => learningPreviewStore.getNote(topicId),
-    );
-  },
+    /** What the candidate would see for one job with these (unsaved) settings. */
+    previewAccess: (email: string, request: AccessPreviewRequest) =>
+      call(() => api.post<AccessPreview>(R.ADMIN_ACCESS_PREVIEW, request, { ...QUIET, params: { email } })),
 
-  async saveTopicNote(topicId: string, content: string): Promise<TopicNote> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.put<TopicNote>(LEARNING_ROUTES.NOTE_BY_TOPIC(topicId), {
-          content,
-        });
-        return data;
-      },
-      () => learningPreviewStore.saveNote(topicId, content),
-      'LEARNING_NOTE_SAVE_FAILED',
-    );
-  },
+    getSupportRequests: (email?: string) =>
+      call(() => api.get<CareerSupportRequest[]>(R.ADMIN_SUPPORT, { ...QUIET, params: email ? { email } : undefined })),
 
-  async getTopicPracticeQuestions(topicId: string): Promise<PracticeQuestion[]> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<PracticeQuestion[]>(
-          LEARNING_ROUTES.PRACTICE_QUESTIONS(topicId),
-        );
-        return Array.isArray(data) ? data : [];
-      },
-      () => learningPreviewStore.getPracticeQuestions(topicId),
-    );
-  },
-
-  async submitPracticeAnswer(
-    topicId: string,
-    questionId: string,
-    selectedOptionIndex: number,
-  ): Promise<PracticeSubmissionResult> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<PracticeSubmissionResult>(
-          LEARNING_ROUTES.PRACTICE_SUBMIT,
-          { topicId, questionId, selectedOptionIndex },
-        );
-        return data;
-      },
-      () => learningPreviewStore.submitPracticeAnswer(questionId, selectedOptionIndex),
-    );
-  },
-
-  // ── Module 2: GROW (AI Professor — Interactive Voice Trainer) ──────────────
-
-  async startGrowSession(topicId: string): Promise<ProfessorSession> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<ProfessorSession>(LEARNING_ROUTES.GROW_START, {
-          topicId,
-        });
-        return data;
-      },
-      () => learningPreviewStore.startGrowSession(topicId),
-      'LEARNING_GROW_UNAVAILABLE',
-    );
-  },
-
-  async respondGrowSession(sessionId: string, answerText: string): Promise<ProfessorSession> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<ProfessorSession>(LEARNING_ROUTES.GROW_RESPOND, {
-          sessionId,
-          answerText: answerText.trim(),
-        });
-        return data;
-      },
-      () => learningPreviewStore.respondGrowSession(sessionId, answerText.trim()),
-      'LEARNING_GROW_UNAVAILABLE',
-    );
-  },
-
-  async endGrowSession(sessionId: string): Promise<ProfessorSession> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<ProfessorSession>(LEARNING_ROUTES.GROW_END, {
-          sessionId,
-        });
-        return data;
-      },
-      () => learningPreviewStore.endGrowSession(sessionId),
-      'LEARNING_GROW_UNAVAILABLE',
-    );
-  },
-
-  // ── Module 3: CAREER (Role Readiness, Career Paths & RP-020 Reassessment) ─
-
-  async getCareerReadiness(jobPrefix?: string): Promise<RoleReadinessProfile> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.get<RoleReadinessProfile>(LEARNING_ROUTES.CAREER_READINESS, {
-          params: jobPrefix ? { jobPrefix } : undefined,
-        });
-        return data;
-      },
-      () => learningPreviewStore.getCareerReadiness(jobPrefix),
-    );
-  },
-
-  async generateReassessment(jobPrefix?: string): Promise<ReassessmentQuestion[]> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<ReassessmentQuestion[]>(
-          LEARNING_ROUTES.CAREER_REASSESSMENT_GENERATE,
-          { jobPrefix },
-        );
-        return Array.isArray(data) ? data : [];
-      },
-      () => learningPreviewStore.generateReassessment(),
-      'LEARNING_REASSESSMENT_FAILED',
-    );
-  },
-
-  async submitReassessment(
-    jobPrefix: string | undefined,
-    answers: Record<string, number>,
-  ): Promise<ReassessmentAttempt> {
-    return withPreviewFallback(
-      async () => {
-        const { data } = await api.post<ReassessmentAttempt>(
-          LEARNING_ROUTES.CAREER_REASSESSMENT_SUBMIT,
-          { jobPrefix, answers },
-        );
-        return data;
-      },
-      () => learningPreviewStore.submitReassessment(answers),
-      'LEARNING_REASSESSMENT_FAILED',
-    );
+    updateSupportRequest: (id: number, update: SupportRequestUpdate) =>
+      call(() => api.patch<CareerSupportRequest>(R.ADMIN_SUPPORT_UPDATE(id), update, QUIET)),
   },
 };

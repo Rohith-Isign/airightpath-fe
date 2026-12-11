@@ -92,7 +92,7 @@ export function ResultDetailPage() {
               notes, and practice exercises. Currently free for candidates (paid plans in future).
             </p>
             <p className="text-xs text-[var(--textTertiary)]">
-              Access is enabled by an administrator after reviewing your results. Learning improves
+              Your skill gap report and roadmap are free. Lessons, coding practice and the AI tutor come with your Learn plan. Learning improves
               skill readiness and does not guarantee hiring.
             </p>
           </div>
@@ -106,31 +106,7 @@ export function ResultDetailPage() {
                 )
               }
             >
-              Open Learn Hub
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                navigate(
-                  result.jobPrefix
-                    ? ROUTES.CANDIDATE.growForJob(result.jobPrefix)
-                    : ROUTES.CANDIDATE.GROW,
-                )
-              }
-            >
-              AI Professor (Grow)
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                navigate(
-                  result.jobPrefix
-                    ? ROUTES.CANDIDATE.careerForJob(result.jobPrefix)
-                    : ROUTES.CANDIDATE.CAREER,
-                )
-              }
-            >
-              Career Plans
+              Open Learning
             </Button>
           </div>
         </CardContent>
@@ -338,7 +314,7 @@ export function ResultDetailPage() {
               notes, and practice exercises. Currently free for candidates (paid plans in future).
             </p>
             <p className="text-xs text-[var(--textTertiary)]">
-              Access is enabled by an administrator after reviewing your results. Learning improves
+              Your skill gap report and roadmap are free. Lessons, coding practice and the AI tutor come with your Learn plan. Learning improves
               skill readiness and does not guarantee hiring.
             </p>
           </div>
@@ -352,31 +328,7 @@ export function ResultDetailPage() {
                 )
               }
             >
-              Open Learn Hub
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                navigate(
-                  result.jobPrefix
-                    ? ROUTES.CANDIDATE.growForJob(result.jobPrefix)
-                    : ROUTES.CANDIDATE.GROW,
-                )
-              }
-            >
-              AI Professor (Grow)
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() =>
-                navigate(
-                  result.jobPrefix
-                    ? ROUTES.CANDIDATE.careerForJob(result.jobPrefix)
-                    : ROUTES.CANDIDATE.CAREER,
-                )
-              }
-            >
-              Career Plans
+              Open Learning
             </Button>
           </div>
         </CardContent>
