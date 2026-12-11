@@ -1,6 +1,7 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 import api, { extractApiError } from '@/services/api.service';
 import { ENDPOINTS } from '@/config/api.endpoints';
+import { ENV } from '@/config/env';
 import type {
   CodeRunResult,
   LessonView,
@@ -104,6 +105,51 @@ function toLearningError(error: unknown): LearningServiceError {
  */
 const QUIET: AxiosRequestConfig = { _skipErrorToast: true } as AxiosRequestConfig;
 
+/**
+ * Sends a chat message and reads the reply as the server writes it (one JSON object per
+ * line: {t} pieces, then {done} with the saved message, or {error}). Anything the stream
+ * cannot handle (an expired session to refresh, a quota or plan error to word, an old
+ * server) goes through the normal request instead, which handles all of that.
+ */
+async function streamChat(
+  path: string,
+  body: unknown,
+  onToken: (text: string) => void,
+  fallback: () => Promise<LearnChatMessage>,
+): Promise<LearnChatMessage> {
+  let res: Response;
+  try {
+    res = await fetch(ENV.API_BASE_URL + path, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return fallback();
+  }
+  if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').includes('ndjson')) return fallback();
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+    let newline: number;
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (!line) continue;
+      const event = JSON.parse(line) as { t?: string; done?: LearnChatMessage; error?: string };
+      if (event.t) onToken(event.t);
+      if (event.done) return event.done;
+      if (event.error) throw new LearningServiceError('STREAM_ERROR', event.error);
+    }
+    if (done) throw new LearningServiceError('STREAM_ERROR', 'The reply stopped early. Please try again.');
+  }
+}
+
 async function call<T>(request: () => Promise<{ data: T }>): Promise<T> {
   try {
     const { data } = await request();
@@ -155,6 +201,16 @@ export const learningService = {
 
   sendAssistantMessage: (jobPrefix: string, message: string) =>
     call(() => api.post<LearnChatMessage>(R.ASSISTANT, { jobPrefix, message: message.trim() }, QUIET)),
+  /** The tutor's reply streamed piece by piece to onToken; resolves with the saved message. */
+  streamChatMessage: (topicId: string, message: string, onToken: (text: string) => void) =>
+    streamChat(R.CHAT_STREAM, { topicId, message: message.trim() }, onToken, () =>
+      learningService.sendChatMessage(topicId, message),
+    ),
+  /** The assistant's reply streamed piece by piece to onToken; resolves with the saved message. */
+  streamAssistantMessage: (jobPrefix: string, message: string, onToken: (text: string) => void) =>
+    streamChat(R.ASSISTANT_STREAM, { jobPrefix, message: message.trim() }, onToken, () =>
+      learningService.sendAssistantMessage(jobPrefix, message),
+    ),
 
   // ── Tests (LEARN tier) ─────────────────────────────────────────────────
   /** A topic's tests and re-tests, newest first. */

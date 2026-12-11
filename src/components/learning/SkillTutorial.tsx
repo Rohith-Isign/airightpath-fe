@@ -40,7 +40,6 @@ import {
 
 const LEVELS: PracticeLevel[] = ['BASIC', 'INTERMEDIATE', 'ADVANCED'];
 /** W3Schools-like accents: dark subject bar and the green "Next" / "Try it" buttons. */
-const BAR = 'bg-[#282A35]';
 const GREEN = 'bg-[#04AA6D] hover:bg-[#059862] text-white';
 
 /**
@@ -62,6 +61,10 @@ export function SkillTutorial({
   onNavigate,
   onSkillMap,
   backTo = null,
+  embedded = false,
+  focus = [],
+  lessonsMenu,
+  content,
 }: {
   subjects: SubjectCard[];
   subjectKey: string;
@@ -70,6 +73,14 @@ export function SkillTutorial({
   onSkillMap: () => void;
   /** Where the ← button goes when the tutorial was opened from the interview roadmap. */
   backTo?: string | null;
+  /** Inside the interview roadmap: no back bar or skill strip (the roadmap has its own). */
+  embedded?: boolean;
+  /** Chapter keys to cover most (from the interview); marked "Focus" in the menu. */
+  focus?: string[];
+  /** Extra menu entries above the chapters (the roadmap's own lessons for this skill). */
+  lessonsMenu?: React.ReactNode;
+  /** Shown instead of a chapter (a roadmap lesson); no chapter is selected then. */
+  content?: React.ReactNode;
 }) {
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -103,43 +114,59 @@ export function SkillTutorial({
 
   return (
     <div className="space-y-4">
-      <BackBar
-        label={back.label}
-        onBack={back.go}
-        trail={[
-          ...(backTo ? [{ label: 'My roadmap', onClick: () => navigate(backTo) }] : []),
-          { label: 'Job-ready skills', onClick: onSkillMap },
-          chapterTitle ? { label: subjectTitle, onClick: () => onNavigate(subjectKey, null) } : { label: subjectTitle },
-          ...(chapterTitle ? [{ label: chapterTitle }] : []),
-        ]}
-      />
-      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-        {/* Subject bar */}
-        <nav className={`${BAR} flex overflow-x-auto`} aria-label="Skills">
-          <button
-            type="button"
-            onClick={onSkillMap}
-            className="flex shrink-0 items-center gap-1.5 px-4 py-3 text-sm font-medium text-white/90 hover:bg-black/30"
+      {!embedded && (
+        <BackBar
+          label={back.label}
+          onBack={back.go}
+          trail={[
+            ...(backTo ? [{ label: 'My roadmap', onClick: () => navigate(backTo) }] : []),
+            { label: 'Job-ready skills', onClick: onSkillMap },
+            chapterTitle
+              ? { label: subjectTitle, onClick: () => onNavigate(subjectKey, null) }
+              : { label: subjectTitle },
+            ...(chapterTitle ? [{ label: chapterTitle }] : []),
+          ]}
+        />
+      )}
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+        {/* Subject bar: stays under the navbar while the chapter scrolls */}
+        {!embedded && (
+          <nav
+            className="scrollbar-none flex overflow-x-auto overflow-y-hidden rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]"
+            aria-label="Skills"
           >
-            <Home size={15} /> Skills
-          </button>
-          {subjects.map((s) => (
             <button
-              key={s.key}
               type="button"
-              onClick={() => onNavigate(s.key, null)}
-              className={`shrink-0 px-4 py-3 text-sm font-medium uppercase tracking-wide transition ${
-                s.key === subjectKey ? 'bg-[#E7E9EB] text-black' : 'text-white/90 hover:bg-black/30'
-              }`}
+              onClick={onSkillMap}
+              className="flex shrink-0 items-center gap-1.5 px-4 py-3 text-sm font-semibold text-[var(--textSecondary)] hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30"
             >
-              {s.title}
+              <Home size={15} /> Skills
             </button>
-          ))}
-        </nav>
+            {subjects.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => onNavigate(s.key, null)}
+                className={`shrink-0 px-4 py-3 text-sm font-medium uppercase tracking-wide transition ${
+                  s.key === subjectKey
+                    ? 'border-b-[3px] border-[#04AA6D] text-[#04AA6D]'
+                    : 'text-[var(--textSecondary)] hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30'
+                }`}
+              >
+                {s.title}
+              </button>
+            ))}
+          </nav>
+        )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
           {/* Chapter menu */}
-          <aside className="border-b border-[var(--border)] bg-[#E7E9EB] dark:bg-[var(--surfaceHover)] lg:sticky lg:top-0 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:border-b-0 lg:border-r">
+          <aside
+            className={`border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:rounded-bl-2xl lg:border-b-0 lg:border-r ${
+              embedded ? 'lg:rounded-tl-2xl' : ''
+            }`}
+          >
+            {lessonsMenu}
             {!subject ? (
               <div className="flex justify-center py-10">
                 <Loader2 className="h-5 w-5 animate-spin text-[var(--textSecondary)]" />
@@ -149,7 +176,7 @@ export function SkillTutorial({
                 <p className="px-4 pb-2 text-sm font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
                   {subject.title} Tutorial
                 </p>
-                <MenuLink active={!topicKey} onClick={() => onNavigate(subject.key, null)}>
+                <MenuLink active={!topicKey && !content} onClick={() => onNavigate(subject.key, null)}>
                   {subject.title} HOME
                 </MenuLink>
                 {LEVELS.map((level) => {
@@ -167,10 +194,25 @@ export function SkillTutorial({
                           onClick={() => onNavigate(subject.key, t.key)}
                         >
                           <span className="flex-1">{t.title}</span>
+                          {focus.includes(t.key) && !t.mastered && (
+                            <span
+                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                t.key === topicKey
+                                  ? 'bg-white/25 text-white'
+                                  : 'bg-[var(--warning)]/10 text-[var(--warning)]'
+                              }`}
+                            >
+                              Focus
+                            </span>
+                          )}
                           {t.mastered ? (
                             <CheckCircle2 size={14} className="shrink-0 text-[#04AA6D]" aria-label="Mastered" />
                           ) : t.weak ? (
-                            <AlertTriangle size={14} className="shrink-0 text-amber-500" aria-label="Needs revision" />
+                            <AlertTriangle
+                              size={14}
+                              className="shrink-0 text-[var(--warning)]"
+                              aria-label="Needs revision"
+                            />
                           ) : t.solved > 0 ? (
                             <Circle
                               size={10}
@@ -189,7 +231,9 @@ export function SkillTutorial({
 
           {/* Chapter */}
           <main className="min-w-0 px-5 py-8 sm:px-10">
-            {!subject ? (
+            {content ? (
+              content
+            ) : !subject ? (
               subjectError ? (
                 <p className="py-16 text-center text-[var(--textSecondary)]">
                   {subjectError instanceof LearningServiceError ? subjectError.message : 'Could not load this skill.'}{' '}
@@ -221,15 +265,23 @@ export function SkillTutorial({
   );
 }
 
-function MenuLink({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+export function MenuLink({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={`flex w-full items-center gap-2 px-4 py-1.5 text-left text-[15px] transition ${
         active
-          ? 'bg-[#04AA6D] font-semibold text-white'
-          : 'text-[var(--text)] hover:bg-[#CCCCCC] dark:hover:bg-black/20'
+          ? 'rounded-r-full bg-[#04AA6D] font-semibold text-white'
+          : 'text-[var(--text)] hover:bg-emerald-100/70 dark:hover:bg-emerald-950/30'
       }`}
     >
       {children}
@@ -334,7 +386,7 @@ function SubjectHome({
       </div>
 
       {weak.length > 0 && (
-        <div className="rounded-xl border-l-4 border-amber-400 bg-amber-50 p-4 text-sm dark:bg-amber-950/30">
+        <div className="rounded-xl border-l-4 border-[var(--warning)]/40 bg-[var(--warning)]/10 p-4 text-sm dark:bg-[var(--warning)]/10">
           <p className="font-semibold text-[var(--text)]">Revise these chapters</p>
           <p className="mt-1 text-[var(--textSecondary)]">
             {weak.map((t) => `${t.title} (${t.accuracy}% correct)`).join(' · ')}
@@ -449,7 +501,7 @@ function Chapter({
             <ListBlock
               title="Common mistakes"
               items={lesson.commonMistakes}
-              icon={<AlertTriangle size={16} className="text-amber-500" />}
+              icon={<AlertTriangle size={16} className="text-[var(--warning)]" />}
             />
           )}
           {lesson.interviewQuestions.length > 0 && (
@@ -501,7 +553,7 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
   const canTry = runnable || preview !== null;
   return (
     <div className="space-y-4">
-      <div className="rounded-lg bg-[#E7E9EB] p-5 dark:bg-[var(--surfaceHover)]">
+      <div className="rounded-xl bg-emerald-50/60 p-5 dark:bg-[var(--surfaceHover)]">
         <h3 className="mb-3 text-2xl font-normal text-[var(--text)]">Example</h3>
         <pre className="overflow-x-auto border-l-4 border-[#04AA6D] bg-[var(--surface)] p-4 font-mono text-sm leading-6 text-[var(--text)]">
           {example.code}
@@ -509,7 +561,7 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
         {example.output && (
           <div className="mt-3">
             <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--textSecondary)]">Output</p>
-            <pre className="overflow-x-auto rounded bg-black p-3 font-mono text-sm text-green-300">
+            <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-sm text-emerald-800 dark:text-emerald-300">
               {example.output}
             </pre>
           </div>
@@ -606,7 +658,7 @@ function TryIt({ initialCode, language }: { initialCode: string; language: strin
             placeholder="Input for your program (optional)"
             className="border-b border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs text-[var(--text)] outline-none"
           />
-          <pre className="min-h-[160px] flex-1 overflow-auto bg-black p-3 font-mono text-xs text-green-300">
+          <pre className="min-h-[160px] flex-1 overflow-auto bg-slate-50 p-3 font-mono text-xs text-emerald-800 dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
             {error
               ? error
               : result
@@ -681,7 +733,7 @@ function TopicPractice({
         )}
       </div>
       {topic.weak && (
-        <p className="flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+        <p className="flex items-center gap-2 rounded-lg bg-[var(--warning)]/10 p-3 text-sm text-[var(--warning)] dark:bg-[var(--warning)]/10 dark:text-[var(--warning)]">
           <Lightbulb size={16} /> You are getting {topic.accuracy}% right here. Re-read the examples above, then retry
           or take a fresh set.
         </p>

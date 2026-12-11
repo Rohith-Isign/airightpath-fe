@@ -15,7 +15,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { BackBar } from '@/components/learning/BackBar';
-import { ExerciseResult, ExerciseRunner, scoreTone } from '@/components/communication/CommExercise';
+import { ExerciseResult, ExerciseRunner } from '@/components/communication/CommExercise';
+import { scoreTone } from '@/utils/comm-score';
 import { Button } from '@/components/ui/Button';
 import { ROUTES } from '@/config/routes';
 import { useCachedLoad } from '@/hooks/useCachedLoad';
@@ -49,8 +50,8 @@ const TABS: TabDef[] = [
     key: 'progress',
     label: 'Progress',
     icon: <TrendingUp size={18} />,
-    accent: 'text-emerald-600 border-emerald-600',
-    hero: 'from-emerald-500 to-teal-600',
+    accent: 'text-[var(--primary)] border-[var(--primary)]',
+    hero: 'from-emerald-500 to-emerald-700',
     blurb: 'Your level in every skill and what to practise next.',
   },
   {
@@ -58,8 +59,8 @@ const TABS: TabDef[] = [
     label: 'Listening',
     skill: 'LISTENING',
     icon: <Headphones size={18} />,
-    accent: 'text-sky-600 border-sky-600',
-    hero: 'from-sky-500 to-indigo-600',
+    accent: 'text-[var(--primary)] border-[var(--primary)]',
+    hero: 'from-emerald-500 to-emerald-700',
     blurb: 'Hear real conversations — stand-ups, calls, interviews — and answer questions about them.',
   },
   {
@@ -67,8 +68,8 @@ const TABS: TabDef[] = [
     label: 'Speaking',
     skill: 'SPEAKING',
     icon: <Mic size={18} />,
-    accent: 'text-rose-600 border-rose-600',
-    hero: 'from-rose-500 to-orange-500',
+    accent: 'text-[var(--primary)] border-[var(--primary)]',
+    hero: 'from-emerald-500 to-emerald-700',
     blurb:
       'Answer out loud. Get scored on fluency, grammar, vocabulary and pace, with a better version of your answer.',
   },
@@ -77,8 +78,8 @@ const TABS: TabDef[] = [
     label: 'Reading',
     skill: 'READING',
     icon: <BookOpen size={18} />,
-    accent: 'text-amber-600 border-amber-600',
-    hero: 'from-amber-500 to-orange-600',
+    accent: 'text-[var(--primary)] border-[var(--primary)]',
+    hero: 'from-emerald-500 to-emerald-700',
     blurb: 'Read emails, notices and articles; check understanding and your reading speed.',
   },
   {
@@ -86,8 +87,8 @@ const TABS: TabDef[] = [
     label: 'Writing',
     skill: 'WRITING',
     icon: <PenLine size={18} />,
-    accent: 'text-violet-600 border-violet-600',
-    hero: 'from-violet-500 to-fuchsia-600',
+    accent: 'text-[var(--primary)] border-[var(--primary)]',
+    hero: 'from-emerald-500 to-emerald-700',
     blurb: 'Write professional emails and answers; get corrections for grammar, tone and structure.',
   },
   {
@@ -95,8 +96,8 @@ const TABS: TabDef[] = [
     label: 'Assessments',
     skill: 'ASSESSMENT',
     icon: <ClipboardCheck size={18} />,
-    accent: 'text-teal-600 border-teal-600',
-    hero: 'from-teal-500 to-cyan-600',
+    accent: 'text-[var(--primary)] border-[var(--primary)]',
+    hero: 'from-emerald-500 to-emerald-700',
     blurb: 'Quick 10-question checks of grammar, vocabulary, error spotting and verbal ability.',
   },
   {
@@ -104,8 +105,8 @@ const TABS: TabDef[] = [
     label: 'Exams',
     skill: 'EXAM',
     icon: <GraduationCap size={18} />,
-    accent: 'text-indigo-600 border-indigo-600',
-    hero: 'from-indigo-600 to-purple-700',
+    accent: 'text-[var(--primary)] border-[var(--primary)]',
+    hero: 'from-emerald-500 to-emerald-700',
     blurb: 'A full LSRW exam: listening, reading, grammar, writing and speaking — with a CEFR result.',
   },
 ];
@@ -138,7 +139,7 @@ function errorText(e: unknown) {
  * Speaking, Reading, Writing, Assessments and Exams. Every exercise is freshly
  * written by the AI at the chosen level and graded on the CEFR scale.
  */
-export function CommunicationPage() {
+export function CommunicationPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tabKey = (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'progress') as TabKey;
@@ -146,26 +147,32 @@ export function CommunicationPage() {
   const tab = TABS.find((t) => t.key === tabKey)!;
   const { data: home, error, reload } = useCachedLoad('comm:home', learningService.communication.getHome);
 
-  const openTab = (key: TabKey) => setParams(key === 'progress' ? {} : { tab: key });
-  const openAttempt = (id: string, key: TabKey = tabKey) => setParams({ tab: key, attempt: id });
+  // Inside Learn the section stays in the address, so tabs and exercises keep the Communication section open.
+  const base: Record<string, string> = embedded ? { section: 'communication' } : {};
+  const openTab = (key: TabKey) => setParams(key === 'progress' ? base : { ...base, tab: key });
+  const openAttempt = (id: string, key: TabKey = tabKey) => setParams({ ...base, tab: key, attempt: id });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-      <BackBar
-        label={attemptId ? `Back to ${tab.label}` : 'Back to Learning'}
-        onBack={() => (attemptId ? openTab(tabKey) : navigate(ROUTES.CANDIDATE.LEARN))}
-        trail={[
-          { label: 'Learning', onClick: () => navigate(ROUTES.CANDIDATE.LEARN) },
-          {
-            label: 'Communication skills',
-            onClick: attemptId || tabKey !== 'progress' ? () => openTab('progress') : undefined,
-          },
-          ...(tabKey !== 'progress'
-            ? [{ label: tab.label, onClick: attemptId ? () => openTab(tabKey) : undefined }]
-            : []),
-          ...(attemptId ? [{ label: 'Exercise' }] : []),
-        ]}
-      />
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-6xl space-y-6 p-4 sm:p-6'}>
+      {(!embedded || attemptId || tabKey !== 'progress') && (
+        <BackBar
+          label={attemptId ? `Back to ${tab.label}` : embedded ? 'Back to Communication' : 'Back to Learning'}
+          onBack={() =>
+            attemptId ? openTab(tabKey) : embedded ? openTab('progress') : navigate(ROUTES.CANDIDATE.LEARN)
+          }
+          trail={[
+            ...(embedded ? [] : [{ label: 'Learning', onClick: () => navigate(ROUTES.CANDIDATE.LEARN) }]),
+            {
+              label: 'Communication skills',
+              onClick: attemptId || tabKey !== 'progress' ? () => openTab('progress') : undefined,
+            },
+            ...(tabKey !== 'progress'
+              ? [{ label: tab.label, onClick: attemptId ? () => openTab(tabKey) : undefined }]
+              : []),
+            ...(attemptId ? [{ label: 'Exercise' }] : []),
+          ]}
+        />
+      )}
 
       <header className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 pt-5">
@@ -224,8 +231,8 @@ export function CommunicationPage() {
         </nav>
       </header>
 
-      {error && !home && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-800">
+      {!!error && !home && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--error)]/40 bg-[var(--error)]/10 p-4 text-[var(--error)]">
           <AlertTriangle size={18} />
           <span className="flex-1">{errorText(error)}</span>
           <Button variant="outline" size="sm" onClick={() => void reload()}>
@@ -283,9 +290,11 @@ function ProgressTab({
   const focusTab = TABS.find((t) => t.key === SKILL_TAB[home.focusSkill])!;
   return (
     <div className="space-y-6">
-      <section className={`rounded-2xl bg-gradient-to-r ${focusTab.hero} p-6 text-white shadow-lg`}>
+      <section
+        className={`rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] text-[var(--text)] dark:border-[var(--border)] dark:from-emerald-950/30 p-6 shadow-sm`}
+      >
         <div className="flex flex-wrap items-center gap-6">
-          <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white/15 ring-4 ring-white/30">
+          <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-[var(--primary)]/10 ring-4 ring-[var(--primary)]/20">
             <span className="text-3xl font-black">{home.overallCefr ?? 'New'}</span>
             <span className="text-[11px] uppercase tracking-wide opacity-80">
               {home.overallScore != null ? `${home.overallScore}/100` : 'start below'}
@@ -302,7 +311,7 @@ function ProgressTab({
           </div>
           <Button
             variant="secondary"
-            className="!bg-white !text-gray-900"
+            className=""
             rightIcon={<ArrowRight size={16} />}
             onClick={() => onOpenTab(focusTab.key)}
           >
@@ -357,7 +366,7 @@ function SkillCard({ progress, onOpen }: { progress: CommSkillProgress; onOpen: 
     >
       <div className="flex items-start justify-between gap-3">
         <span
-          className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${tab.hero} text-white`}
+          className={`flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]`}
         >
           {tab.icon}
         </span>
@@ -409,7 +418,9 @@ function AttemptList({
                 {a.score} · {a.cefr}
               </span>
             ) : (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Continue</span>
+              <span className="rounded-full bg-[var(--warning)]/10 px-2 py-0.5 text-xs font-medium text-[var(--warning)]">
+                Continue
+              </span>
             )}
           </button>
         </li>
@@ -457,15 +468,19 @@ function SkillTab({
 
   return (
     <div className="space-y-6">
-      <section className={`rounded-2xl bg-gradient-to-r ${tab.hero} p-6 text-white shadow-lg`}>
+      <section
+        className={`rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] text-[var(--text)] dark:border-[var(--border)] dark:from-emerald-950/30 p-6 shadow-sm`}
+      >
         <div className="flex flex-wrap items-center gap-5">
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/20">{tab.icon}</span>
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--primary)]/10">
+            {tab.icon}
+          </span>
           <div className="min-w-0 flex-1">
             <h2 className="text-2xl font-bold">{tab.label}</h2>
             <p className="opacity-90">{tab.blurb}</p>
           </div>
           {progress && progress.attempts > 0 && (
-            <div className="rounded-xl bg-white/15 px-4 py-2 text-center">
+            <div className="rounded-xl bg-[var(--primary)]/10 px-4 py-2 text-center">
               <p className="text-2xl font-black">{progress.cefr}</p>
               <p className="text-xs opacity-80">avg {progress.averageScore}</p>
             </div>
@@ -495,12 +510,12 @@ function SkillTab({
       </div>
 
       {startError && (
-        <p className="flex items-center gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+        <p className="flex items-center gap-2 rounded-xl bg-[var(--error)]/10 p-3 text-sm text-[var(--error)]">
           <AlertTriangle size={16} /> {startError}
         </p>
       )}
       {limitReached && (
-        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="rounded-xl bg-[var(--warning)]/10 p-3 text-sm text-[var(--warning)]">
           You have reached today’s limit of {home.dailyLimit} exercises. Review your past answers below — new exercises
           open tomorrow.
         </p>
@@ -589,7 +604,7 @@ function AttemptView({
 
   if (!attempt) {
     return error ? (
-      <div className="flex items-center gap-3 rounded-2xl bg-rose-50 p-4 text-rose-800">
+      <div className="flex items-center gap-3 rounded-2xl bg-[var(--error)]/10 p-4 text-[var(--error)]">
         <AlertTriangle size={18} /> <span className="flex-1">{errorText(error)}</span>
         <Button size="sm" variant="outline" onClick={() => void reload()}>
           Try again
@@ -619,7 +634,7 @@ function AttemptView({
         )}
       </div>
       {submitError && (
-        <p className="flex items-center gap-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+        <p className="flex items-center gap-2 rounded-xl bg-[var(--error)]/10 p-3 text-sm text-[var(--error)]">
           <AlertTriangle size={16} /> {submitError}
         </p>
       )}

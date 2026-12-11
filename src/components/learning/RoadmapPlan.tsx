@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   BookMarked,
-  BookOpen,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
@@ -15,8 +14,6 @@ import {
   MapPin,
   MessageCircle,
   Rocket,
-  Sparkles,
-  Target,
   Trophy,
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
@@ -84,19 +81,25 @@ export function RoadmapPlan({
   report,
   links,
   onOpenTopic,
+  onOpenChapter,
   onFinal,
 }: {
   plan: LearningPlan;
   report: SkillGapReport | null;
   links: SkillLink[] | undefined;
   onOpenTopic: (topicId: string) => void;
+  /** Opens a skill's tutorial (or one chapter) inside the roadmap instead of leaving it. */
+  onOpenChapter?: (skillName: string, topicKey?: string) => void;
   onFinal: () => void;
 }) {
   const navigate = useNavigate();
   const here = useLocation();
   // Tutorial links come back here with the ← button.
-  const openTutorial = (subjectKey: string, topicKey?: string) =>
+  const openTutorial = (subjectKey: string, topicKey?: string) => {
+    const skill = links?.find((l) => l.subjectKey === subjectKey)?.skillName;
+    if (onOpenChapter && skill) return onOpenChapter(skill, topicKey);
     navigate(ROUTES.CANDIDATE.learnSkills(subjectKey, topicKey, here.pathname + here.search));
+  };
 
   const rows = useMemo<SkillRow[]>(() => {
     const gaps = report?.gaps ?? [];
@@ -144,7 +147,7 @@ export function RoadmapPlan({
 
   return (
     <div className="space-y-8">
-      <Hero
+      <Header
         plan={plan}
         rows={rows}
         allDone={allDone}
@@ -153,7 +156,6 @@ export function RoadmapPlan({
         onTutorial={openTutorial}
         onFinal={onFinal}
       />
-      <Snapshot rows={rows} />
       <Journey
         rows={rows}
         allDone={allDone}
@@ -166,45 +168,13 @@ export function RoadmapPlan({
   );
 }
 
-// ── Hero ────────────────────────────────────────────────────────────────────
+// ── Header ──────────────────────────────────────────────────────────────────
 
-/** Job readiness today: each assessed skill's score as a share of its target, averaged. */
-function readiness(rows: SkillRow[]): number | null {
-  const assessed = rows.flatMap((r) => (r.gap && r.gap.currentScore != null ? [r.gap] : []));
-  if (assessed.length === 0) return null;
-  const share = assessed.map((g) => Math.min(1, (g.currentScore ?? 0) / Math.max(1, g.targetScore)));
-  return Math.round((share.reduce((a, b) => a + b, 0) / share.length) * 100);
-}
-
-function Ring({ value, label }: { value: number; label: string }) {
-  const r = 52;
-  const c = 2 * Math.PI * r;
-  return (
-    <div className="relative h-36 w-36 shrink-0">
-      <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90" aria-hidden="true">
-        <circle cx="60" cy="60" r={r} fill="none" stroke="rgba(255,255,255,0.25)" strokeWidth="10" />
-        <circle
-          cx="60"
-          cy="60"
-          r={r}
-          fill="none"
-          stroke="white"
-          strokeWidth="10"
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c - (c * Math.max(0, Math.min(100, value))) / 100}
-          className="transition-[stroke-dashoffset] duration-700"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-white">
-        <span className="text-3xl font-black">{value}%</span>
-        <span className="text-[11px] font-medium uppercase tracking-wider text-white/80">{label}</span>
-      </div>
-    </div>
-  );
-}
-
-function Hero({
+/**
+ * A short header: the job, overall progress, the time it takes and one button to the
+ * next step. Everything else on the page is the step-by-step plan itself.
+ */
+function Header({
   plan,
   rows,
   allDone,
@@ -221,13 +191,12 @@ function Hero({
   onTutorial: (subjectKey: string, topicKey?: string) => void;
   onFinal: () => void;
 }) {
-  const ready = readiness(rows);
   const row = rows.find((r) => r.stages.some((s) => s.state === 'current'));
   const stage = row?.stages.find((s) => s.state === 'current');
   const topic = stage?.topics.find((t) => t.status !== 'COMPLETED');
   const chapter = stage?.chapters.find((c) => !c.mastered && c.suggested) ?? stage?.chapters.find((c) => !c.mastered);
   const weeks = Math.max(1, Math.ceil(totalMinutes / MINUTES_PER_WEEK));
-  const chapters = rows.reduce((n, r) => n + r.stages.reduce((m, s) => m + s.chapters.length, 0), 0);
+  const percent = allDone ? 100 : plan.progress.percentComplete;
 
   const go = () => {
     if (allDone || !row) onFinal();
@@ -243,155 +212,36 @@ function Hero({
         : 'Continue';
 
   return (
-    <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 p-6 text-white shadow-lg sm:p-8">
-      <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
-      <div className="pointer-events-none absolute -bottom-20 right-40 h-48 w-48 rounded-full bg-white/5" />
-      <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center">
-        <Ring
-          value={allDone ? 100 : (ready ?? plan.progress.percentComplete)}
-          label={ready != null ? 'Job ready' : 'Done'}
-        />
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-emerald-100">
-            <Sparkles size={14} /> Your personal upskill roadmap
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-[var(--text)]">Your upskill roadmap: {plan.jobTitle ?? 'your job'}</h2>
+          <p className="mt-1 text-sm text-[var(--textSecondary)]">
+            {rows.length} skill{rows.length === 1 ? '' : 's'} to improve ·{' '}
+            {allDone ? 'all steps done' : `about ${weeks} week${weeks === 1 ? '' : 's'} at 1 hour a day`} ·{' '}
+            {plan.progress.topicsCompleted}/{plan.progress.topicsTotal} lessons done
           </p>
-          <h2 className="mt-1 text-2xl font-black sm:text-3xl">Your path to {plan.jobTitle ?? 'the job'}</h2>
-          <p className="mt-1 max-w-2xl text-sm text-emerald-50">
-            Built from your interview results: exactly what to learn, in what order, from basics to advanced. Follow it
-            step by step and pass the tests to raise your score.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2 text-sm">
-            <HeroStat
-              icon={<Target size={14} />}
-              text={`${rows.length} skill${rows.length === 1 ? '' : 's'} to improve`}
-            />
-            <HeroStat
-              icon={<BookOpen size={14} />}
-              text={`${plan.topics.length} lessons · ${chapters} tutorial chapters`}
-            />
-            <HeroStat
-              icon={<CalendarDays size={14} />}
-              text={allDone ? 'All steps done' : `About ${weeks} week${weeks === 1 ? '' : 's'} at 1 hour a day`}
-            />
-            <HeroStat
-              icon={<CheckCircle2 size={14} />}
-              text={`${plan.progress.topicsCompleted}/${plan.progress.topicsTotal} lessons complete`}
-            />
-          </div>
-        </div>
-        <div className="flex shrink-0 flex-col gap-2 lg:w-72">
           {row && stage && !allDone && (
-            <p className="text-xs text-emerald-100">
-              <MapPin size={12} className="mr-1 inline" />
-              You are here: <span className="capitalize">{row.name}</span> · {stage.meta.title}
+            <p className="mt-1 text-sm text-[var(--text)]">
+              <MapPin size={14} className="mr-1 inline text-[var(--primary)]" />
+              You are here: <span className="font-semibold capitalize">{row.name}</span> · {stage.meta.title}
             </p>
           )}
-          <button
-            type="button"
-            onClick={go}
-            className="group flex items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4 text-left text-emerald-700 shadow-md transition hover:-translate-y-0.5 hover:shadow-lg"
-          >
-            <span className="min-w-0">
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-emerald-500">
-                {allDone ? 'Finish line' : 'Your next step'}
-              </span>
-              <span className="block truncate font-bold">{nextLabel}</span>
-            </span>
-            <ArrowRight size={20} className="shrink-0 transition group-hover:translate-x-1" />
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={go}
+          className="inline-flex max-w-full shrink-0 items-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 lg:max-w-sm"
+        >
+          <span className="truncate">{nextLabel}</span>
+          <ArrowRight size={16} className="shrink-0" />
+        </button>
       </div>
-    </section>
-  );
-}
-
-function HeroStat({ icon, text }: { icon: React.ReactNode; text: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 font-medium">
-      {icon} {text}
-    </span>
-  );
-}
-
-// ── Skill snapshot ──────────────────────────────────────────────────────────
-
-function levelOf(gap: SkillGapItem | undefined): { label: string; className: string } {
-  if (!gap || gap.currentScore == null)
-    return { label: 'Not tested', className: 'bg-[var(--surfaceHover)] text-[var(--textSecondary)]' };
-  if (gap.currentScore >= gap.targetScore)
-    return {
-      label: 'On target',
-      className: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-    };
-  if (gap.currentScore < 40)
-    return { label: 'Beginner', className: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' };
-  return { label: 'Developing', className: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' };
-}
-
-function Snapshot({ rows }: { rows: SkillRow[] }) {
-  return (
-    <section className="space-y-3">
-      <div>
-        <h3 className="text-xl font-bold text-[var(--text)]">Where you are now</h3>
-        <p className="text-sm text-[var(--textSecondary)]">
-          Your score in each skill from your results, and the score the job needs. Click a skill to jump to its steps.
-        </p>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {rows.map((r, i) => {
-          const level = levelOf(r.gap);
-          const score = r.gap?.currentScore ?? null;
-          const target = r.gap?.targetScore ?? null;
-          const start = r.stages.find((s) => s.state === 'current' || s.state === 'next');
-          const pct = r.topics.length ? Math.round((r.completed * 100) / r.topics.length) : 0;
-          return (
-            <a
-              key={r.name}
-              href={`#skill-${i + 1}`}
-              className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5 font-bold capitalize text-[var(--text)]">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">
-                    {i + 1}
-                  </span>
-                  <span className="truncate">{r.name}</span>
-                  {r.soft && (
-                    <MessageCircle size={13} className="shrink-0 text-[var(--textTertiary)]" aria-label="Soft skill" />
-                  )}
-                </span>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${level.className}`}>
-                  {level.label}
-                </span>
-              </div>
-              <div className="mt-3 flex items-end gap-1">
-                <span className="text-2xl font-black text-[var(--text)]">{score != null ? `${score}%` : '—'}</span>
-                {target != null && <span className="pb-1 text-xs text-[var(--textSecondary)]">/ target {target}%</span>}
-              </div>
-              <div className="relative mt-2 h-2 rounded-full bg-[var(--surfaceHover)]">
-                {score != null && (
-                  <div
-                    className={`h-2 rounded-full ${
-                      score >= (target ?? 100) ? 'bg-emerald-500' : score < 40 ? 'bg-rose-500' : 'bg-amber-500'
-                    }`}
-                    style={{ width: `${Math.max(3, Math.min(100, score))}%` }}
-                  />
-                )}
-                {target != null && (
-                  <span
-                    className="absolute -top-1 w-0.5 rounded bg-[var(--text)]"
-                    style={{ left: `${Math.min(100, target)}%`, height: '16px' }}
-                    title={`Target ${target}%`}
-                  />
-                )}
-              </div>
-              <p className="mt-3 flex items-center justify-between text-xs text-[var(--textSecondary)]">
-                <span>{start ? `Start at ${start.meta.title}` : 'All stages done'}</span>
-                <span>{pct}% of lessons done</span>
-              </p>
-            </a>
-          );
-        })}
+      <div className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--primary)]/10">
+        <div
+          className="h-full rounded-full bg-[var(--primary)] transition-all duration-700"
+          style={{ width: `${percent}%` }}
+        />
       </div>
     </section>
   );
@@ -421,10 +271,10 @@ function Journey({
   return (
     <section className="space-y-4">
       <div>
-        <h3 className="text-xl font-bold text-[var(--text)]">Your learning journey</h3>
+        <h3 className="text-xl font-bold text-[var(--text)]">Your step-by-step plan</h3>
         <p className="text-sm text-[var(--textSecondary)]">
-          Go stage by stage. In each stage, learn the lessons from your interview, practise the tutorial chapters, and
-          pass the topic tests.
+          Follow the steps in order, Basics → Intermediate → Advanced. In each step, learn the lessons, practise the
+          chapters marked Focus, and pass the topic test.
         </p>
       </div>
 
@@ -445,12 +295,14 @@ function Journey({
         <li className="relative flex gap-4">
           <span
             className={`relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-              allDone ? 'bg-amber-400 text-white shadow-md' : 'bg-[var(--surfaceHover)] text-[var(--textTertiary)]'
+              allDone
+                ? 'bg-[var(--primary)] text-white shadow-md'
+                : 'bg-[var(--surfaceHover)] text-[var(--textTertiary)]'
             }`}
           >
             <Trophy size={18} />
           </span>
-          <div className="flex flex-1 flex-col gap-3 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-4 dark:border-amber-900/50 dark:from-amber-950/40 dark:to-orange-950/30 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-1 flex-col gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-emerald-50 p-4 dark:border-emerald-900/50 dark:from-emerald-950/40 dark:to-emerald-950/30 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-bold text-[var(--text)]">Final test</p>
               <p className="text-sm text-[var(--textSecondary)]">
@@ -464,8 +316,8 @@ function Journey({
               onClick={onFinal}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
                 allDone
-                  ? 'bg-amber-500 text-white hover:bg-amber-600'
-                  : 'border border-amber-300 text-amber-800 dark:text-amber-300'
+                  ? 'bg-[var(--primary)] text-white hover:opacity-90'
+                  : 'border border-[var(--primary)]/40 text-[var(--primary)]'
               }`}
             >
               {allDone ? <Trophy size={16} /> : <Lock size={14} />} Final test
@@ -474,7 +326,7 @@ function Journey({
         </li>
 
         <li className="relative flex items-center gap-4">
-          <span className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md">
+          <span className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-md">
             <Rocket size={18} />
           </span>
           <p className="font-bold text-[var(--text)]">
@@ -498,13 +350,14 @@ function SkillHeader({
   index: number;
   onTutorial: (subjectKey: string, topicKey?: string) => void;
 }) {
+  const navigate = useNavigate();
   const done = row.stages.every((s) => s.state === 'done' || s.state === 'empty');
   const priority = row.gap?.priority;
   return (
     <div className="relative flex gap-4">
       <span
         className={`relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-black shadow-md ${
-          done ? 'bg-emerald-500 text-white' : 'bg-[var(--text)] text-[var(--surface)]'
+          done ? 'bg-emerald-500 text-white' : 'bg-[var(--primary)]/10 text-[var(--primary)]'
         }`}
       >
         {done ? <CheckCircle2 size={18} /> : index}
@@ -516,10 +369,10 @@ function SkillHeader({
             <span
               className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                 priority === 'HIGH'
-                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
+                  ? 'bg-[var(--error)]/10 text-[var(--error)] dark:bg-[var(--error)]/10 dark:text-[var(--error)]'
                   : priority === 'MEDIUM'
-                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
-                    : 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300'
+                    ? 'bg-[var(--warning)]/10 text-[var(--warning)] dark:bg-[var(--warning)]/10 dark:text-[var(--warning)]'
+                    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
               }`}
             >
               {priority.toLowerCase()} priority
@@ -538,6 +391,15 @@ function SkillHeader({
             className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
           >
             <BookMarked size={13} /> {row.link.subjectTitle} tutorial
+          </button>
+        )}
+        {row.soft && (
+          <button
+            type="button"
+            onClick={() => navigate(ROUTES.CANDIDATE.communication('speaking'))}
+            className="ml-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--primary)]/40 px-3 py-1 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--primary)]/10"
+          >
+            <MessageCircle size={13} /> Practise speaking &amp; listening
           </button>
         )}
       </div>
@@ -634,7 +496,7 @@ function StageNode({
         {open && (
           <div className="grid grid-cols-1 gap-4 border-t border-[var(--border)] p-4 md:grid-cols-2">
             <div>
-              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--error)] dark:text-[var(--error)]">
                 <Flag size={12} /> Lessons from your interview
               </p>
               {stage.topics.length === 0 ? (
@@ -705,7 +567,7 @@ function StageNode({
                             {c.title}
                           </span>
                           {c.suggested && !c.mastered && (
-                            <span className="shrink-0 rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">
+                            <span className="shrink-0 rounded-full bg-[var(--error)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--error)] dark:bg-[var(--error)]/10 dark:text-[var(--error)]">
                               Focus
                             </span>
                           )}

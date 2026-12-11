@@ -15,16 +15,10 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useSpeechSynthesis } from '@/hooks/useSpeechSynthesis';
+import { scoreTone } from '@/utils/comm-score';
 import type { CommAttempt, CommQuestion, CommResult, CommSubmit, CommTask } from '@/types/communication.types';
 
 // ── Shared bits ─────────────────────────────────────────────────────────
-
-export function scoreTone(score: number | null | undefined) {
-  if (score == null) return 'text-[var(--textSecondary)]';
-  if (score >= 75) return 'text-emerald-600';
-  if (score >= 50) return 'text-amber-600';
-  return 'text-rose-600';
-}
 
 function countWords(text: string) {
   return text.trim() ? text.trim().split(/\s+/).length : 0;
@@ -52,7 +46,7 @@ function Card({ title, icon, children }: { title?: string; icon?: React.ReactNod
 function Tips({ tips }: { tips?: string[] }) {
   if (!tips?.length) return null;
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+    <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 p-3 text-sm text-[var(--warning)]">
       <p className="mb-1 flex items-center gap-1.5 font-semibold">
         <Lightbulb size={15} /> Tips
       </p>
@@ -121,13 +115,13 @@ function ListeningPlayer({ script }: { script: string }) {
 
   if (!supported) {
     return (
-      <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="rounded-xl bg-[var(--warning)]/10 p-3 text-sm text-[var(--warning)]">
         Your browser cannot play audio. Use Google Chrome or Microsoft Edge for listening practice.
       </p>
     );
   }
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-gradient-to-r from-sky-50 to-indigo-50 p-4">
+    <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-emerald-50 p-4">
       <button
         type="button"
         onClick={() => {
@@ -135,14 +129,14 @@ function ListeningPlayer({ script }: { script: string }) {
           setPlays((p) => p + 1);
           speak(script, { rate, lang: 'en-IN' });
         }}
-        className="flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg transition hover:bg-indigo-700"
+        className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg transition hover:bg-emerald-700"
         aria-label={isSpeaking ? 'Stop audio' : 'Play audio'}
       >
         {isSpeaking ? <Pause size={24} /> : <Play size={24} className="ml-1" />}
       </button>
       <div className="min-w-0 flex-1">
-        <p className="font-semibold text-indigo-900">{isSpeaking ? 'Playing…' : 'Listen carefully'}</p>
-        <p className="text-sm text-indigo-800/80">
+        <p className="font-semibold text-emerald-900">{isSpeaking ? 'Playing…' : 'Listen carefully'}</p>
+        <p className="text-sm text-emerald-800/80">
           Played {plays} time{plays === 1 ? '' : 's'}. Try to answer after one or two listens, like a real call.
         </p>
       </div>
@@ -152,7 +146,7 @@ function ListeningPlayer({ script }: { script: string }) {
             key={r}
             type="button"
             onClick={() => setRate(r)}
-            className={`rounded-full px-3 py-1 ${rate === r ? 'bg-indigo-600 text-white' : 'bg-white text-indigo-800'}`}
+            className={`rounded-full px-3 py-1 ${rate === r ? 'bg-emerald-600 text-white' : 'bg-white text-emerald-800'}`}
           >
             {r}×
           </button>
@@ -274,13 +268,13 @@ function SpeakingRecorder({
   return (
     <div className="space-y-4">
       {!Ctor && (
-        <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="flex items-start gap-2 rounded-xl bg-[var(--warning)]/10 p-3 text-sm text-[var(--warning)]">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" />
           Voice recording needs Google Chrome or Microsoft Edge. You can still type what you would say below and press
           the timer buttons to measure your pace.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-gradient-to-r from-rose-50 to-orange-50 p-4">
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-emerald-50 p-4">
         {phase === 'idle' && (
           <>
             <Button onClick={() => setPhase('prep')} leftIcon={<Clock size={16} />} variant="outline">
@@ -293,8 +287,8 @@ function SpeakingRecorder({
         )}
         {phase === 'prep' && (
           <>
-            <div className="text-3xl font-bold tabular-nums text-orange-600">{formatTime(left)}</div>
-            <p className="flex-1 text-sm text-orange-900">Think about your points. Recording starts automatically.</p>
+            <div className="text-3xl font-bold tabular-nums text-emerald-600">{formatTime(left)}</div>
+            <p className="flex-1 text-sm text-emerald-900">Think about your points. Recording starts automatically.</p>
             <Button onClick={startRecording} leftIcon={<Mic size={16} />}>
               Start now
             </Button>
@@ -303,16 +297,16 @@ function SpeakingRecorder({
         {phase === 'recording' && (
           <>
             <span className="relative flex h-4 w-4">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
-              <span className="relative inline-flex h-4 w-4 rounded-full bg-rose-600" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--error)] opacity-75" />
+              <span className="relative inline-flex h-4 w-4 rounded-full bg-[var(--error)]" />
             </span>
-            <div className="text-3xl font-bold tabular-nums text-rose-600">
+            <div className="text-3xl font-bold tabular-nums text-[var(--primary)]">
               {formatTime(elapsed)}{' '}
-              <span className="text-base font-medium text-rose-400">/ {formatTime(speakSeconds)}</span>
+              <span className="text-base font-medium text-[var(--textSecondary)]">/ {formatTime(speakSeconds)}</span>
             </div>
-            <div className="h-2 min-w-[8rem] flex-1 overflow-hidden rounded-full bg-rose-100">
+            <div className="h-2 min-w-[8rem] flex-1 overflow-hidden rounded-full bg-[var(--primary)]/10">
               <div
-                className="h-full bg-rose-500 transition-all"
+                className="h-full bg-[var(--primary)] transition-all"
                 style={{ width: `${Math.min(100, (elapsed / speakSeconds) * 100)}%` }}
               />
             </div>
@@ -363,7 +357,7 @@ function WritingBox({ task, text, onText }: { task: CommTask; text: string; onTe
   const words = countWords(text);
   const min = task.minWords ?? 60;
   const max = task.maxWords ?? 200;
-  const tone = words < min ? 'text-amber-600' : words > max ? 'text-rose-600' : 'text-emerald-600';
+  const tone = words < min ? 'text-[var(--warning)]' : words > max ? 'text-[var(--error)]' : 'text-emerald-600';
   return (
     <div>
       <textarea
@@ -597,7 +591,7 @@ function ScoreBars({ scores }: { scores: Record<string, number> }) {
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-[var(--border)]">
             <div
-              className={`h-full rounded-full ${v >= 75 ? 'bg-emerald-500' : v >= 50 ? 'bg-amber-500' : 'bg-rose-500'}`}
+              className={`h-full rounded-full ${v >= 75 ? 'bg-emerald-500' : v >= 50 ? 'bg-[var(--warning)]' : 'bg-[var(--error)]'}`}
               style={{ width: `${v}%` }}
             />
           </div>
@@ -613,19 +607,19 @@ function Review({ result }: { result: CommResult }) {
       {(result.review ?? []).map((r, i) => (
         <li
           key={i}
-          className={`rounded-xl border p-4 ${r.correct ? 'border-emerald-200 bg-emerald-50/50' : 'border-rose-200 bg-rose-50/50'}`}
+          className={`rounded-xl border p-4 ${r.correct ? 'border-emerald-200 bg-emerald-50/50' : 'border-[var(--error)]/40 bg-[var(--error)]/10'}`}
         >
           <p className="mb-2 flex items-start gap-2 font-medium text-[var(--text)]">
             {r.correct ? (
               <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" />
             ) : (
-              <XCircle size={18} className="mt-0.5 shrink-0 text-rose-600" />
+              <XCircle size={18} className="mt-0.5 shrink-0 text-[var(--error)]" />
             )}
             {i + 1}. {r.question}
           </p>
           <p className="pl-7 text-sm">
             {!r.correct && (
-              <span className="text-rose-700">
+              <span className="text-[var(--error)]">
                 You chose: {r.selected == null ? 'no answer' : r.options[r.selected]} ·{' '}
               </span>
             )}
@@ -676,7 +670,7 @@ function Feedback({ result }: { result: CommResult }) {
             <ul className="space-y-1.5 text-sm text-[var(--text)]">
               {result.improvements.map((s) => (
                 <li key={s} className="flex gap-2">
-                  <Lightbulb size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                  <Lightbulb size={16} className="mt-0.5 shrink-0 text-[var(--warning)]" />
                   {s}
                 </li>
               ))}
@@ -689,7 +683,7 @@ function Feedback({ result }: { result: CommResult }) {
           <ul className="space-y-3">
             {result.corrections.map((c, i) => (
               <li key={i} className="rounded-xl bg-[var(--background)] p-3 text-sm">
-                <p className="text-rose-700 line-through decoration-rose-400">{c.original}</p>
+                <p className="text-[var(--error)] line-through decoration-[var(--error)]">{c.original}</p>
                 <p className="font-medium text-emerald-700">{c.better}</p>
                 {c.why && <p className="mt-1 text-[var(--textSecondary)]">{c.why}</p>}
               </li>
@@ -753,8 +747,8 @@ export function ExerciseResult({ attempt }: { attempt: CommAttempt }) {
   if (!result) return null;
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 p-5 text-white shadow-lg">
-        <div className="flex h-20 w-20 flex-col items-center justify-center rounded-full bg-white/15 ring-4 ring-white/30">
+      <div className="flex flex-wrap items-center gap-5 rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] text-[var(--text)] dark:border-[var(--border)] dark:from-emerald-950/30 p-5 shadow-sm">
+        <div className="flex h-20 w-20 flex-col items-center justify-center rounded-full bg-[var(--primary)]/10 ring-4 ring-[var(--primary)]/20">
           <span className="text-2xl font-bold">{result.score}</span>
           <span className="text-[10px] uppercase tracking-wide opacity-80">score</span>
         </div>

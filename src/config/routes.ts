@@ -79,10 +79,11 @@ export const ROUTES = {
     /** Learn → Job-ready skills; optionally one skill and topic, and `back` (a /candidate/ URL) for the ← button. */
     learnSkills: (subject?: string, topic?: string, back?: string) =>
       `/candidate/learn?section=skills${subject ? `&subject=${encodeURIComponent(subject)}` : ''}${topic ? `&ptopic=${encodeURIComponent(topic)}` : ''}${back ? `&back=${encodeURIComponent(back)}` : ''}`,
-    /** Learn → Communication skills; optionally a tab (listening, speaking…) and an open exercise. */
+    /** Old address of Communication skills; it now lives in Grow as its own section. */
     COMMUNICATION: '/candidate/learn/communication',
+    /** Grow → Communication section; optionally a tab (listening, speaking…) and an open exercise. */
     communication: (tab?: string, attempt?: string) =>
-      `/candidate/learn/communication${tab ? `?tab=${encodeURIComponent(tab)}` : ''}${attempt ? `${tab ? '&' : '?'}attempt=${encodeURIComponent(attempt)}` : ''}`,
+      `/candidate/grow?section=communication${tab ? `&tab=${encodeURIComponent(tab)}` : ''}${attempt ? `&attempt=${encodeURIComponent(attempt)}` : ''}`,
     PRACTICE_ITEM: '/candidate/learn/practice/:itemId',
     practiceItem: (itemId: string) => `/candidate/learn/practice/${encodeURIComponent(itemId)}`,
   },

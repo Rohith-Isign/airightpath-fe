@@ -138,7 +138,7 @@ export function LessonViewer({
         </div>
       </header>
 
-      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-[var(--border)]">
+      <div role="tablist" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border)]">
         {(['lesson', 'practice', 'test', 'notes'] as LessonTab[]).map((t) => (
           <button
             key={t}

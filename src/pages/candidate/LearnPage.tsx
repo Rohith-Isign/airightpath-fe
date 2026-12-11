@@ -3,15 +3,11 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
   CheckCircle2,
-  Circle,
-  CircleDot,
-  Home,
-  LayoutDashboard,
   Loader2,
   ArrowRight,
   BookMarked,
-  Lock,
   Map as MapIcon,
+  MessageCircle,
   RefreshCw,
   Sparkles,
   Target,
@@ -23,13 +19,15 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ROUTES } from '@/config/routes';
 import { SkillGapOverview } from '@/components/learning/SkillGapOverview';
 import { JobReadySkills } from '@/components/learning/JobReadySkills';
+import { CommunicationPage } from '@/pages/candidate/CommunicationPage';
 import { LessonViewer } from '@/components/learning/LessonViewer';
 import { LearningChatbot } from '@/components/learning/TutorChat';
 import { FinalTestPanel } from '@/components/learning/FinalTestPanel';
 import { LockedModule } from '@/components/learning/LockedModule';
 import { BackBar } from '@/components/learning/BackBar';
 import { RoadmapPlan } from '@/components/learning/RoadmapPlan';
-import { orderSkills } from '@/utils/learning-order';
+import { MenuLink, SkillTutorial } from '@/components/learning/SkillTutorial';
+import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
 import { CareerPlanPanel } from '@/components/learning/CareerPlanPanel';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
@@ -51,7 +49,7 @@ const MODULE_HEADER: Record<LearningModuleTab, { title: string; text: string }> 
   },
   grow: {
     title: 'Grow',
-    text: 'Your AI Professor coaches you through your roadmap topics, one session at a time.',
+    text: 'Grow beyond the lessons: coaching from your AI Professor and communication practice with AI feedback.',
   },
   career: {
     title: 'Career',
@@ -89,6 +87,8 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const requestedJob = searchParams.get('jobPrefix');
   const topicId = searchParams.get('topic');
   const showFinal = searchParams.get('view') === 'final';
+  /** A tutorial chapter opened inside the roadmap's skill view (?skill=Java&chapter=java-oop). */
+  const chapterKey = searchParams.get('chapter');
   const learnSection: LearnSection =
     searchParams.get('section') === 'roadmap' || topicId || showFinal ? 'roadmap' : 'skills';
 
@@ -184,6 +184,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     const next = new URLSearchParams(searchParams);
     next.delete('view');
     next.delete('skill');
+    next.delete('chapter');
     next.set('section', 'roadmap');
     if (id) next.set('topic', id);
     else next.delete('topic');
@@ -191,16 +192,28 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  /** A subject tab opens that skill's first topic, the way W3Schools opens a tutorial's home page. */
-  const openSkill = (skill: string | null) => {
-    const first = skill ? plan?.topics.find((t) => t.skillName === skill) : undefined;
-    openTopic(first?.id ?? null);
+  /**
+   * A skill tab opens that skill's tutorial inside the roadmap: its chapters Basic → Advanced,
+   * or one chapter. Home (null) goes back to the roadmap overview.
+   */
+  const openSkill = (skill: string | null, chapter: string | null = null) => {
+    if (!skill) return openTopic(null);
+    const next = new URLSearchParams(searchParams);
+    next.delete('view');
+    next.delete('topic');
+    next.set('section', 'roadmap');
+    next.set('skill', skill);
+    if (chapter) next.set('chapter', chapter);
+    else next.delete('chapter');
+    setSearchParams(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openFinal = () => {
     const next = new URLSearchParams(searchParams);
     next.delete('topic');
     next.delete('skill');
+    next.delete('chapter');
     next.set('section', 'roadmap');
     next.set('view', 'final');
     setSearchParams(next);
@@ -238,6 +251,13 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
           onJob={(prefix) => setSearchParams(new URLSearchParams({ jobPrefix: prefix }))}
           job={job}
           onGenerate={generate}
+          growSection={searchParams.get('section') === 'communication' ? 'communication' : 'professor'}
+          onGrowSection={(section) => {
+            const next = new URLSearchParams();
+            if (jobPrefix) next.set('jobPrefix', jobPrefix);
+            if (section === 'communication') next.set('section', 'communication');
+            setSearchParams(next);
+          }}
         />
       ) : !learnOn ? (
         <LockedModule requiredTier="LEARN" />
@@ -287,6 +307,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
               dashboard={dashboard}
               selectedTopic={selectedTopic}
               activeSkill={activeSkill}
+              chapterKey={chapterKey}
               showFinal={showFinal}
               onGenerate={generate}
               openTopic={openTopic}
@@ -324,9 +345,111 @@ function PlanModule({
   onJob,
   job,
   onGenerate,
+  growSection,
+  onGrowSection,
 }: {
   module: 'grow' | 'career';
   enabled: boolean;
+  growSection: GrowSection;
+  onGrowSection: (s: GrowSection) => void;
+  careerOn: boolean;
+  jobs: { jobPrefix: string; jobTitle: string }[];
+  jobPrefix: string | null;
+  onJob: (prefix: string) => void;
+  job: ReturnType<typeof useCachedLoad<JobData>>;
+  onGenerate: (regenerate: boolean) => Promise<void>;
+}) {
+  if (!enabled) return <LockedModule requiredTier={module === 'grow' ? 'GROW' : 'CAREER'} />;
+  if (module === 'grow') {
+    return (
+      <div className="space-y-5">
+        <GrowTabs section={growSection} onChange={onGrowSection} />
+        {growSection === 'communication' ? (
+          <CommunicationPage embedded />
+        ) : (
+          <PlanModuleBody
+            module={module}
+            careerOn={careerOn}
+            jobs={jobs}
+            jobPrefix={jobPrefix}
+            onJob={onJob}
+            job={job}
+            onGenerate={onGenerate}
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <PlanModuleBody
+      module={module}
+      careerOn={careerOn}
+      jobs={jobs}
+      jobPrefix={jobPrefix}
+      onJob={onJob}
+      job={job}
+      onGenerate={onGenerate}
+    />
+  );
+}
+
+type GrowSection = 'professor' | 'communication';
+
+/** Grow's two sections: the AI Professor (needs released results) and Communication skills (open to all). */
+function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: GrowSection) => void }) {
+  const tabs: { key: GrowSection; label: string; hint: string; icon: ReactElement }[] = [
+    { key: 'professor', label: 'AI Professor', hint: 'Coaching on your roadmap topics', icon: <Sparkles size={16} /> },
+    {
+      key: 'communication',
+      label: 'Communication skills',
+      hint: 'Listening, speaking, reading, writing',
+      icon: <MessageCircle size={16} />,
+    },
+  ];
+  return (
+    <div
+      className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border)]"
+      role="tablist"
+      aria-label="Grow sections"
+    >
+      {tabs.map((t) => {
+        const active = section === t.key;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(t.key)}
+            className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-left transition ${
+              active
+                ? 'border-[var(--primary)] text-[var(--primary)]'
+                : 'border-transparent text-[var(--textSecondary)] hover:text-[var(--text)]'
+            }`}
+          >
+            {t.icon}
+            <span>
+              <span className="block text-sm font-semibold">{t.label}</span>
+              <span className="hidden text-xs font-normal text-[var(--textSecondary)] sm:block">{t.hint}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Grow's AI Professor and Career: both work on one job with released results. */
+function PlanModuleBody({
+  module,
+  careerOn,
+  jobs,
+  jobPrefix,
+  onJob,
+  job,
+  onGenerate,
+}: {
+  module: 'grow' | 'career';
   careerOn: boolean;
   jobs: { jobPrefix: string; jobTitle: string }[];
   jobPrefix: string | null;
@@ -338,7 +461,6 @@ function PlanModule({
   const [building, setBuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!enabled) return <LockedModule requiredTier={module === 'grow' ? 'GROW' : 'CAREER'} />;
   if (jobs.length === 0 || !jobPrefix) {
     return (
       <EmptyState
@@ -451,6 +573,7 @@ function Roadmap({
   dashboard,
   selectedTopic,
   activeSkill,
+  chapterKey,
   showFinal,
   onGenerate,
   openTopic,
@@ -466,10 +589,11 @@ function Roadmap({
   dashboard: Parameters<typeof SkillGapOverview>[0]['dashboard'];
   selectedTopic: LearningTopic | null;
   activeSkill: string | null;
+  chapterKey: string | null;
   showFinal: boolean;
   onGenerate: (regenerate: boolean) => Promise<void>;
   openTopic: (id: string | null) => void;
-  openSkill: (skill: string | null) => void;
+  openSkill: (skill: string | null, chapter?: string | null) => void;
   openFinal: () => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
@@ -490,6 +614,11 @@ function Roadmap({
     () => learningService.practice.skillLinks(skillTopics),
   );
   const lessonLink = selectedTopic ? links?.find((l) => l.skillName === selectedTopic.skillName) : undefined;
+  const skillLink = activeSkill ? links?.find((l) => l.skillName === activeSkill) : undefined;
+  const focusChapters = useMemo(
+    () => skillLink?.path?.filter((c) => c.suggested).map((c) => c.topicKey) ?? [],
+    [skillLink],
+  );
   // Technical skills first, soft skills (communication…) last; the same order everywhere on the roadmap.
   const skillOrder = useMemo(() => (plan ? orderSkills(plan.topics, report?.gaps) : []), [plan, report]);
 
@@ -531,17 +660,17 @@ function Roadmap({
       {!plan ? (
         <div className="space-y-6">
           {jobPicker && <div className="flex justify-end">{jobPicker}</div>}
-          <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-600 p-6 text-white shadow-lg sm:p-8">
-            <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
+          <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] text-[var(--text)] dark:border-[var(--border)] dark:from-emerald-950/30 p-6 shadow-sm sm:p-8">
+            <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[var(--primary)]/5" />
             <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-2xl">
-                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-emerald-100">
+                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[var(--textSecondary)]">
                   <Sparkles size={14} /> Your personal upskill roadmap
                 </p>
                 <h2 className="mt-1 text-2xl font-black sm:text-3xl">
                   Turn your interview gaps into a plan to get hired
                 </h2>
-                <p className="mt-2 text-sm text-emerald-50">
+                <p className="mt-2 text-sm text-[var(--textSecondary)]">
                   Your results show {report?.gaps.filter((g) => g.status !== 'NOT_ASSESSED').length ?? 0} skill(s) to
                   improve. In one click we build your roadmap:
                 </p>
@@ -551,7 +680,7 @@ function Roadmap({
                     'What to learn, Basics → Advanced',
                     'Lessons, practice and tests, week by week',
                   ].map((t) => (
-                    <li key={t} className="flex items-start gap-2 rounded-xl bg-white/15 px-3 py-2">
+                    <li key={t} className="flex items-start gap-2 rounded-xl bg-[var(--primary)]/10 px-3 py-2">
                       <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> {t}
                     </li>
                   ))}
@@ -561,7 +690,7 @@ function Roadmap({
                 type="button"
                 disabled={building}
                 onClick={() => build(false)}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-white px-6 py-4 font-bold text-emerald-700 shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-70"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-[var(--primary)] px-6 py-4 font-bold text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg disabled:opacity-70"
               >
                 {building ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
                 {building ? 'Building your roadmap…' : 'Build my roadmap'}
@@ -570,13 +699,13 @@ function Roadmap({
           </section>
           <SkillGapOverview report={report} dashboard={dashboard} plan={null} />
         </div>
-      ) : !showFinal && !selectedTopic ? (
+      ) : !showFinal && !selectedTopic && !activeSkill ? (
         // The overview: the full-width journey. The subject bar and chapter menu appear inside a lesson.
         <div className="space-y-6">
           {(jobPicker || plan.outdated) && (
             <div className="flex flex-wrap items-center justify-end gap-3">
               {plan.outdated && (
-                <div className="flex flex-1 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                <div className="flex flex-1 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2 text-sm text-[var(--warning)] dark:border-[var(--warning)]/40 dark:bg-[var(--warning)]/10 dark:text-[var(--warning)]">
                   You have newer results. Update the roadmap to match them.
                   <Button
                     size="sm"
@@ -592,18 +721,14 @@ function Roadmap({
               {jobPicker}
             </div>
           )}
-          <RoadmapPlan plan={plan} report={report} links={links} onOpenTopic={openTopic} onFinal={openFinal} />
-          <details className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-            <summary className="cursor-pointer list-none px-5 py-4 font-semibold text-[var(--text)]">
-              See the evidence from your interview
-              <span className="ml-2 text-sm font-normal text-[var(--textSecondary)]">
-                strengths, gaps and the answers they came from
-              </span>
-            </summary>
-            <div className="border-t border-[var(--border)] p-5">
-              <SkillGapOverview report={report} dashboard={dashboard} plan={plan} />
-            </div>
-          </details>
+          <RoadmapPlan
+            plan={plan}
+            report={report}
+            links={links}
+            onOpenTopic={openTopic}
+            onOpenChapter={(skill, chapter) => openSkill(skill, chapter ?? null)}
+            onFinal={openFinal}
+          />
         </div>
       ) : (
         <>
@@ -614,55 +739,44 @@ function Roadmap({
                 active={activeSkill}
                 finalActive={showFinal}
                 onHome={() => openSkill(null)}
-                onSkill={openSkill}
+                onSkill={(sk) => openSkill(sk)}
                 onFinal={openFinal}
               />
             </div>
             {jobPicker}
           </div>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[270px_minmax(0,1fr)]">
-            <TopicNav
+          {showFinal ? (
+            <div className="space-y-4">
+              <BackBar
+                label="Back to roadmap"
+                onBack={() => openTopic(null)}
+                trail={[{ label: 'My roadmap', onClick: () => openTopic(null) }, { label: 'Final test' }]}
+              />
+              <FinalTestPanel plan={plan} onOpenTopic={openTopic} />
+            </div>
+          ) : selectedTopic ? (
+            <LessonLayout
+              topic={selectedTopic}
               plan={plan}
-              skill={activeSkill}
-              selectedId={selectedTopic?.id ?? null}
-              finalActive={showFinal}
-              onSelect={openTopic}
-              onFinal={openFinal}
-              onRebuild={() => build(true)}
-              rebuilding={building}
-              order={skillOrder}
+              link={lessonLink}
+              onRoadmap={() => openTopic(null)}
+              openTopic={openTopic}
+              openSkill={openSkill}
+              onStatusChange={onStatusChange}
             />
-            <main className="min-w-0 space-y-4">
-              {(showFinal || selectedTopic) && (
-                <BackBar
-                  label="Back to roadmap"
-                  onBack={() => openTopic(null)}
-                  trail={[
-                    { label: 'My roadmap', onClick: () => openTopic(null) },
-                    ...(selectedTopic
-                      ? [
-                          { label: selectedTopic.skillName, onClick: () => openSkill(selectedTopic.skillName) },
-                          { label: selectedTopic.title },
-                        ]
-                      : [{ label: 'Final test' }]),
-                  ]}
-                />
-              )}
-              {showFinal ? (
-                <FinalTestPanel plan={plan} onOpenTopic={openTopic} />
-              ) : selectedTopic ? (
-                <div className="space-y-4">
-                  {lessonLink && <TutorialBanner link={lessonLink} topicTitle={selectedTopic.title} />}
-                  <LessonViewer
-                    key={selectedTopic.id}
-                    topic={selectedTopic}
-                    onNavigate={openTopic}
-                    onStatusChange={onStatusChange}
-                  />
-                </div>
-              ) : null}
-            </main>
-          </div>
+          ) : activeSkill ? (
+            <SkillView
+              skill={activeSkill}
+              link={skillLink}
+              linksLoaded={links !== undefined}
+              chapterKey={chapterKey}
+              focus={focusChapters}
+              plan={plan}
+              onChapter={(chapter) => openSkill(activeSkill, chapter)}
+              onRoadmap={() => openTopic(null)}
+              onOpenTopic={openTopic}
+            />
+          ) : null}
         </>
       )}
     </div>
@@ -705,7 +819,7 @@ function LearnSections({
   ];
   return (
     <div
-      className="flex gap-1 overflow-x-auto border-b border-[var(--border)]"
+      className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border)]"
       role="tablist"
       aria-label="Learn sections"
     >
@@ -737,8 +851,8 @@ function LearnSections({
 }
 
 /**
- * The W3Schools-style subject bar: a dark strip with Home, one tab per skill in
- * the plan, and the final test at the end.
+ * The roadmap's skill tabs: Home, one tab per skill in study order, and the final test.
+ * Light pills that match the rest of the app.
  */
 function SkillBar({
   skills,
@@ -756,168 +870,269 @@ function SkillBar({
   onFinal: () => void;
 }) {
   const tab = (selected: boolean) =>
-    `whitespace-nowrap px-4 py-2.5 text-sm font-semibold uppercase tracking-wide transition ${
-      selected ? 'bg-[var(--primary)] text-white' : 'text-white/85 hover:bg-white/10 hover:text-white'
+    `inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition ${
+      selected
+        ? 'bg-[var(--primary)] text-white shadow-sm'
+        : 'text-[var(--textSecondary)] hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/30'
     }`;
   return (
-    <nav aria-label="Subjects" className="flex overflow-x-auto rounded-xl bg-[#282A35] shadow-sm">
+    <nav
+      aria-label="Skills in your roadmap"
+      className="flex items-center gap-1 overflow-x-auto overflow-y-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-sm"
+    >
       <button type="button" className={tab(!active && !finalActive)} onClick={onHome}>
-        <span className="inline-flex items-center gap-1.5">
-          <Home size={14} /> Home
-        </span>
+        <MapIcon size={15} /> My roadmap
       </button>
+      <span className="mx-1 h-6 w-px shrink-0 bg-[var(--border)]" aria-hidden />
       {skills.map((s) => (
         <button key={s} type="button" className={tab(active === s)} onClick={() => onSkill(s)}>
-          {s}
+          {isSoftSkill(s) ? <MessageCircle size={15} /> : <BookOpen size={15} />} {s}
         </button>
       ))}
       <button type="button" className={`${tab(finalActive)} ml-auto`} onClick={onFinal}>
-        <span className="inline-flex items-center gap-1.5">
-          <Trophy size={14} /> Final test
-        </span>
+        <Trophy size={15} /> Final test
       </button>
     </nav>
   );
 }
 
-const STATUS_ICON: Record<TopicProgressStatus, ReactElement> = {
-  COMPLETED: <CheckCircle2 size={14} className="text-[var(--success)]" />,
-  IN_PROGRESS: <CircleDot size={14} className="text-[var(--primary)]" />,
-  NOT_STARTED: <Circle size={14} className="text-[var(--textTertiary)]" />,
-};
-
 /**
- * The W3Schools-style left menu. With a subject chosen it lists only that
- * skill's chapters under "<SKILL> TUTORIAL"; on Home it shows the whole roadmap
- * grouped by skill, in study order.
+ * One skill of the roadmap: where the candidate stands, then the skill's full tutorial
+ * (chapters Basic → Advanced with lessons, practice and tests), the interview's weak
+ * chapters marked "Focus". Skills without a tutorial list their interview lessons instead.
  */
-function TopicNav({
-  plan,
+function SkillView({
   skill,
-  selectedId,
-  finalActive,
-  onSelect,
-  onFinal,
-  onRebuild,
-  rebuilding,
-  order,
+  link,
+  linksLoaded,
+  chapterKey,
+  focus,
+  plan,
+  onChapter,
+  onRoadmap,
+  onOpenTopic,
 }: {
+  skill: string;
+  link: SkillLink | undefined;
+  linksLoaded: boolean;
+  chapterKey: string | null;
+  focus: string[];
   plan: LearningPlan;
-  order: string[];
-  skill: string | null;
-  selectedId: string | null;
-  finalActive: boolean;
-  onSelect: (id: string | null) => void;
-  onFinal: () => void;
-  onRebuild: () => void;
-  rebuilding: boolean;
+  onChapter: (chapter: string | null) => void;
+  onRoadmap: () => void;
+  onOpenTopic: (id: string) => void;
 }) {
-  const groups = useMemo(() => {
-    const map = new Map<string, LearningTopic[]>();
-    plan.topics
-      .filter((t) => !skill || t.skillName === skill)
-      .forEach((t) => map.set(t.skillName, [...(map.get(t.skillName) ?? []), t]));
-    return Array.from(map.entries()).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
-  }, [plan.topics, skill, order]);
+  const navigate = useNavigate();
+  const soft = isSoftSkill(skill);
+  const path = link?.path ?? [];
+  const mastered = path.filter((c) => c.mastered).length;
+  const percent = path.length ? Math.round((mastered * 100) / path.length) : 0;
+  const nextFocus = path.find((c) => c.suggested && !c.mastered);
+  const lessons = plan.topics.filter((t) => t.skillName === skill);
 
   return (
-    <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
-      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-        <div className="border-b border-[var(--border)] p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">Your roadmap</p>
-          <p className="mt-1 text-sm font-semibold text-[var(--text)]">{plan.jobTitle ?? plan.jobPrefix}</p>
-          <p className="mt-1 text-xs text-[var(--textSecondary)]">
-            {plan.progress.topicsCompleted}/{plan.progress.topicsTotal} topics · {plan.progress.percentComplete}%
-          </p>
-        </div>
+    <div className="space-y-4">
+      <BackBar
+        label="Back to roadmap"
+        onBack={onRoadmap}
+        trail={[
+          { label: 'My roadmap', onClick: onRoadmap },
+          chapterKey ? { label: skill, onClick: () => onChapter(null) } : { label: skill },
+          ...(chapterKey ? [{ label: path.find((c) => c.topicKey === chapterKey)?.title ?? 'Chapter' }] : []),
+        ]}
+      />
 
-        {plan.outdated && (
-          <div className="space-y-2 border-b border-[var(--border)] bg-[var(--surfaceHover)] p-3">
-            <p className="text-xs text-[var(--text)]">You have newer results. Update the plan to match them.</p>
-            <Button
-              size="sm"
-              variant="outline"
-              isLoading={rebuilding}
-              leftIcon={<RefreshCw size={12} />}
-              onClick={onRebuild}
-            >
-              Update plan
-            </Button>
+      {!chapterKey && link && (
+        <section className="flex flex-wrap items-center gap-5 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-emerald-50 p-5 dark:border-emerald-900/50 dark:from-emerald-950/30 dark:to-emerald-950/20">
+          <div className="relative h-16 w-16 shrink-0">
+            <svg viewBox="0 0 36 36" className="h-16 w-16 -rotate-90">
+              <circle
+                cx="18"
+                cy="18"
+                r="15.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.5"
+                className="text-emerald-100 dark:text-emerald-900"
+              />
+              <circle
+                cx="18"
+                cy="18"
+                r="15.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeDasharray={`${(percent / 100) * 97.4} 97.4`}
+                className="text-emerald-500"
+              />
+            </svg>
+            <span className="absolute inset-0 flex items-center justify-center text-sm font-bold text-emerald-700 dark:text-emerald-300">
+              {percent}%
+            </span>
           </div>
-        )}
-
-        <nav className="p-2" aria-label="Topics">
-          <button
-            type="button"
-            onClick={() => onSelect(null)}
-            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${
-              selectedId === null && !finalActive
-                ? 'bg-[var(--primary)] font-medium text-white'
-                : 'text-[var(--text)] hover:bg-[var(--surfaceHover)]'
-            }`}
-          >
-            <LayoutDashboard size={14} /> Overview & skill gaps
-          </button>
-          {groups.map(([groupSkill, topics]) => (
-            <div key={groupSkill} className="mt-3">
-              <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
-                {skill ? `${groupSkill} tutorial` : groupSkill}
-              </p>
-              {topics.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onSelect(t.id)}
-                  className={`flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left text-sm transition ${
-                    selectedId === t.id
-                      ? 'bg-[var(--primary)] font-medium text-white'
-                      : 'text-[var(--text)] hover:bg-[var(--surfaceHover)]'
-                  }`}
-                >
-                  <span className="mt-0.5">{STATUS_ICON[t.status]}</span>
-                  <span className="flex-1">
-                    {t.title}
-                    {t.programStage && (
-                      <span
-                        className={`block text-[10px] uppercase tracking-wide ${
-                          selectedId === t.id ? 'text-white/80' : 'text-[var(--textTertiary)]'
-                        }`}
-                      >
-                        {t.programStage.toLowerCase()}
-                      </span>
-                    )}
-                  </span>
-                  {t.testScore != null && (
-                    <span
-                      className={`mt-0.5 text-xs ${selectedId === t.id ? 'text-white/90' : 'text-[var(--textSecondary)]'}`}
-                    >
-                      {t.testScore}%
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          ))}
-          <button
-            type="button"
-            onClick={onFinal}
-            className={`mt-3 flex w-full items-center gap-2 rounded-lg border-t border-[var(--border)] px-3 py-2 text-left text-sm ${
-              finalActive
-                ? 'bg-[var(--primary)] font-medium text-white'
-                : 'text-[var(--text)] hover:bg-[var(--surfaceHover)]'
-            }`}
-          >
-            <Trophy size={14} /> Final test
-            {plan.progress.topicsCompleted < plan.progress.topicsTotal && <Lock size={12} className="ml-auto" />}
-          </button>
-          {plan.topics.length === 0 && (
-            <p className="px-3 py-2 text-sm text-[var(--textSecondary)]">
-              No gaps to study — every skill in your results met the target.
+          <div className="min-w-0 flex-1">
+            <p className="text-lg font-bold text-[var(--text)]">{link.subjectTitle}: Basic → Advanced</p>
+            <p className="text-sm text-[var(--textSecondary)]">
+              {mastered} of {path.length} chapters mastered
+              {focus.length > 0 && ` · ${focus.length} chapters marked Focus from your interview`}
             </p>
+          </div>
+          {(nextFocus ?? path.find((c) => !c.mastered)) && (
+            <Button
+              rightIcon={<ArrowRight size={16} />}
+              onClick={() => onChapter((nextFocus ?? path.find((c) => !c.mastered))!.topicKey)}
+            >
+              {nextFocus ? 'Start with a Focus chapter' : 'Continue learning'}
+            </Button>
           )}
-        </nav>
-      </div>
-    </aside>
+        </section>
+      )}
+
+      {soft && (
+        <button
+          type="button"
+          onClick={() => navigate(ROUTES.CANDIDATE.communication('speaking'))}
+          className="flex w-full flex-wrap items-center gap-3 rounded-2xl border border-[var(--primary)]/30 bg-[var(--primary)]/5 p-4 text-left transition hover:shadow-md"
+        >
+          <MessageCircle className="text-[var(--primary)]" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold text-[var(--text)]">
+              Practise speaking, listening, reading and writing
+            </span>
+            <span className="block text-sm text-[var(--textSecondary)]">
+              In Grow → Communication skills, AI gives feedback on your spoken and written answers.
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--primary)]">
+            Open <ArrowRight size={15} />
+          </span>
+        </button>
+      )}
+
+      {link ? (
+        <SkillTutorial
+          embedded
+          subjects={[]}
+          subjectKey={link.subjectKey}
+          topicKey={chapterKey}
+          focus={focus}
+          onNavigate={(_subject, chapter) => onChapter(chapter)}
+          onSkillMap={onRoadmap}
+        />
+      ) : !linksLoaded ? (
+        <div className="flex justify-center py-16" role="status" aria-label="Loading tutorial">
+          <Loader2 className="h-7 w-7 animate-spin text-[var(--primary)]" />
+        </div>
+      ) : (
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <h2 className="mb-3 font-semibold text-[var(--text)]">Lessons for {skill}</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {lessons.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenTopic(t.id)}
+                  className="flex w-full items-center gap-3 rounded-xl border border-[var(--border)] p-4 text-left transition hover:border-[var(--primary)] hover:shadow-sm"
+                >
+                  {t.status === 'COMPLETED' ? (
+                    <CheckCircle2 size={18} className="text-[var(--success)]" />
+                  ) : (
+                    <BookOpen size={18} className="text-[var(--primary)]" />
+                  )}
+                  <span className="flex-1 font-medium text-[var(--text)]">{t.title}</span>
+                  <ArrowRight size={16} className="text-[var(--textTertiary)]" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A roadmap lesson in the same layout as the tutorial: on the left the lessons from the
+ * interview for this skill, then the skill's tutorial chapters Basic → Advanced; the lesson on the right.
+ */
+function LessonLayout({
+  topic,
+  plan,
+  link,
+  onRoadmap,
+  openTopic,
+  openSkill,
+  onStatusChange,
+}: {
+  topic: LearningTopic;
+  plan: LearningPlan;
+  link: SkillLink | undefined;
+  onRoadmap: () => void;
+  openTopic: (id: string | null) => void;
+  openSkill: (skill: string | null, chapter?: string | null) => void;
+  onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
+}) {
+  const lessons = plan.topics.filter((t) => t.skillName === topic.skillName);
+  const menu = (
+    <nav className="border-b border-[var(--border)] py-3" aria-label={`${topic.skillName} lessons`}>
+      <p className="px-4 pb-2 text-sm font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
+        From your interview
+      </p>
+      {lessons.map((t) => (
+        <MenuLink key={t.id} active={t.id === topic.id} onClick={() => openTopic(t.id)}>
+          <span className="flex-1">{t.title}</span>
+          {t.status === 'COMPLETED' && (
+            <CheckCircle2
+              size={14}
+              className={t.id === topic.id ? 'shrink-0 text-white' : 'shrink-0 text-[var(--primary)]'}
+            />
+          )}
+        </MenuLink>
+      ))}
+    </nav>
+  );
+  const content = (
+    <div className="space-y-4">
+      {link && <TutorialBanner link={link} topicTitle={topic.title} />}
+      <LessonViewer key={topic.id} topic={topic} onNavigate={openTopic} onStatusChange={onStatusChange} />
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <BackBar
+        label="Back to roadmap"
+        onBack={onRoadmap}
+        trail={[
+          { label: 'My roadmap', onClick: onRoadmap },
+          { label: topic.skillName, onClick: () => openSkill(topic.skillName) },
+          { label: topic.title },
+        ]}
+      />
+      {link ? (
+        <SkillTutorial
+          embedded
+          subjects={[]}
+          subjectKey={link.subjectKey}
+          topicKey={null}
+          focus={link.path?.filter((c) => c.suggested).map((c) => c.topicKey) ?? []}
+          onNavigate={(_subject, chapter) => openSkill(topic.skillName, chapter)}
+          onSkillMap={onRoadmap}
+          lessonsMenu={menu}
+          content={content}
+        />
+      ) : (
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+            <aside className="border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:rounded-l-2xl lg:border-b-0 lg:border-r">
+              {menu}
+            </aside>
+            <main className="min-w-0 px-5 py-8 sm:px-10">{content}</main>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

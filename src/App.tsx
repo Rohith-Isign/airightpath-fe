@@ -60,7 +60,6 @@ import { InterviewSummaryPage } from '@/pages/candidate/InterviewSummaryPage';
 import { ResultsListPage } from '@/pages/candidate/ResultsListPage';
 import { ResultDetailPage } from '@/pages/candidate/ResultDetailPage';
 import { LearnPage } from '@/pages/candidate/LearnPage';
-import { CommunicationPage } from '@/pages/candidate/CommunicationPage';
 import { GrowPage } from '@/pages/candidate/GrowPage';
 import { CareerPage } from '@/pages/candidate/CareerPage';
 import { PracticeItemPage } from '@/pages/candidate/PracticeItemPage';
@@ -218,7 +217,7 @@ function App() {
         <Route path="grow" element={<GrowPage />} />
         <Route path="career" element={<CareerPage />} />
         <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />
-        <Route path="learn/communication" element={<CommunicationPage />} />
+        <Route path="learn/communication" element={<Navigate to="/candidate/grow?section=communication" replace />} />
       </Route>
 
       {/* Error routes */}

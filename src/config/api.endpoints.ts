@@ -246,6 +246,8 @@ export const ENDPOINTS = {
     UPDATE_TOPIC_STATUS: (topicId: string) => `/api/learning/topics/${seg(topicId)}/status`,
     CHAT_HISTORY: (topicId: string) => `/api/learning/learn/chat/${seg(topicId)}`,
     CHAT_SEND: "/api/learning/learn/chat",
+    CHAT_STREAM: "/api/learning/learn/chat/stream",
+    ASSISTANT_STREAM: "/api/learning/assistant/stream",
     ASSISTANT: "/api/learning/assistant",
     TOPIC_TESTS: (topicId: string) => `/api/learning/tests/topic/${seg(topicId)}`,
     TOPIC_TEST_START: (topicId: string) => `/api/learning/tests/topic/${seg(topicId)}/start`,

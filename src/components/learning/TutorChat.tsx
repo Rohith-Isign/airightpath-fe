@@ -93,16 +93,33 @@ export function LearningChatbot({
       content: message,
       createdAt: new Date().toISOString(),
     };
+    // The reply grows in place as the AI writes it, then is replaced by the saved message.
+    const liveId = `live-${Date.now()}`;
     setMessages((m) => [...m, pending]);
+    const onToken = (piece: string) =>
+      setMessages((m) => {
+        const live = m.find((x) => x.id === liveId);
+        if (live) return m.map((x) => (x.id === liveId ? { ...x, content: x.content + piece } : x));
+        return [
+          ...m,
+          {
+            id: liveId,
+            topicId: pending.topicId,
+            role: 'assistant',
+            content: piece,
+            createdAt: new Date().toISOString(),
+          },
+        ];
+      });
     try {
       const reply =
         activeMode === 'tutor' && topic
-          ? await learningService.sendChatMessage(topic.id, message)
-          : await learningService.sendAssistantMessage(jobPrefix, message);
-      setMessages((m) => [...m, reply]);
+          ? await learningService.streamChatMessage(topic.id, message, onToken)
+          : await learningService.streamAssistantMessage(jobPrefix, message, onToken);
+      setMessages((m) => [...m.filter((x) => x.id !== liveId), reply]);
     } catch (err) {
       // Nothing was saved on the server; put the text back so it can be resent.
-      setMessages((m) => m.filter((x) => x.id !== pending.id));
+      setMessages((m) => m.filter((x) => x.id !== pending.id && x.id !== liveId));
       setInput(message);
       setError(errorText(err, 'The assistant could not answer. Please try again.'));
     } finally {
@@ -112,12 +129,12 @@ export function LearningChatbot({
 
   const suggestions =
     activeMode === 'tutor' && topic
-      ? [`Explain ${topic.title} in simple terms`, 'Give me another example', 'What would an interviewer ask about this?']
-      : [
-          'Where am I weakest, and why?',
-          'Explain my L1 to L4 results',
-          'What should I study first this week?',
-        ];
+      ? [
+          `Explain ${topic.title} in simple terms`,
+          'Give me another example',
+          'What would an interviewer ask about this?',
+        ]
+      : ['Where am I weakest, and why?', 'Explain my L1 to L4 results', 'What should I study first this week?'];
 
   if (!open) {
     return (
@@ -216,7 +233,7 @@ export function LearningChatbot({
             ),
           )
         )}
-        {sending && (
+        {sending && !messages[messages.length - 1]?.id.startsWith('live-') && (
           <div className="flex items-center gap-2 text-xs text-[var(--textSecondary)]">
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Thinking…
           </div>

@@ -1,8 +1,7 @@
-import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Briefcase, Loader2, Star, Target } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { BadgeIcon, BadgeRow, Bar, StreakCard } from '@/components/practice/PracticeWidgets';
+import { Bar } from '@/components/practice/PracticeWidgets';
 import { SkillTutorial } from '@/components/learning/SkillTutorial';
 import { ROUTES } from '@/config/routes';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
@@ -49,7 +48,7 @@ const FULL_STACK_PATH: { label: string; keys: string[] }[] = [
  * 3. A skill opens as a W3Schools-style tutorial (see SkillTutorial): every chapter
  *    from Basic to Advanced, to read with runnable examples, then practise with
  *    the candidate's own MCQs and verified coding problems.
- * 4. Streak, badges and totals keep a weak student coming back daily.
+ * 4. Totals show what has been solved and where to continue.
  * The open skill and topic live in the URL (?section=skills&subject=java&ptopic=…).
  */
 export function JobReadySkills() {
@@ -115,8 +114,7 @@ export function JobReadySkills() {
 
 function SkillMap({ hub, onOpen }: { hub: PracticeHub; onOpen: (subject: string, topic?: string | null) => void }) {
   const navigate = useNavigate();
-  const [allBadges, setAllBadges] = useState(false);
-  const { stats, streak, nextBadge, upNext, focus } = hub;
+  const { stats, upNext, focus } = hub;
   const core = hub.subjects.filter((s) => s.essential);
   const more = hub.subjects.filter((s) => !s.essential);
   const coreDone = core.filter((s) => s.topicsMastered >= s.topics).length;
@@ -146,9 +144,7 @@ function SkillMap({ hub, onOpen }: { hub: PracticeHub; onOpen: (subject: string,
 
       <div>
         <h3 className="text-lg font-bold text-[var(--text)]">Your progress</h3>
-        <p className="text-sm text-[var(--textSecondary)]">
-          Practise a little every day to keep your streak and earn badges.
-        </p>
+        <p className="text-sm text-[var(--textSecondary)]">What you have solved so far and where to continue.</p>
       </div>
       <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 md:flex-row md:items-center">
         <div className="min-w-0 flex-1">
@@ -183,40 +179,11 @@ function SkillMap({ hub, onOpen }: { hub: PracticeHub; onOpen: (subject: string,
           </button>
         )}
       </section>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <StreakCard streak={streak} />
-        <div className="space-y-3">
-          {nextBadge && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <div className="flex items-center gap-3">
-                <BadgeIcon icon={nextBadge.icon} earned={false} />
-                <div>
-                  <p className="text-sm font-semibold text-[var(--text)]">Next badge: {nextBadge.title}</p>
-                  <p className="text-xs text-[var(--textSecondary)]">
-                    {nextBadge.current} of {nextBadge.target}
-                  </p>
-                </div>
-              </div>
-              <Button variant="ghost" size="sm" onClick={() => setAllBadges((v) => !v)}>
-                {allBadges ? 'Hide' : 'All badges'}
-              </Button>
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <Tile label="MCQs correct" value={stats.mcqSolved} />
-            <Tile label="Coding problems solved" value={stats.codingSolved} />
-            <Tile label="Topics mastered" value={stats.topicsMastered} />
-            <Tile label="Best streak (days)" value={streak.best} />
-          </div>
-        </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Tile label="MCQs correct" value={stats.mcqSolved} />
+        <Tile label="Coding problems solved" value={stats.codingSolved} />
+        <Tile label="Topics mastered" value={stats.topicsMastered} />
       </div>
-      {(allBadges || !nextBadge) && (
-        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {hub.badges.map((b) => (
-            <BadgeRow key={b.key} badge={b} />
-          ))}
-        </section>
-      )}
     </div>
   );
 }
@@ -231,8 +198,8 @@ function FocusBanner({
 }) {
   const start = focus.source === 'START';
   const tone = start
-    ? 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 dark:border-emerald-900/50 dark:from-emerald-950/40 dark:to-teal-950/30'
-    : 'border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 dark:border-amber-900/50 dark:from-amber-950/40 dark:to-orange-950/30';
+    ? 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-emerald-50 dark:border-emerald-900/50 dark:from-emerald-950/40 dark:to-emerald-950/30'
+    : 'border-[var(--warning)]/40 bg-gradient-to-r from-emerald-50 to-emerald-50 dark:border-[var(--warning)]/40 dark:from-emerald-950/40 dark:to-emerald-950/30';
   const source =
     focus.source === 'RESULTS'
       ? 'From your released results'
@@ -248,14 +215,14 @@ function FocusBanner({
         className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
           start
             ? 'bg-white text-emerald-600 shadow-sm dark:bg-emerald-900/50 dark:text-emerald-300'
-            : 'bg-white text-amber-600 shadow-sm dark:bg-amber-900/50 dark:text-amber-300'
+            : 'bg-white text-[var(--warning)] shadow-sm dark:bg-[var(--warning)]/10 dark:text-[var(--warning)]'
         }`}
       >
         {focus.source === 'START' ? <Target size={22} /> : <AlertTriangle size={22} />}
       </span>
       <div className="min-w-0 flex-1">
         <p
-          className={`text-xs font-semibold uppercase tracking-wider ${start ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}
+          className={`text-xs font-semibold uppercase tracking-wider ${start ? 'text-emerald-700 dark:text-emerald-300' : 'text-[var(--warning)] dark:text-[var(--warning)]'}`}
         >
           {source} · Improve this most
         </p>
@@ -363,19 +330,19 @@ function SkillCard({ subject: s, onOpen }: { subject: SubjectCard; onOpen: () =>
       onMouseEnter={() => warmSubject(s.key)}
       onFocus={() => warmSubject(s.key)}
       className={`group flex flex-col gap-3 rounded-2xl border bg-[var(--surface)] p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
-        s.weak ? 'border-amber-400' : 'border-[var(--border)] hover:border-[var(--primary)]'
+        s.weak ? 'border-[var(--warning)]/40' : 'border-[var(--border)] hover:border-[var(--primary)]'
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         <span className="text-lg font-bold text-[var(--text)]">{s.title}</span>
         <span className="flex flex-wrap justify-end gap-1">
           {s.weak && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+            <span className="rounded-full bg-[var(--warning)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--warning)] dark:bg-[var(--warning)]/10 dark:text-[var(--warning)]">
               Needs work
             </span>
           )}
           {s.recommended && !s.weak && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--error)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--error)] dark:bg-[var(--error)]/10 dark:text-[var(--error)]">
               <Star size={11} /> For you
             </span>
           )}
