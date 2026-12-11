@@ -9,7 +9,6 @@ import {
   UserCheck,
   MessageSquare,
   BookOpen,
-  ShieldCheck,
   Award,
   Library,
   FileSearch,
@@ -131,11 +130,6 @@ const adminNavItems: NavItem[] = [
     path: ROUTES.ADMIN.INTERVIEWS_RESULTS,
   },
   {
-    label: "Learning Access",
-    icon: <ShieldCheck size={18} />,
-    path: ROUTES.ADMIN.LEARNING_ACCESS,
-  },
-  {
     // A scoring sandbox: paste any job description, upload resumes, read the
     // scores. No job post, no applicants, nothing written to the pipeline.
     label: "Bulk ATS Check",
@@ -211,7 +205,7 @@ const candidateNavItems: NavItem[] = [
     icon: <BookOpen size={18} />,
     path: ROUTES.CANDIDATE.LEARN,
     children: [
-      { label: "Learn", path: `${ROUTES.CANDIDATE.LEARN}?plan=learn` },
+      { label: "Learn", path: ROUTES.CANDIDATE.LEARN },
       { label: "Grow", path: ROUTES.CANDIDATE.GROW },
       { label: "Career", path: ROUTES.CANDIDATE.CAREER },
     ],

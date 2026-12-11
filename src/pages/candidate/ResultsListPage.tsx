@@ -64,10 +64,12 @@ export function ResultsListPage() {
 
   const { assessmentResults, interviews, loading } = useMyResults(user?.email);
 
+  const job = jobs.find((j) => j.jobPrefix === jobPrefix);
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-[var(--primary)]" />
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-[var(--primary)]" />
       </div>
     );
   }
@@ -227,4 +229,8 @@ export function ResultsListPage() {
       })}
     </div>
   );
+}
+
+function errorText(err: unknown, fallback: string) {
+  return err instanceof LearningServiceError ? err.message : fallback;
 }

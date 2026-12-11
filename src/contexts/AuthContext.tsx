@@ -185,6 +185,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setRoles([]);
       setPermissions([]);
       forgetSession();
+      forgetLearningCache();
       // Signal other tabs to tear down their session as well.
       broadcastAuthChange('logout');
     }
@@ -206,6 +207,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   );
+}
+
+/**
+ * Deletes the learning module's saved screens (see useCachedLoad) from this browser,
+ * so the next person on a shared computer never sees them. Kept here, not imported,
+ * because useCachedLoad itself depends on this context.
+ */
+function forgetLearningCache() {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('rp.learnCache.')) localStorage.removeItem(key);
+  } catch {
+    // Storage blocked: nothing was saved.
+  }
 }
 
 export function useAuth() {

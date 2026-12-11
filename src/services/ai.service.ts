@@ -252,7 +252,10 @@ export const aiService = {
       ENDPOINTS.AI.VOICE_EVALUATION(scheduleId),
       {
         timeout: 120000, // Evaluation can take longer
-      },
+        // Callers poll this and handle errors in place: 404 while it is being generated,
+        // 403 RESULT_NOT_RELEASED when the admin has not released this level's result.
+        _skipErrorToast: true,
+      } as Parameters<typeof api.get>[1],
     );
   },
 

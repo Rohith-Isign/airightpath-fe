@@ -1605,6 +1605,9 @@ export function useVoiceInterview() {
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } catch (err: any) {
+        // The admin has not released this level's result: the interview is done, but
+        // there is nothing to show, so stop polling instead of reporting a timeout.
+        if (extractApiError(err).code === "RESULT_NOT_RELEASED") return null;
         if (err.response?.status !== 404) {
           console.error(
             "Error fetching evaluation (attempt " + (attempt + 1) + "):",

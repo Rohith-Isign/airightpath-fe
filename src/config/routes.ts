@@ -36,7 +36,6 @@ export const ROUTES = {
       `/admin/assessments/results/${encodeURIComponent(jobPrefix)}/${encodeURIComponent(email)}`,
     INTERVIEWS_SCHEDULE: '/admin/interviews/schedule',
     INTERVIEWS_RESULTS: '/admin/interviews/results',
-    LEARNING_ACCESS: '/admin/learning-access',
     PROMPTS: '/admin/prompts',
     PROFILE: '/admin/profile',
     CHANGE_PASSWORD: '/admin/change-password',
@@ -77,6 +76,17 @@ export const ROUTES = {
     growForJob: (jobPrefix: string) => `/candidate/grow?jobPrefix=${encodeURIComponent(jobPrefix)}`,
     CAREER: '/candidate/career',
     careerForJob: (jobPrefix: string) => `/candidate/career?jobPrefix=${encodeURIComponent(jobPrefix)}`,
+    /** Learn → Job-ready skills; optionally one skill and topic. */
+    /** Learn → Job-ready skills; optionally one skill and topic, and `back` (a /candidate/ URL) for the ← button. */
+    learnSkills: (subject?: string, topic?: string, back?: string) =>
+      `/candidate/learn?section=skills${subject ? `&subject=${encodeURIComponent(subject)}` : ''}${topic ? `&ptopic=${encodeURIComponent(topic)}` : ''}${back ? `&back=${encodeURIComponent(back)}` : ''}`,
+    /** Old address of Communication skills; it now lives in Grow as its own section. */
+    COMMUNICATION: '/candidate/learn/communication',
+    /** Grow → Communication section; optionally a tab (listening, speaking…) and an open exercise. */
+    communication: (tab?: string, attempt?: string) =>
+      `/candidate/grow?section=communication${tab ? `&tab=${encodeURIComponent(tab)}` : ''}${attempt ? `&attempt=${encodeURIComponent(attempt)}` : ''}`,
+    PRACTICE_ITEM: '/candidate/learn/practice/:itemId',
+    practiceItem: (itemId: string) => `/candidate/learn/practice/${encodeURIComponent(itemId)}`,
   },
   ERRORS: {
     UNAUTHORIZED: '/unauthorized',
@@ -120,10 +130,7 @@ const AUTH_ONLY_PATHS: readonly string[] = [
  * to login, or their role's dashboard. `from` is ignored when it points at an
  * auth page, which would otherwise bounce them straight back to login.
  */
-export function resolvePostLoginPath(
-  roles: readonly string[],
-  from?: string | null
-): string {
+export function resolvePostLoginPath(roles: readonly string[], from?: string | null): string {
   if (from && from.startsWith('/') && !from.startsWith('//') && !AUTH_ONLY_PATHS.includes(from.split('?')[0])) {
     // Only somewhere this user may go: an admin page for an admin, a candidate page for a candidate. A link meant for
     // the other side lands on their own dashboard rather than a "forbidden" page.
