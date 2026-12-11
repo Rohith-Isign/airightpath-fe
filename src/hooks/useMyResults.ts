@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { extractApiError } from '@/services/api.service';
 import { assessmentService } from '@/services/assessment.service';
 import { interviewService } from '@/services/interview.service';
 import { splitResultsJson } from '@/utils/result.utils';
@@ -15,9 +16,20 @@ export function useMyResults(email?: string | null) {
   const [assessmentResults, setAssessmentResults] = useState<Result[]>([]);
   const [interviews, setInterviews] = useState<InterviewSchedule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unreleasedAssessmentJobs, setUnreleasedAssessmentJobs] = useState<string[]>([]);
+  const [assessmentLoadError, setAssessmentLoadError] = useState(false);
+  const [interviewLoadError, setInterviewLoadError] = useState(false);
 
   useEffect(() => {
-    if (!email) return;
+    setAssessmentResults([]);
+    setInterviews([]);
+    setUnreleasedAssessmentJobs([]);
+    setAssessmentLoadError(false);
+    setInterviewLoadError(false);
+    if (!email) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
 
     async function load(addr: string) {
@@ -30,6 +42,8 @@ export function useMyResults(email?: string | null) {
       ]);
       if (cancelled) return;
 
+      setInterviewLoadError(interviewRes.status === 'rejected');
+      setAssessmentLoadError(assessmentRes.status === 'rejected');
       if (interviewRes.status === 'fulfilled') {
         setInterviews(Array.isArray(interviewRes.value.data) ? interviewRes.value.data : []);
       }
@@ -38,12 +52,21 @@ export function useMyResults(email?: string | null) {
         const attended = (assessmentRes.value.data ?? []).filter((a) => a.examAttended);
         const prefixes = [...new Set(attended.map((a) => a.jobPrefix).filter(Boolean))];
         const perJob = await Promise.allSettled(
-          prefixes.map((p) => assessmentService.getResultsByEmailAndJobPrefix(addr, p)),
+          prefixes.map((p) => assessmentService.getResultsByEmailAndJobPrefix(addr, p, { silent: true })),
         );
         if (cancelled) return;
         const rows: Result[] = [];
+        const unreleased: string[] = [];
+        let failed = false;
         perJob.forEach((r, i) => {
-          if (r.status !== 'fulfilled') return;
+          if (r.status === 'rejected') {
+            if (extractApiError(r.reason).code === 'RESULT_NOT_RELEASED') {
+              unreleased.push(prefixes[i]);
+            } else {
+              failed = true;
+            }
+            return;
+          }
           for (const row of r.value.data ?? []) rows.push({ ...row, jobPrefix: row.jobPrefix ?? prefixes[i] });
         });
         rows.sort(
@@ -51,6 +74,8 @@ export function useMyResults(email?: string | null) {
             Date.parse(b.submittedAt ?? b.createdAt ?? '') - Date.parse(a.submittedAt ?? a.createdAt ?? '') || 0,
         );
         setAssessmentResults(rows);
+        setUnreleasedAssessmentJobs(unreleased);
+        setAssessmentLoadError(failed);
       }
     }
 
@@ -90,5 +115,5 @@ export function useMyResults(email?: string | null) {
     [interviews, assessmentResults],
   );
 
-  return { assessmentResults, interviews, loading, report };
+  return { assessmentResults, interviews, loading, report, unreleasedAssessmentJobs, assessmentLoadError, interviewLoadError };
 }

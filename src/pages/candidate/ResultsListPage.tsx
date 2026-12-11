@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Trophy, Loader2, ChevronRight, Video, ClipboardList, Target } from 'lucide-react';
+import { Trophy, Loader2, ChevronRight, Video, ClipboardList, Target, Clock } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMyResults } from '@/hooks/useMyResults';
 import { Card } from '@/components/ui/Card';
@@ -39,7 +39,7 @@ function LevelHeading({
   count: number;
 }) {
   return (
-    <h2 className="flex items-center gap-2 text-xl font-semibold text-[var(--text)]">
+    <h2 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-[var(--text)]">
       {icon}
       <span>{short}</span>
       <span className="font-normal text-[var(--textSecondary)]">— {title}</span>
@@ -62,7 +62,7 @@ export function ResultsListPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const { assessmentResults, interviews, loading } = useMyResults(user?.email);
+  const { assessmentResults, interviews, loading, unreleasedAssessmentJobs, assessmentLoadError, interviewLoadError } = useMyResults(user?.email);
 
   if (loading) {
     return (
@@ -72,7 +72,7 @@ export function ResultsListPage() {
     );
   }
 
-  if (interviews.length === 0 && assessmentResults.length === 0) {
+  if (interviews.length === 0 && assessmentResults.length === 0 && unreleasedAssessmentJobs.length === 0 && !assessmentLoadError && !interviewLoadError) {
     return (
       <div className="space-y-6">
         <h1 className="text-3xl font-bold text-[var(--text)]">My Results</h1>
@@ -107,8 +107,29 @@ export function ResultsListPage() {
           title="Assessments (Aptitude & Coding)"
           count={assessmentResults.length}
         />
+        {unreleasedAssessmentJobs.length > 0 && (
+          <Card padding="none">
+            <div className="flex items-start gap-3 p-4 sm:p-6" role="status">
+              <Clock size={20} className="mt-0.5 shrink-0 text-[var(--textSecondary)]" />
+              <div className="min-w-0 space-y-2">
+                <p className="font-semibold text-[var(--text)]">Assessment results awaiting release</p>
+                <p className="text-sm text-[var(--textSecondary)]">
+                  Your assessment results will appear here once the hiring team releases them.
+                </p>
+                <ul className="space-y-1 text-sm text-[var(--textSecondary)]">
+                  {unreleasedAssessmentJobs.map((prefix) => (
+                    <li key={prefix} className="break-words">{prefix}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </Card>
+        )}
+        {assessmentLoadError && (
+          <EmptyLevel text="Some assessment results could not be loaded. Please refresh the page to try again." />
+        )}
         {assessmentResults.length === 0 ? (
-          <EmptyLevel text="No assessments taken yet." />
+          unreleasedAssessmentJobs.length === 0 && !assessmentLoadError ? <EmptyLevel text="No assessment results available yet." /> : null
         ) : (
           <Card padding="none">
             <div className="overflow-x-auto">
@@ -175,7 +196,7 @@ export function ResultsListPage() {
               count={rows.length}
             />
             {rows.length === 0 ? (
-              <EmptyLevel text={`No ${short} interview taken yet.`} />
+              <EmptyLevel text={interviewLoadError ? 'Interview results could not be loaded. Please refresh the page to try again.' : `No ${short} interview taken yet.`} />
             ) : (
               <Card padding="none">
                 <div className="overflow-x-auto">

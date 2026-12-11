@@ -153,9 +153,10 @@ export const assessmentService = {
     );
   },
 
-  getResultsByEmailAndJobPrefix(email: string, jobPrefix: string) {
+  getResultsByEmailAndJobPrefix(email: string, jobPrefix: string, opts?: { silent?: boolean }) {
     return api.get<Result[]>(ENDPOINTS.ASSESSMENTS.GET_RESULTS, {
       params: { email, jobPrefix },
+      _skipErrorToast: opts?.silent,
     });
   },
 
