@@ -614,7 +614,7 @@ export function JobPromptPage() {
   }
 
   return (
-    <div className={`mx-auto space-y-6 ${mode === 'list' ? 'max-w-5xl' : 'max-w-3xl'}`}>
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-6">
       {/* Shown only when another screen sent us here */}
       <BackLink />
 
@@ -640,7 +640,7 @@ export function JobPromptPage() {
 
       {/* ── List view: existing prompts to reuse ─────────────────────── */}
       {mode === 'list' && (
-        <Card>
+        <Card padding="none" className="min-w-0 p-4 sm:p-6">
           <CardHeader>
             <div className="flex items-center gap-2">
               <Sparkles size={20} className="text-[var(--primary)]" />
@@ -706,7 +706,7 @@ export function JobPromptPage() {
 
       {mode === 'edit' && (
       <>
-      <Card>
+      <Card padding="none" className="min-w-0 p-4 sm:p-6">
         <CardHeader>
           <div className="flex items-center gap-2">
             <Sparkles size={20} className="text-[var(--primary)]" />
@@ -726,7 +726,7 @@ export function JobPromptPage() {
             {/* One step: copy every prompt, category and setting from another job and save them now. */}
             {selectedPrefix && (
               <div>
-                <Button variant="outline" size="sm" onClick={() => setReuseDialog(true)}>
+                <Button variant="outline" size="sm" className="h-auto min-h-11 w-full max-w-full [&>span]:whitespace-normal sm:w-auto" onClick={() => setReuseDialog(true)}>
                   Copy everything from another job and save
                 </Button>
               </div>
@@ -764,13 +764,14 @@ export function JobPromptPage() {
                 ) : (
                   <>
                     {/* Prompt Type Tabs */}
-                    <div className="flex gap-1 border-b border-[var(--border)]">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-1 border-b border-[var(--border)]" role="group" aria-label="Prompt type">
                       {PROMPT_TABS.map((tab) => (
                         <button
                           key={tab.key}
                           type="button"
+                          aria-pressed={activeTab === tab.key}
                           onClick={() => setActiveTab(tab.key)}
-                          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                          className={`min-w-0 min-h-12 px-3 py-3 text-sm leading-5 font-medium break-words border-b-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--primary)] ${
                             activeTab === tab.key
                               ? 'border-[var(--primary)] text-[var(--primary)]'
                               : 'border-transparent text-[var(--textSecondary)] hover:text-[var(--text)] hover:border-[var(--border)]'
@@ -827,7 +828,7 @@ export function JobPromptPage() {
                     {!usingDefault.has(activeTab) &&
                       defaultContents[activeTab] &&
                       (promptContents[activeTab] ?? '') !== defaultContents[activeTab] && (
-                        <div className="flex justify-end">
+                        <div className="flex justify-end [&>button]:h-auto [&>button]:min-h-11 [&>button]:w-full sm:[&>button]:w-auto [&>button>span]:whitespace-normal">
                           <Button
                             variant="ghost"
                             size="sm"
@@ -851,7 +852,7 @@ export function JobPromptPage() {
                     />
 
                     {currentTab.promptType !== 'INTERVIEW' && (
-                      <div className="flex justify-end pt-4 border-t border-[var(--border)]">
+                      <div className="flex justify-end pt-4 border-t border-[var(--border)] [&>button]:h-auto [&>button]:min-h-11 [&>button]:w-full sm:[&>button]:w-auto [&>button>span]:whitespace-normal">
                         <Button
                           onClick={handleSave}
                           isLoading={saving}
@@ -881,7 +882,7 @@ export function JobPromptPage() {
 
       {/* Evaluation Configuration — only for interview tab */}
       {selectedPrefix && currentTab.promptType === 'INTERVIEW' && (
-        <Card>
+        <Card padding="none" className="min-w-0 p-4 sm:p-6">
           <CardHeader>
             <div className="flex items-center gap-2">
               <BarChart3 size={20} className="text-[var(--primary)]" />
@@ -958,7 +959,7 @@ export function JobPromptPage() {
                         key={index}
                         className="flex items-start gap-3 p-3 rounded-lg bg-[var(--surface1)]"
                       >
-                        <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="min-w-0 flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3">
                           <Input
                             label={index === 0 ? 'Category Name' : undefined}
                             placeholder="e.g., Communication"
@@ -994,7 +995,7 @@ export function JobPromptPage() {
                   </div>
 
                   {/* Add Category + Weight total */}
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <Button
                       variant="outline"
                       size="sm"
@@ -1025,7 +1026,7 @@ export function JobPromptPage() {
                 </div>
 
                 {/* Combined Save Button */}
-                <div className="flex justify-end pt-4 border-t border-[var(--border)]">
+                <div className="flex justify-end pt-4 border-t border-[var(--border)] [&>button]:h-auto [&>button]:min-h-11 [&>button]:w-full sm:[&>button]:w-auto [&>button>span]:whitespace-normal">
                   <Button
                     onClick={handleSaveInterview}
                     isLoading={savingInterview}
