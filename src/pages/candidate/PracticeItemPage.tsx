@@ -1,0 +1,593 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import Editor from '@monaco-editor/react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ChevronLeft,
+  Eye,
+  Lightbulb,
+  Loader2,
+  Lock,
+  Play,
+  RotateCcw,
+  Send,
+  XCircle,
+} from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
+import { useTheme } from '@/contexts/ThemeContext';
+import { RichText } from '@/components/learning/RichText';
+import { LockedModule } from '@/components/learning/LockedModule';
+import { BadgeIcon, DifficultyChip, KindChip, StatusIcon } from '@/components/practice/PracticeWidgets';
+import { BackBar } from '@/components/learning/BackBar';
+import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
+import { ROUTES } from '@/config/routes';
+import { LearningServiceError, learningService } from '@/services/learning.service';
+import {
+  LANGUAGE_LABEL,
+  LEVEL_LABEL,
+  MONACO_LANGUAGE,
+  STATUS_LABEL,
+  type Badge,
+  type CodeRunResult,
+  type CodingView,
+  type PracticeItemView,
+} from '@/types/practice.types';
+
+/**
+ * One practice question: an MCQ, or a coding problem with an editor.
+ *
+ * Business rules (enforced by the server, explained here):
+ * - MCQ: the first answer stands; the right answer and explanation appear after.
+ * - Coding: Run checks the samples (or your own input) and is not graded.
+ *   Submit runs the samples and hidden tests on the server; all passing solves
+ *   the problem. Hidden tests show pass/fail only.
+ * - The reference solution unlocks after solving, or after a few honest tries.
+ * - New badges earned by an answer are celebrated right away.
+ */
+export function PracticeItemPage() {
+  const { itemId = '' } = useParams();
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  // Cached per question: going back and forth between questions is instant (then refreshed).
+  const {
+    data,
+    error: loadError,
+    setData: setItem,
+    reload,
+  } = useCachedLoad<PracticeItemView>(itemId ? `practice:item:${itemId}` : null, () =>
+    learningService.practice.getItem(itemId),
+  );
+  const item = data ?? null;
+  const locked = loadError instanceof LearningServiceError && loadError.isLocked;
+  const error =
+    loadError && !locked
+      ? loadError instanceof LearningServiceError
+        ? loadError.message
+        : 'Could not open this question.'
+      : null;
+
+  // The next question is fetched while this one is worked on.
+  const nextId = item?.nextId;
+  useEffect(() => {
+    if (nextId) prefetchCached(`practice:item:${nextId}`, () => learningService.practice.getItem(nextId), 30_000);
+  }, [nextId]);
+
+  const celebrate = useCallback(
+    (badges: Badge[]) => badges.forEach((b) => showToast(`Badge earned: ${b.title}! ${b.description}`, 'success')),
+    [showToast],
+  );
+
+  if (locked) return <LockedModule requiredTier="LEARN" />;
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <BackToPath />
+        <div className="rounded-lg border border-[var(--error)] p-4 text-sm text-[var(--error)]" role="alert">
+          {error}
+        </div>
+      </div>
+    );
+  }
+  if (!item) {
+    return (
+      <div className="flex justify-center py-20" role="status" aria-label="Loading question">
+        <Loader2 className="h-8 w-8 animate-spin text-[var(--primary)]" />
+      </div>
+    );
+  }
+
+  const pathLink = ROUTES.CANDIDATE.learnSkills(item.subjectKey, item.topicKey);
+
+  return (
+    <div className="space-y-5">
+      {/* Breadcrumb + previous/next, like a tutorial's chapter navigation. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackBar
+          label="Back to chapter"
+          onBack={() => navigate(pathLink)}
+          trail={[
+            { label: 'Job-ready skills', onClick: () => navigate(ROUTES.CANDIDATE.learnSkills()) },
+            { label: item.subjectTitle, onClick: () => navigate(ROUTES.CANDIDATE.learnSkills(item.subjectKey)) },
+            { label: item.topicTitle, onClick: () => navigate(pathLink) },
+            { label: 'Practice' },
+          ]}
+        />
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<ChevronLeft size={14} />}
+            disabled={!item.previousId}
+            onClick={() => item.previousId && navigate(ROUTES.CANDIDATE.practiceItem(item.previousId))}
+          >
+            Previous
+          </Button>
+          <Button
+            size="sm"
+            rightIcon={<ArrowRight size={14} />}
+            onClick={() => navigate(item.nextId ? ROUTES.CANDIDATE.practiceItem(item.nextId) : pathLink)}
+          >
+            {item.nextId ? 'Next' : 'Back to topic'}
+          </Button>
+        </div>
+      </div>
+
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <KindChip kind={item.kind} />
+          <DifficultyChip difficulty={item.difficulty} />
+          {item.level && (
+            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--textSecondary)]">
+              {LEVEL_LABEL[item.level]}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 text-xs text-[var(--textSecondary)]">
+            <StatusIcon status={item.status} size={14} /> {STATUS_LABEL[item.status]}
+          </span>
+        </div>
+        <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">{item.title}</h1>
+      </header>
+
+      {item.kind === 'MCQ' && item.mcq ? (
+        <McqPanel item={item} onAnswered={(next, badges) => (setItem(next), celebrate(badges))} />
+      ) : item.coding ? (
+        <CodingPanel item={item} coding={item.coding} onSubmitted={reload} onBadges={celebrate} />
+      ) : null}
+    </div>
+  );
+}
+
+function BackToPath() {
+  return (
+    <Link
+      to={ROUTES.CANDIDATE.learnSkills()}
+      className="inline-flex items-center gap-1 text-sm text-[var(--textSecondary)] hover:text-[var(--primary)]"
+    >
+      <ArrowLeft size={14} /> Job-ready skills
+    </Link>
+  );
+}
+
+// ── MCQ ─────────────────────────────────────────────────────────────────────
+
+function McqPanel({
+  item,
+  onAnswered,
+}: {
+  item: PracticeItemView;
+  onAnswered: (next: PracticeItemView, badges: Badge[]) => void;
+}) {
+  const { showToast } = useToast();
+  const mcq = item.mcq!;
+  const answered = mcq.selectedIndex != null;
+  const [choice, setChoice] = useState<number | null>(mcq.selectedIndex ?? null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    if (choice == null) return;
+    setSaving(true);
+    try {
+      const r = await learningService.practice.answer(item.id, choice);
+      onAnswered(
+        {
+          ...item,
+          status: r.item.status,
+          attempts: 1,
+          mcq: { ...mcq, selectedIndex: choice, correctIndex: r.correctIndex, explanation: r.explanation },
+        },
+        r.newBadges,
+      );
+    } catch (err) {
+      showToast(err instanceof LearningServiceError ? err.message : 'Could not save your answer.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+        <RichText text={mcq.prompt} />
+      </div>
+      <div className="space-y-2" role="radiogroup" aria-label="Options">
+        {mcq.options.map((opt, i) => {
+          const isCorrect = answered && i === mcq.correctIndex;
+          const isWrongPick = answered && i === mcq.selectedIndex && i !== mcq.correctIndex;
+          return (
+            <button
+              key={i}
+              type="button"
+              role="radio"
+              aria-checked={choice === i}
+              disabled={answered}
+              onClick={() => setChoice(i)}
+              className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left text-sm transition ${
+                isCorrect
+                  ? 'border-[var(--success)] bg-emerald-50 dark:bg-emerald-950/30'
+                  : isWrongPick
+                    ? 'border-[var(--error)] bg-rose-50 dark:bg-rose-950/30'
+                    : choice === i
+                      ? 'border-[var(--primary)] bg-[var(--surfaceHover)]'
+                      : 'border-[var(--border)] hover:bg-[var(--surfaceHover)]'
+              }`}
+            >
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-xs font-bold text-[var(--textSecondary)]">
+                {String.fromCharCode(65 + i)}
+              </span>
+              <span className="flex-1 whitespace-pre-wrap text-[var(--text)]">{opt}</span>
+              {isCorrect && <CheckCircle2 size={18} className="text-[var(--success)]" />}
+              {isWrongPick && <XCircle size={18} className="text-[var(--error)]" />}
+            </button>
+          );
+        })}
+      </div>
+      {!answered ? (
+        <div className="flex items-center gap-3">
+          <Button onClick={submit} isLoading={saving} disabled={choice == null}>
+            Check answer
+          </Button>
+          <span className="text-xs text-[var(--textSecondary)]">Your first answer counts — think it through.</span>
+        </div>
+      ) : (
+        <div
+          className={`rounded-2xl border-l-4 p-5 ${
+            mcq.selectedIndex === mcq.correctIndex
+              ? 'border-[var(--success)] bg-emerald-50 dark:bg-emerald-950/30'
+              : 'border-[var(--warning)] bg-amber-50 dark:bg-amber-950/30'
+          }`}
+        >
+          <p className="font-semibold text-[var(--text)]">
+            {mcq.selectedIndex === mcq.correctIndex
+              ? 'Correct! Nicely done.'
+              : `Not quite — the answer is ${String.fromCharCode(65 + (mcq.correctIndex ?? 0))}.`}
+          </p>
+          {mcq.explanation && <RichText text={mcq.explanation} className="mt-2 text-sm" />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Coding ──────────────────────────────────────────────────────────────────
+
+const draftKey = (itemId: string, lang: string) => `practice-draft:${itemId}:${lang}`;
+
+function readDraft(itemId: string, lang: string): string | null {
+  try {
+    return localStorage.getItem(draftKey(itemId, lang));
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(itemId: string, lang: string, code: string) {
+  try {
+    localStorage.setItem(draftKey(itemId, lang), code);
+  } catch {
+    // Storage unavailable (private mode): the server keeps the last run anyway.
+  }
+}
+
+function CodingPanel({
+  item,
+  coding,
+  onSubmitted,
+  onBadges,
+}: {
+  item: PracticeItemView;
+  coding: CodingView;
+  onSubmitted: () => void;
+  onBadges: (badges: Badge[]) => void;
+}) {
+  const { showToast } = useToast();
+  const { isDark } = useTheme();
+  const initialLang =
+    coding.lastLanguage && coding.languages.includes(coding.lastLanguage) ? coding.lastLanguage : coding.languages[0];
+  const [lang, setLang] = useState(initialLang);
+  const codeFor = (l: string) =>
+    readDraft(item.id, l) ??
+    (l === coding.lastLanguage && coding.lastCode ? coding.lastCode : (coding.starterCode[l] ?? ''));
+  const [code, setCode] = useState(() => codeFor(initialLang));
+  const [customInput, setCustomInput] = useState('');
+  const [useCustom, setUseCustom] = useState(false);
+  const [running, setRunning] = useState<'run' | 'submit' | null>(null);
+  const [result, setResult] = useState<CodeRunResult | null>(null);
+  const [hintsShown, setHintsShown] = useState(0);
+  const [showSolution, setShowSolution] = useState(false);
+  const [solution, setSolution] = useState<string | null>(coding.solution ?? null);
+
+  const changeLang = (next: string) => {
+    writeDraft(item.id, lang, code);
+    setLang(next);
+    setCode(codeFor(next));
+  };
+
+  const execute = async (mode: 'run' | 'submit') => {
+    writeDraft(item.id, lang, code);
+    setRunning(mode);
+    setResult(null);
+    try {
+      const r =
+        mode === 'run'
+          ? await learningService.practice.run(item.id, lang, code, useCustom ? customInput : undefined)
+          : await learningService.practice.submit(item.id, lang, code);
+      setResult(r);
+      if (r.solution) setSolution(r.solution);
+      if (mode === 'submit') {
+        if (r.solved) showToast('All tests passed — problem solved!', 'success');
+        onBadges(r.newBadges);
+        onSubmitted();
+      }
+    } catch (err) {
+      showToast(err instanceof LearningServiceError ? err.message : 'Could not run your code.', 'error');
+    } finally {
+      setRunning(null);
+    }
+  };
+
+  const unlocked = solution != null;
+  const triesLeft = Math.max(0, coding.solutionUnlockAttempts - item.attempts);
+
+  return (
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      {/* Problem */}
+      <div className="space-y-4">
+        {item.status === 'SOLVED' && (
+          <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
+            <CheckCircle2 size={16} /> Solved. Try another language, or move to the next problem.
+          </div>
+        )}
+        <Block title="Problem">
+          <RichText text={coding.statement} />
+        </Block>
+        {coding.inputFormat && (
+          <Block title="Input format">
+            <RichText text={coding.inputFormat} />
+          </Block>
+        )}
+        {coding.outputFormat && (
+          <Block title="Output format">
+            <RichText text={coding.outputFormat} />
+          </Block>
+        )}
+        {coding.constraints && (
+          <Block title="Constraints">
+            <RichText text={coding.constraints} />
+          </Block>
+        )}
+        {coding.samples.map((s, i) => (
+          <Block key={i} title={`Example ${i + 1}`}>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Mono label="Input" text={s.input} />
+              <Mono label="Output" text={s.output} />
+            </div>
+            {s.explanation && <p className="mt-2 text-sm text-[var(--textSecondary)]">{s.explanation}</p>}
+          </Block>
+        ))}
+        <p className="text-xs text-[var(--textSecondary)]">
+          Read from standard input and print to standard output. {coding.hiddenTests} hidden tests run when you submit.
+        </p>
+
+        {coding.hints.length > 0 && (
+          <Block title="Hints">
+            {coding.hints.slice(0, hintsShown).map((h, i) => (
+              <p key={i} className="flex gap-2 text-sm text-[var(--text)]">
+                <Lightbulb size={16} className="mt-0.5 shrink-0 text-[var(--warning)]" /> {h}
+              </p>
+            ))}
+            {hintsShown < coding.hints.length && (
+              <Button size="sm" variant="ghost" onClick={() => setHintsShown((n) => n + 1)}>
+                Show hint {hintsShown + 1} of {coding.hints.length}
+              </Button>
+            )}
+          </Block>
+        )}
+
+        <Block title="Solution">
+          {unlocked ? (
+            showSolution ? (
+              <Mono label={LANGUAGE_LABEL[coding.solutionLanguage ?? 'java'] ?? ''} text={solution ?? ''} />
+            ) : (
+              <Button size="sm" variant="outline" leftIcon={<Eye size={14} />} onClick={() => setShowSolution(true)}>
+                Show reference solution
+              </Button>
+            )
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-[var(--textSecondary)]">
+              <Lock size={14} /> Unlocks when you solve it, or after {triesLeft} more submission
+              {triesLeft === 1 ? '' : 's'}.
+            </p>
+          )}
+        </Block>
+      </div>
+
+      {/* Editor */}
+      <div className="space-y-3 xl:sticky xl:top-4 xl:self-start">
+        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+            <select
+              aria-label="Language"
+              value={lang}
+              onChange={(e) => changeLang(e.target.value)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm text-[var(--text)]"
+            >
+              {coding.languages.map((l) => (
+                <option key={l} value={l}>
+                  {LANGUAGE_LABEL[l] ?? l}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setCode(coding.starterCode[lang] ?? '')}
+              className="inline-flex items-center gap-1 text-xs text-[var(--textSecondary)] hover:text-[var(--text)]"
+            >
+              <RotateCcw size={12} /> Reset code
+            </button>
+          </div>
+          <Editor
+            height="420px"
+            language={MONACO_LANGUAGE[lang] ?? 'plaintext'}
+            theme={isDark ? 'vs-dark' : 'light'}
+            value={code}
+            onChange={(v) => setCode(v ?? '')}
+            options={{ minimap: { enabled: false }, fontSize: 14, scrollBeyondLastLine: false, tabSize: 4 }}
+          />
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-[var(--text)]">
+          <input type="checkbox" checked={useCustom} onChange={(e) => setUseCustom(e.target.checked)} />
+          Run with my own input
+        </label>
+        {useCustom && (
+          <textarea
+            aria-label="Custom input"
+            rows={3}
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-sm text-[var(--text)]"
+            placeholder="Input your program will read from stdin"
+          />
+        )}
+
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            leftIcon={<Play size={14} />}
+            isLoading={running === 'run'}
+            disabled={running !== null}
+            onClick={() => execute('run')}
+          >
+            Run
+          </Button>
+          <Button
+            leftIcon={<Send size={14} />}
+            isLoading={running === 'submit'}
+            disabled={running !== null}
+            onClick={() => execute('submit')}
+          >
+            Submit
+          </Button>
+        </div>
+
+        {running && (
+          <p className="flex items-center gap-2 text-sm text-[var(--textSecondary)]" role="status">
+            <Loader2 size={14} className="animate-spin" />{' '}
+            {running === 'run' ? 'Running your code…' : 'Grading on all tests…'}
+          </p>
+        )}
+        {result && <RunResultPanel result={result} />}
+      </div>
+    </div>
+  );
+}
+
+function RunResultPanel({ result }: { result: CodeRunResult }) {
+  const ok = result.compileError == null && result.passed === result.total;
+  return (
+    <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className={`flex items-center gap-2 font-semibold ${ok ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}>
+          {ok ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+          {result.compileError
+            ? 'Compilation error'
+            : `${result.passed}/${result.total} ${result.submission ? 'tests' : 'cases'} passed`}
+        </p>
+        <span className="text-xs text-[var(--textSecondary)]">
+          {result.submission ? 'Graded submission' : 'Run (not graded)'}
+        </span>
+      </div>
+      {result.compileError && (
+        <pre className="max-h-48 overflow-auto rounded-lg bg-[var(--surfaceHover)] p-3 text-xs text-[var(--error)]">
+          {result.compileError}
+        </pre>
+      )}
+      {!result.compileError && (
+        <ul className="space-y-2">
+          {result.cases.map((c) => (
+            <li key={c.index} className="rounded-xl border border-[var(--border)] p-3 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 font-medium text-[var(--text)]">
+                  {c.passed ? (
+                    <CheckCircle2 size={15} className="text-[var(--success)]" />
+                  ) : (
+                    <XCircle size={15} className="text-[var(--error)]" />
+                  )}
+                  {c.hidden ? `Hidden test ${c.index}` : `Case ${c.index}`}
+                </span>
+                <span className="text-xs text-[var(--textSecondary)]">
+                  {c.status.replace(/_/g, ' ').toLowerCase()} · {c.durationMs} ms
+                </span>
+              </div>
+              {!c.hidden && (c.input != null || c.actualOutput != null) && (
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Mono label="Input" text={c.input ?? ''} />
+                  {c.expectedOutput != null && <Mono label="Expected" text={c.expectedOutput} />}
+                  <Mono label="Your output" text={c.actualOutput ?? ''} />
+                </div>
+              )}
+              {c.errorMessage && !c.passed && (
+                <p className="mt-2 text-xs text-[var(--error)]">
+                  {c.errorMessage}
+                  {c.hint && <span className="block text-[var(--textSecondary)]">Tip: {c.hint}</span>}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {result.newBadges.length > 0 && (
+        <div className="flex flex-wrap gap-3 border-t border-[var(--border)] pt-3">
+          {result.newBadges.map((b) => (
+            <span key={b.key} className="flex items-center gap-2 text-sm font-medium text-[var(--text)]">
+              <BadgeIcon icon={b.icon} earned /> {b.title}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Block({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--textSecondary)]">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Mono({ label, text }: { label: string; text: string }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-[var(--textSecondary)]">{label}</p>
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--surfaceHover)] p-2.5 font-mono text-xs text-[var(--text)]">
+        {text || ' '}
+      </pre>
+    </div>
+  );
+}

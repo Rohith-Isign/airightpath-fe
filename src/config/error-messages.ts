@@ -43,8 +43,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   FILE_TOO_LARGE: 'That file is too large. Please choose a smaller file.',
   INVALID_FILE_TYPE: "That file type isn't supported. Please choose a different file.",
   // Learning, Grow & Career (Phase 3)
-  LEARNING_ACCESS_DENIED:
-    'Access to this learning module has not been granted yet. Please check with your administrator after your results are reviewed.',
+  LEARNING_ACCESS_DENIED: 'This plan is not enabled for you. Ask the iSignTech team to enable it.',
+  RESULT_NOT_RELEASED: 'This result has not been released to you yet. It will appear once the iSignTech team shares it.',
+  LEARNING_DAILY_LIMIT:
+    'You have used today\'s AI chat messages. The allowance resets within 24 hours.',
   LEARNING_PLAN_NOT_FOUND:
     'No personalized learning plan was found for this job yet. Complete an assessment or generate a plan from your results.',
   LEARNING_TOPIC_NOT_FOUND:
