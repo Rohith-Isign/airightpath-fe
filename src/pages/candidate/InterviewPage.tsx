@@ -724,7 +724,9 @@ export function InterviewPage() {
     return recordingSync.subscribeUploadStatus(activeScheduleForSync, setUploadStatus);
   }, [activeScheduleForSync]);
 
-  // Server-anchored interview countdown when the schedule enforces a maximum duration
+  // L2 is paced by the interviewer; never show or act on a legacy L2 expiry.
+  const isL2Interview = (interview?.round ?? 'L2_TECHNICAL') === 'L2_TECHNICAL';
+  // Other rounds retain their configured server deadline.
   const [interviewSecondsLeft, setInterviewSecondsLeft] = useState<number | null>(null);
   const fiveMinWarnedRef = useRef(false);
   const oneMinWarnedRef = useRef(false);
@@ -732,6 +734,7 @@ export function InterviewPage() {
   useEffect(() => {
     const expiresIso = voiceInterview.expiresAtIso;
     if (
+      isL2Interview ||
       !expiresIso ||
       voiceInterview.state === 'pre-start' ||
       voiceInterview.state === 'completed' ||
@@ -769,6 +772,7 @@ export function InterviewPage() {
       document.removeEventListener('visibilitychange', tick);
     };
   }, [
+    isL2Interview,
     voiceInterview.expiresAtIso,
     voiceInterview.serverClockOffsetMs,
     voiceInterview.state,
@@ -1722,7 +1726,7 @@ export function InterviewPage() {
     (voiceInterview.state === 'pre-start' || voiceInterview.state === 'starting' || voiceInterview.state === 'error')
   ) {
     const resumeOffsetMs = computeServerClockOffsetMs(resumableSession.serverTime);
-    const resumeExpiresMs = toClientEpochMs(resumableSession.expiresAt, resumeOffsetMs);
+    const resumeExpiresMs = isL2Interview ? null : toClientEpochMs(resumableSession.expiresAt, resumeOffsetMs);
     const resumeRemainingSec = resumeExpiresMs != null ? Math.max(0, Math.floor((resumeExpiresMs - Date.now()) / 1000)) : null;
     const resumeStartedMs = toClientEpochMs(resumableSession.startedAt, resumeOffsetMs);
     const resumeElapsedSec = resumeStartedMs != null ? Math.max(0, Math.floor((Date.now() - resumeStartedMs) / 1000)) : null;
@@ -2237,7 +2241,7 @@ export function InterviewPage() {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg font-mono text-sm font-semibold bg-[var(--surface1)] text-[var(--text)]">
               <Clock size={16} /> {formatTimer(elapsedSeconds)}
             </div>
-            {interviewSecondsLeft != null && (
+            {!isL2Interview && interviewSecondsLeft != null && (
               <div
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono text-xs font-semibold ${
                   interviewSecondsLeft <= 60
