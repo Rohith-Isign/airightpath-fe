@@ -27,6 +27,8 @@ export const STRINGS = {
 
   /** The candidate's "My Interviews" list. */
   myInterviews: {
+    loadFailed: 'Could not refresh your interviews. Please try again.',
+    retry: 'Try again',
     title: 'My Interviews',
     emptyTitle: 'No interviews scheduled',
     emptyBody: 'You will see your interviews here once they are assigned.',

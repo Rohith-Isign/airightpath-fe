@@ -1,3 +1,4 @@
+import { detectWrittenAnswer } from "@/utils/interview-question.utils";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { interviewWsService } from "@/services/interview-ws.service";
@@ -274,19 +275,8 @@ export function useVoiceInterview() {
   // Processing timeout ref — ensures UI never gets stuck in 'processing' state
   const processingTimeoutRef = useRef<number | null>(null);
 
-  // Detect and clean question type tags from AI text
-  const detectAndCleanCodingTag = useCallback(
-    (text: string): { cleanText: string; isCoding: boolean } => {
-      const tagRegex = /\[(CODING|THEORY|NON-TECH)\]\s*/i;
-      const match = text.match(tagRegex);
-      const cleanText = text.replace(tagRegex, "").trim();
-      // The code editor opens only for the model's [CODING] tag. Guessing from the wording opened it for
-      // questions meant to be answered aloud.
-      const isCoding = !!match && match[1].toUpperCase() === "CODING";
-      return { cleanText, isCoding };
-    },
-    [],
-  );
+  // Explicit writing requests also open the editor when a model omits or mistypes the tag.
+  const detectAndCleanCodingTag = detectWrittenAnswer;
 
   /**
    * Publish to one of this interview's destinations.

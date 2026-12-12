@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createRefreshRunner } from '@/utils/refresh-request.utils';
 
 /**
  * Runs `refresh` every `intervalMs` while the tab is visible, and straight away when the tab becomes visible or
@@ -7,7 +8,7 @@ import { useEffect, useRef } from 'react';
  * For lists and counts that something else changes — an admin sending an exam or booking an interview — so a
  * candidate who is already looking at the screen sees it without reloading. A hidden tab does not poll.
  */
-export function useBackgroundRefresh(refresh: () => void, intervalMs: number, enabled = true): void {
+export function useBackgroundRefresh(refresh: () => void | Promise<void>, intervalMs: number, enabled = true): void {
   // Always the latest closure, without restarting the timer whenever the caller re-renders.
   const latest = useRef(refresh);
   latest.current = refresh;
@@ -15,8 +16,9 @@ export function useBackgroundRefresh(refresh: () => void, intervalMs: number, en
   useEffect(() => {
     if (!enabled) return;
 
+    const refreshOnce = createRefreshRunner(() => latest.current());
     const run = () => {
-      if (document.visibilityState === 'visible') latest.current();
+      if (document.visibilityState === 'visible') void refreshOnce();
     };
     const timer = window.setInterval(run, intervalMs);
     document.addEventListener('visibilitychange', run);

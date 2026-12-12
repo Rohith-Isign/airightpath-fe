@@ -123,6 +123,7 @@ export function InterviewPage() {
   const questionTimerRef = useRef<{ incrementSkipCounter: () => void } | null>(null);
   /** "Time is up" on a coding question: send the notepad, or take a little more time. */
   const [codingTimeUpOpen, setCodingTimeUpOpen] = useState(false);
+  const [fullQuestionOpen, setFullQuestionOpen] = useState(false);
   const [codingTimeUpSeconds, setCodingTimeUpSeconds] = useState<number>(
     APP_CONFIG.INTERVIEW_CODING_TIME_UP_PROMPT_SECONDS,
   );
@@ -1905,10 +1906,6 @@ export function InterviewPage() {
   const interviewRoundLabel =
     interview.roundLabel ??
     (interview.round ? INTERVIEW_ROUND_LABELS[interview.round] : undefined);
-  const questionCountLabel = STRINGS.candidateInterview.topBar.questionsShort(
-    voiceInterview.questionsAsked,
-  );
-
   const wordTokens = activeInterviewerEntry
     ? (activeInterviewerEntry.content.match(/\S+\s*/g) ?? [])
     : [];
@@ -1928,7 +1925,7 @@ export function InterviewPage() {
   const isRevealingWords = isWordGated && visibleWordCount < wordTokens.length;
 
   const currentQuestionCard = (
-    <div className="w-full max-w-2xl mx-auto space-y-2.5">
+    <div className={showCodingWorkspace ? 'w-full min-w-0 space-y-2.5' : 'w-full min-w-0 max-w-2xl mx-auto space-y-2.5'}>
       {latestSystemNotice && (
         <div
           role="alert"
@@ -1964,9 +1961,11 @@ export function InterviewPage() {
               {isBotSpeaking && <Volume2 size={12} className="text-indigo-500 animate-pulse" />}
               <span>{voiceInterview.interviewerName}</span>
             </span>
-            <span className="text-[11px] font-medium text-[var(--textTertiary)]">
-              {questionCountLabel}
-            </span>
+            <button type="button" onClick={() => setFullQuestionOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-[var(--textSecondary)] hover:bg-[var(--surface2)]"
+              aria-label="View full question">
+              <Maximize size={14} /> View full question
+            </button>
           </div>
           {isWordGated && visibleWordCount === 0 ? (
             <div className="flex items-center gap-2 py-1 text-sm text-[var(--textSecondary)]">
@@ -1974,7 +1973,7 @@ export function InterviewPage() {
               <span>Speaking...</span>
             </div>
           ) : (
-            <p className="max-h-36 sm:max-h-44 overflow-y-auto text-sm sm:text-base leading-relaxed text-[var(--text)] whitespace-pre-wrap">
+            <p className="text-sm sm:text-base leading-relaxed text-[var(--text)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
               {displayedQuestionText}
               {isRevealingWords && (
                 <span
@@ -1997,6 +1996,12 @@ export function InterviewPage() {
     // sidebar, and with it the camera preview and the warning count, off the
     // bottom of the screen with no way to reach them.
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[var(--background)] flex flex-col">
+      <Modal isOpen={fullQuestionOpen} onClose={() => setFullQuestionOpen(false)}
+        title="Interview question" size="xl" contained={false}>
+        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-base leading-relaxed text-[var(--text)]">
+          {displayedQuestionText || 'The interviewer is speaking...'}
+        </p>
+      </Modal>
       {/* Connectivity / Reconnecting banner */}
       {(!voiceInterview.isOnline || (voiceInterview.hasEverConnected && !voiceInterview.isWsConnected))
         && voiceInterview.state !== 'completed' && !postCompletionStep && (
@@ -2237,7 +2242,6 @@ export function InterviewPage() {
             <div className="flex items-center gap-1">
               {voiceInterview.isWsConnected ? <Wifi size={14} className="text-emerald-500" /> : <WifiOff size={14} className="text-red-500" />}
             </div>
-            <span className="text-xs text-[var(--textSecondary)]">{STRINGS.candidateInterview.topBar.questionsShort(voiceInterview.questionsAsked)}</span>
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg font-mono text-sm font-semibold bg-[var(--surface1)] text-[var(--text)]">
               <Clock size={16} /> {formatTimer(elapsedSeconds)}
             </div>
@@ -2313,6 +2317,11 @@ export function InterviewPage() {
                 <Send size={14} /> <span className="hidden sm:inline">{STRINGS.candidateInterview.chat.submitCode}</span>
               </button>
             )}
+            <button type="button" onClick={() => setFullQuestionOpen(true)}
+              className="flex items-center gap-1.5 rounded-lg bg-[var(--surface1)] px-2.5 py-1.5 text-sm text-[var(--textSecondary)] hover:bg-[var(--surface2)]"
+              aria-label="View full question" title="View full question">
+              <Maximize size={14} /><span className="hidden sm:inline">Question</span>
+            </button>
             <button
               onClick={() => setShowRules(true)}
               className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-[var(--surface1)] text-[var(--textSecondary)] hover:bg-[var(--surface2)] hover:text-[var(--text)] text-sm font-medium transition-colors"
@@ -2361,20 +2370,20 @@ export function InterviewPage() {
                   layout="inline"
                   interviewerName={voiceInterview.interviewerName}
                   roundLabel={interviewRoundLabel}
-                  questionCountLabel={questionCountLabel}
                   statusLabel={botStatusLabel}
                   statusHint={botStatusHint}
                 />
               </div>
 
               {/* Current coding question + code editor */}
-              <div className="relative flex-1 min-h-[16rem] max-h-[58dvh] lg:max-h-none lg:min-h-0 overflow-y-auto p-3 sm:p-5 space-y-3">
+              <div className="relative flex-1 min-h-[16rem] lg:min-h-0 overflow-y-auto p-3 sm:p-5 space-y-3">
                 {currentQuestionCard}
                 <div
                   ref={codingSectionRef}
                   className="min-w-0 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-2 sm:p-3"
                 >
                   <CodingEditor
+                    question={displayedQuestionText}
                     code={voiceInterview.codeContent}
                     onCodeChange={voiceInterview.setCodeContent}
                     disabled={voiceInterview.state === 'processing'}
@@ -2407,7 +2416,6 @@ export function InterviewPage() {
                   layout="stacked"
                   interviewerName={voiceInterview.interviewerName}
                   roundLabel={interviewRoundLabel}
-                  questionCountLabel={questionCountLabel}
                   statusLabel={botStatusLabel}
                   statusHint={botStatusHint}
                 />
@@ -2418,7 +2426,7 @@ export function InterviewPage() {
 
           {/* Voice controls: sticky at the bottom middle of the interview column */}
           {voiceInterview.state !== 'completed' && !postCompletionStep && (
-            <div className="sticky bottom-0 z-10 lg:static mt-auto flex-shrink-0 border-t border-[var(--border)] bg-[var(--cardBg)] px-3 py-3 sm:px-4 sm:py-3.5">
+            <div className="relative z-10 mt-auto flex-shrink-0 lg:max-h-[48dvh] lg:overflow-y-auto border-t border-[var(--border)] bg-[var(--cardBg)] px-3 py-3 sm:px-4 sm:py-3.5">
               {voiceInterview.pendingAnswer && (
                 <div className="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200">

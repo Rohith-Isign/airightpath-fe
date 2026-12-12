@@ -1,17 +1,13 @@
 import { STRINGS } from '@/constants/strings';
-import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Video, Play, Calendar, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
-import { useAuth } from '@/contexts/AuthContext';
-import { interviewService } from '@/services/interview.service';
+import { usePendingInterviews } from '@/contexts/PendingInterviewsContext';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ROUTES } from '@/config/routes';
 import { formatDate } from '@/utils/format.utils';
 import { isNotAttended } from '@/utils/interview-standing.utils';
-import { useBackgroundRefresh } from '@/hooks/useBackgroundRefresh';
-import { CANDIDATE_REFRESH_MS } from '@/config/refresh.config';
 import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
 import type { InterviewSchedule } from '@/types/interview.types';
 
@@ -23,38 +19,8 @@ function opensLater(interview: InterviewSchedule): boolean {
 }
 
 export function InterviewListPage() {
-  const { user } = useAuth();
+  const { interviews, loading, failed, refresh } = usePendingInterviews();
   const navigate = useNavigate();
-
-  const [interviews, setInterviews] = useState<InterviewSchedule[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function fetchInterviews() {
-      if (!user?.email) return;
-      setLoading(true);
-      try {
-        const res = await interviewService.getActiveInterviews(user.email);
-        setInterviews(res.data ?? []);
-      } catch {
-        // Error toast auto-handled by interceptor
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchInterviews();
-  }, [user?.email]);
-
-  // Quietly re-read the list, so an interview an admin books while this page is open appears without a reload.
-  useBackgroundRefresh(async () => {
-    if (!user?.email) return;
-    try {
-      const res = await interviewService.getActiveInterviews(user.email, { silent: true });
-      setInterviews(res.data ?? []);
-    } catch {
-      // Keep what is on screen.
-    }
-  }, CANDIDATE_REFRESH_MS);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -82,7 +48,7 @@ export function InterviewListPage() {
     }
   };
 
-  if (loading) {
+  if (loading && interviews.length === 0) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <Loader2 className="w-8 h-8 animate-spin text-[var(--primary)]" />
@@ -94,7 +60,14 @@ export function InterviewListPage() {
     <div className="space-y-6">
       <h1 className="text-3xl font-bold text-[var(--text)]">{STRINGS.myInterviews.title}</h1>
 
-      {interviews.length === 0 ? (
+      {failed && (
+        <div role="alert" className="space-y-2">
+          <p>{STRINGS.myInterviews.loadFailed}</p>
+          <Button onClick={() => void refresh()} disabled={loading}>{STRINGS.myInterviews.retry}</Button>
+        </div>
+      )}
+
+      {interviews.length === 0 && !failed ? (
         <div className="text-center py-16">
           <Video className="w-12 h-12 mx-auto text-[var(--textTertiary)] mb-4" />
           <p className="text-lg font-medium text-[var(--text)]">{STRINGS.myInterviews.emptyTitle}</p>
