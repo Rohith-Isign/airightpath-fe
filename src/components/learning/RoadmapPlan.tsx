@@ -8,6 +8,7 @@ import {
   Circle,
   CircleDot,
   Flag,
+  Flame,
   Lock,
   MessageCircle,
   Minus,
@@ -300,6 +301,13 @@ export function RoadmapPlan({
         onTutorial={openTutorial}
         onFinal={onFinal}
       />
+      <HighFocus
+        rows={rows}
+        standings={standings}
+        attempted={attempted}
+        onOpenTopic={onOpenTopic}
+        onTutorial={openTutorial}
+      />
       {standings.length > 0 && <SkillStanding standings={standings} rounds={attempted} />}
       <Journey
         rows={rows}
@@ -341,6 +349,181 @@ function PageTitle({ plan, attempted, right }: { plan: LearningPlan; attempted: 
       </div>
       {right}
     </div>
+  );
+}
+
+// ── High-focus topics ───────────────────────────────────────────────────────
+
+interface FocusPick {
+  key: string;
+  title: string;
+  skill: string;
+  priority: 'HIGH' | 'MEDIUM' | 'LOW';
+  /** "Scored 38 in L2 · target 70", from the candidate's own results. */
+  why: string;
+  evidence: string | null;
+  started: boolean;
+  minutes: number;
+  open: () => void;
+}
+
+const FOCUS_SHOWN = 6;
+
+const PRIORITY_STYLE: Record<FocusPick['priority'], { bar: string; chip: string; label: string }> = {
+  HIGH: {
+    bar: 'bg-[var(--error)]',
+    chip: 'bg-[var(--error)]/10 text-[var(--error)]',
+    label: 'High focus',
+  },
+  MEDIUM: {
+    bar: 'bg-[var(--warning)]',
+    chip: 'bg-[var(--warning)]/15 text-[var(--warning)]',
+    label: 'Focus',
+  },
+  LOW: {
+    bar: 'bg-[var(--primary)]',
+    chip: 'bg-[var(--primary)]/10 text-[var(--primary)]',
+    label: 'Polish',
+  },
+};
+
+/** Where the skill scored lowest, in words: "Scored 38 in L2 · target 70". */
+function scoreLine(standing: Standing | undefined, baseline: number | null | undefined) {
+  if (standing) {
+    const seen = ROUNDS.filter((r) => standing.scores[r] != null);
+    if (seen.length > 0) {
+      const low = seen.reduce((a, b) => ((standing.scores[a] as number) <= (standing.scores[b] as number) ? a : b));
+      return `Scored ${standing.scores[low]} in ${low} · target ${standing.target}`;
+    }
+    if (standing.label === 'Not tested') return 'Not tested yet · the role needs it';
+  }
+  return baseline != null ? `Scored ${baseline} · target 70` : 'Came up in your results';
+}
+
+/**
+ * The few topics this candidate must do first, picked from their own results:
+ * every unfinished interview lesson ranked by the gap's priority, then the lowest
+ * score, then roadmap order. Chapters the results suggested fill the list when
+ * there are few lessons. Two candidates with different answers get different picks.
+ */
+function HighFocus({
+  rows,
+  standings,
+  attempted,
+  onOpenTopic,
+  onTutorial,
+}: {
+  rows: SkillRow[];
+  standings: Standing[];
+  attempted: Round[];
+  onOpenTopic: (id: string) => void;
+  onTutorial: (subjectKey: string, topicKey?: string) => void;
+}) {
+  const picks = useMemo<FocusPick[]>(() => {
+    const standingOf = (name: string) => standings.find((s) => s.name.toLowerCase() === name.toLowerCase());
+    const rank = { HIGH: 0, MEDIUM: 1, LOW: 2 } as const;
+    const lessons = rows
+      .flatMap((r) => r.topics)
+      .filter((t) => t.status !== 'COMPLETED')
+      .sort(
+        (a, b) =>
+          rank[a.priority] - rank[b.priority] ||
+          (a.baselineScore ?? 101) - (b.baselineScore ?? 101) ||
+          a.position - b.position,
+      )
+      .map((t): FocusPick => ({
+        key: `t:${t.id}`,
+        title: t.title,
+        skill: t.skillName,
+        priority: t.priority,
+        why: scoreLine(standingOf(t.skillName), t.baselineScore),
+        evidence: t.evidence?.trim() || null,
+        started: t.status === 'IN_PROGRESS',
+        minutes: t.estimatedMinutes || 30,
+        open: () => onOpenTopic(t.id),
+      }));
+    const chapters = rows.flatMap((r) =>
+      r.link
+        ? (r.link.path ?? [])
+            .filter((c) => c.suggested && !c.mastered)
+            .map((c): FocusPick => ({
+              key: `c:${r.link!.subjectKey}:${c.topicKey}`,
+              title: c.title,
+              skill: r.name,
+              priority: r.gap?.priority ?? 'MEDIUM',
+              why: scoreLine(standingOf(r.name), r.gap?.currentScore),
+              evidence: null,
+              started: false,
+              minutes: CHAPTER_MINUTES,
+              open: () => onTutorial(r.link!.subjectKey, c.topicKey),
+            }))
+        : [],
+    );
+    return [...lessons, ...chapters].slice(0, FOCUS_SHOWN);
+  }, [rows, standings, onOpenTopic, onTutorial]);
+
+  if (picks.length === 0) return null;
+  const high = picks.filter((p) => p.priority === 'HIGH').length;
+  const from = attempted.length > 0 ? attempted.map((r) => r.key).join(', ') : 'your results';
+
+  return (
+    <section
+      aria-labelledby="high-focus-title"
+      className="rounded-2xl border border-[var(--error)]/25 bg-[color-mix(in_srgb,var(--error)_4%,var(--background))] p-4 sm:p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 id="high-focus-title" className="flex items-center gap-2 text-lg font-bold text-[var(--text)]">
+            <Flame size={18} className="text-[var(--error)]" />
+            Your high-focus topics
+          </h3>
+          <p className="mt-0.5 text-sm text-[var(--textSecondary)]">
+            Picked from your {from} answers — these are where you lost the most marks. Do them before anything else.
+          </p>
+        </div>
+        {high > 0 && (
+          <span className="rounded-full bg-[var(--error)]/10 px-3 py-1 text-xs font-bold text-[var(--error)]">
+            {high} high priority
+          </span>
+        )}
+      </div>
+
+      <ol className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {picks.map((p, i) => {
+          const style = PRIORITY_STYLE[p.priority];
+          return (
+            <li key={p.key}>
+              <button
+                type="button"
+                onClick={p.open}
+                className="group relative flex h-full w-full flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 pl-4 text-left transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-md"
+              >
+                <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${style.bar}`} />
+                <span className="flex items-center justify-between gap-2">
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${style.chip}`}
+                  >
+                    #{i + 1} · {style.label}
+                  </span>
+                  <span className="text-xs text-[var(--textTertiary,var(--textSecondary))]">~{p.minutes} min</span>
+                </span>
+                <span className="mt-2 line-clamp-2 text-sm font-semibold text-[var(--text)]">{p.title}</span>
+                <span className="mt-1 text-xs text-[var(--textSecondary)]">
+                  <span className="font-medium text-[var(--text)]">{p.skill}</span> · {p.why}
+                </span>
+                {p.evidence && (
+                  <span className="mt-1.5 line-clamp-2 text-xs italic text-[var(--textSecondary)]">“{p.evidence}”</span>
+                )}
+                <span className="mt-auto flex items-center gap-1 pt-2 text-xs font-semibold text-[var(--primary)]">
+                  {p.started ? 'Continue' : 'Start'}
+                  <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
@@ -771,7 +954,8 @@ function weekRange(row: SkillRow) {
 
 function FocusTag() {
   return (
-    <span className="ml-1.5 inline-block rounded-md bg-[var(--warning)]/15 px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wide text-[var(--warning)]">
+    <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-md bg-[var(--error)]/10 px-1.5 py-0.5 align-middle text-[10px] font-bold uppercase tracking-wide text-[var(--error)]">
+      <Flame size={10} aria-hidden />
       Focus
     </span>
   );

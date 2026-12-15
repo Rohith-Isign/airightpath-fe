@@ -1139,8 +1139,8 @@ function LessonLayout({
 }) {
   const lessons = plan.topics.filter((t) => t.skillName === topic.skillName);
   const menu = (
-    <nav className="border-b border-[var(--border)] py-3" aria-label={`${topic.skillName} lessons`}>
-      <p className="px-4 pb-2 text-sm font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
+    <nav className="pb-3" aria-label={`${topic.skillName} lessons`}>
+      <p className="tutorial-menu-bg sticky top-0 z-10 px-4 pb-2 pt-3 text-sm font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
         From your interview
       </p>
       {lessons.map((t) => (
@@ -1185,6 +1185,7 @@ function LessonLayout({
           onSkillMap={onRoadmap}
           lessonsMenu={menu}
           content={content}
+          scrollKey={topic.id}
         />
       ) : (
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">

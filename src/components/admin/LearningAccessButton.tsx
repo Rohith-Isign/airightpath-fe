@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, LifeBuoy, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  BookOpenCheck,
+  Check,
+  ChevronDown,
+  Eye,
+  GraduationCap,
+  LifeBuoy,
+  Loader2,
+  Plus,
+  ShieldCheck,
+  Sprout,
+  Target,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
@@ -24,22 +37,30 @@ const STATUSES: SupportStatus[] = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED'
 
 type LevelKey = keyof ResultVisibility;
 const LEVEL_KEYS: LevelKey[] = ['l1', 'l2', 'l3', 'l4'];
-const LEVEL_TITLE: Record<LevelKey, string> = {
-  l1: `L1 – ${STAGE_LEVELS[0].title}`,
-  l2: `L2 – ${STAGE_LEVELS[1].title}`,
-  l3: `L3 – ${STAGE_LEVELS[2].title}`,
-  l4: `L4 – ${STAGE_LEVELS[3].title}`,
+const LEVEL_NAME: Record<LevelKey, string> = {
+  l1: STAGE_LEVELS[0].title,
+  l2: STAGE_LEVELS[1].title,
+  l3: STAGE_LEVELS[2].title,
+  l4: STAGE_LEVELS[3].title,
 };
 
 type PlanKey = 'learnEnabled' | 'growEnabled' | 'careerEnabled';
+/** What each switch opens, in the words the candidate's screens use. Matches the server's tier checks. */
 const PLANS: { key: PlanKey; label: string; hint: string }[] = [
-  { key: 'learnEnabled', label: 'Learn', hint: 'Lessons, AI tutor, practice and topic tests for weak skills.' },
-  { key: 'growEnabled', label: 'Grow', hint: 'Structured improvement roadmap with reassessment.' },
+  {
+    key: 'learnEnabled',
+    label: 'Learn',
+    hint: 'My interview roadmap, lessons, topic tests and Job-ready skills.',
+  },
+  { key: 'growEnabled', label: 'Grow', hint: 'AI professor sessions and communication practice.' },
   { key: 'careerEnabled', label: 'Career', hint: 'Career guidance, resume help and support requests.' },
 ];
 
 const NONE: ResultVisibility = { l1: false, l2: false, l3: false, l4: false };
 const ALL: ResultVisibility = { l1: true, l2: true, l3: true, l4: true };
+
+const SELECT_CLASS =
+  'rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:outline-none';
 
 interface Draft {
   learnEnabled: boolean;
@@ -49,6 +70,15 @@ interface Draft {
   expiresOn: string;
   note: string;
 }
+
+const EMPTY_DRAFT: Draft = {
+  learnEnabled: false,
+  growEnabled: false,
+  careerEnabled: false,
+  results: NONE,
+  expiresOn: '',
+  note: '',
+};
 
 function draftFrom(access: ModuleEntitlement): Draft {
   return {
@@ -61,6 +91,44 @@ function draftFrom(access: ModuleEntitlement): Draft {
   };
 }
 
+const sameDraft = (a: Draft, b: Draft) =>
+  a.learnEnabled === b.learnEnabled &&
+  a.growEnabled === b.growEnabled &&
+  a.careerEnabled === b.careerEnabled &&
+  a.expiresOn === b.expiresOn &&
+  a.note.trim() === b.note.trim() &&
+  LEVEL_KEYS.every((k) => a.results[k] === b.results[k]);
+
+const levelsShown = (r: ResultVisibility) => LEVEL_KEYS.filter((k) => r[k]).map((k) => k.toUpperCase());
+
+/** "L1–L4 results" / "L1, L2 results" / null. */
+function levelsText(r: ResultVisibility) {
+  const shown = levelsShown(r);
+  if (shown.length === 0) return null;
+  if (shown.length === 4) return 'L1–L4 results';
+  return `${shown.join(', ')} result${shown.length === 1 ? '' : 's'}`;
+}
+
+/** The two ways a candidate can be set up to learn. */
+type Mode = 'results' | 'scratch';
+
+function modeOf(d: Draft): Mode | null {
+  if (!d.learnEnabled) return null;
+  return levelsShown(d.results).length > 0 ? 'results' : 'scratch';
+}
+
+/** What the candidate will see with these settings, in their own screen names. */
+function candidateGets(d: Draft, hasResults: boolean) {
+  const out: string[] = [];
+  if (d.learnEnabled && hasResults && levelsShown(d.results).length > 0) out.push('Interview roadmap');
+  if (d.learnEnabled) out.push('Job-ready skills');
+  if (d.growEnabled) out.push('AI professor & communication');
+  if (d.careerEnabled) out.push('Career support');
+  const levels = levelsText(d.results);
+  if (levels) out.push(levels);
+  return out;
+}
+
 interface LearningAccessButtonProps {
   candidateEmail: string;
   candidateName: string;
@@ -71,6 +139,11 @@ interface LearningAccessButtonProps {
  * Admin Panel → User Management → Manage Access.
  *
  * Business rules:
+ * - Two ways to set a candidate up, one click each:
+ *   "From their results" releases every level and opens Learn + Grow, so the
+ *   roadmap is built from what their interviews found weak; "From scratch" opens
+ *   Learn + Grow without releasing results, so they start with Job-ready skills.
+ *   The second works for candidates with no results at all.
  * - Result visibility: each level (L1–L4) is released to the candidate separately.
  *   A job override can show or hide a level for that one job; a level left on
  *   "inherit" follows the candidate setting.
@@ -89,7 +162,7 @@ export function LearningAccessButton({ candidateEmail, candidateName, className 
       <Button
         variant="outline"
         size="sm"
-        className={className}
+        className={`whitespace-nowrap ${className ?? ''}`}
         leftIcon={<ShieldCheck size={14} />}
         onClick={() => setOpen(true)}
       >
@@ -120,15 +193,10 @@ function ManageAccessDialog({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [current, setCurrent] = useState<ModuleEntitlement | null>(null);
-  const [draft, setDraft] = useState<Draft>({
-    learnEnabled: false,
-    growEnabled: false,
-    careerEnabled: false,
-    results: NONE,
-    expiresOn: '',
-    note: '',
-  });
+  const [saved, setSaved] = useState<Draft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [overrides, setOverrides] = useState<JobResultVisibility[]>([]);
+  const [savedOverrides, setSavedOverrides] = useState<JobResultVisibility[]>([]);
   const [jobs, setJobs] = useState<JobOption[]>([]);
   const [requests, setRequests] = useState<CareerSupportRequest[]>([]);
 
@@ -141,43 +209,52 @@ function ManageAccessDialog({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const [view, support] = await Promise.all([
-          learningService.admin.getAccess(candidateEmail),
-          learningService.admin.getSupportRequests(candidateEmail),
-        ]);
-        if (cancelled) return;
-        setCurrent(view.access);
-        setDraft(draftFrom(view.access));
-        setOverrides(view.jobOverrides);
-        setJobs(view.jobs);
-        setRequests(support);
-      } catch (err) {
-        if (!cancelled) fail(err, 'Could not load access settings.');
-      } finally {
-        if (!cancelled) setLoading(false);
+      // Both requests at once; support requests failing must not hide the access settings.
+      const [view, support] = await Promise.allSettled([
+        learningService.admin.getAccess(candidateEmail),
+        learningService.admin.getSupportRequests(candidateEmail),
+      ]);
+      if (cancelled) return;
+      if (view.status === 'fulfilled') {
+        const d = draftFrom(view.value.access);
+        setCurrent(view.value.access);
+        setSaved(d);
+        setDraft(d);
+        setOverrides(view.value.jobOverrides);
+        setSavedOverrides(view.value.jobOverrides);
+        setJobs(view.value.jobs);
+      } else {
+        fail(view.reason, 'Could not load access settings.');
       }
+      if (support.status === 'fulfilled') setRequests(support.value);
+      setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
   }, [candidateEmail, fail]);
 
+  const hasResults = jobs.length > 0;
   const anyPlan = draft.learnEnabled || draft.growEnabled || draft.careerEnabled;
-  const setAll = (on: boolean) =>
-    setDraft((d) => ({
-      ...d,
-      learnEnabled: on,
-      growEnabled: on,
-      careerEnabled: on,
-      results: on ? ALL : NONE,
-    }));
+  const mode = modeOf(draft);
+  const gets = candidateGets(draft, hasResults);
 
   /** Drop overrides that change nothing, so "inherit everywhere" is not stored. */
-  const effectiveOverrides = useMemo(
-    () => overrides.filter((o) => LEVEL_KEYS.some((k) => o[k] !== null)),
-    [overrides],
-  );
+  const effectiveOverrides = useMemo(() => overrides.filter((o) => LEVEL_KEYS.some((k) => o[k] !== null)), [overrides]);
+  const dirty =
+    !sameDraft(draft, saved) ||
+    JSON.stringify(effectiveOverrides) !==
+      JSON.stringify(savedOverrides.filter((o) => LEVEL_KEYS.some((k) => o[k] !== null)));
+
+  const choose = (m: Mode) =>
+    setDraft((d) => ({
+      ...d,
+      learnEnabled: true,
+      growEnabled: true,
+      results: m === 'results' ? ALL : NONE,
+    }));
+  const removeAll = () =>
+    setDraft((d) => ({ ...d, learnEnabled: false, growEnabled: false, careerEnabled: false, results: NONE }));
 
   const save = async () => {
     setSaving(true);
@@ -210,23 +287,26 @@ function ManageAccessDialog({
       isOpen
       onClose={onClose}
       size="xl"
-      title={`Manage Access — ${candidateName}`}
+      title="Manage learning access"
       footer={
-        <div className="flex flex-wrap justify-between gap-2">
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setAll(true)} disabled={loading}>
-              Enable All
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setAll(false)} disabled={loading}>
-              Disable All
-            </Button>
-          </div>
-          <div className="flex gap-2">
+        <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 text-xs text-[var(--textSecondary)]">
+            {loading ? (
+              'Loading…'
+            ) : gets.length > 0 ? (
+              <>
+                <span className="font-semibold text-[var(--text)]">Candidate will get:</span> {gets.join(' · ')}
+              </>
+            ) : (
+              <span className="font-semibold text-[var(--error)]">Candidate will have no learning access.</span>
+            )}
+          </p>
+          <div className="flex shrink-0 gap-2">
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={save} isLoading={saving} disabled={loading}>
-              Save Changes
+            <Button onClick={save} isLoading={saving} disabled={loading || !dirty}>
+              {dirty ? 'Save changes' : 'No changes'}
             </Button>
           </div>
         </div>
@@ -238,38 +318,109 @@ function ManageAccessDialog({
         </div>
       ) : (
         <div className="space-y-6">
-          <p className="text-sm text-[var(--textSecondary)]">
-            {candidateEmail}
-            {current?.expired && ' · previous plan access expired'}
-            {current?.updatedBy && ` · last changed by ${current.updatedBy}`}
-          </p>
+          <CandidateCard
+            name={candidateName}
+            email={candidateEmail}
+            jobs={jobs}
+            current={current}
+            savedGets={candidateGets(saved, hasResults)}
+          />
 
-          <Section title="Assessment Result Visibility" hint="Levels the candidate can see on their Results page.">
-            {LEVEL_KEYS.map((k) => (
-              <CheckRow
-                key={k}
-                label={LEVEL_TITLE[k]}
-                checked={draft.results[k]}
-                onChange={(v) => setDraft((d) => ({ ...d, results: { ...d.results, [k]: v } }))}
+          <Step n={1} title="How should this candidate learn?">
+            <div className="grid gap-3 md:grid-cols-2">
+              <ModeCard
+                icon={<Target size={18} />}
+                title="From their interview results"
+                tag={hasResults ? 'Recommended' : undefined}
+                active={mode === 'results'}
+                disabled={!hasResults}
+                disabledText="Needs at least one scored assessment or interview."
+                points={[
+                  'Releases L1–L4 results to the candidate',
+                  'Opens My interview roadmap: high-focus topics from their weak answers',
+                  'Lessons, topic tests and a final test per job',
+                ]}
+                onChoose={() => choose('results')}
               />
-            ))}
-          </Section>
+              <ModeCard
+                icon={<Sprout size={18} />}
+                title="Learn from scratch"
+                tag={!hasResults ? 'Recommended' : undefined}
+                active={mode === 'scratch'}
+                points={[
+                  'No results needed and none are released',
+                  'Opens Job-ready skills: every subject from Basics → Advanced',
+                  'Practice questions, chapter tests and the AI professor',
+                ]}
+                onChoose={() => choose('scratch')}
+              />
+            </div>
+            {mode === null && (
+              <p className="text-xs text-[var(--textSecondary)]">
+                Pick one to turn learning on, or set each switch yourself below.
+              </p>
+            )}
+          </Step>
 
-          <Section title="Learning Plan Access" hint="Each plan is switched on separately.">
-            {PLANS.map((p) => (
-              <CheckRow
-                key={p.key}
-                label={p.label}
-                hint={p.hint}
-                checked={draft[p.key]}
-                onChange={(v) => setDraft((d) => ({ ...d, [p.key]: v }))}
-              />
-            ))}
+          <Step n={2} title="Fine-tune (optional)">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-semibold text-[var(--text)]">Results the candidate can see</p>
+                  <div className="flex gap-2 text-xs">
+                    <button
+                      type="button"
+                      className="font-medium text-[var(--primary)] hover:underline"
+                      onClick={() => setDraft((d) => ({ ...d, results: ALL }))}
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      className="font-medium text-[var(--textSecondary)] hover:underline"
+                      onClick={() => setDraft((d) => ({ ...d, results: NONE }))}
+                    >
+                      None
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {LEVEL_KEYS.map((k) => (
+                    <Toggle
+                      key={k}
+                      label={k.toUpperCase()}
+                      hint={LEVEL_NAME[k]}
+                      checked={draft.results[k]}
+                      onChange={(v) => setDraft((d) => ({ ...d, results: { ...d.results, [k]: v } }))}
+                    />
+                  ))}
+                </div>
+                {!hasResults && (
+                  <p className="text-xs text-[var(--textSecondary)]">
+                    No scored results yet. Levels switched on here show as soon as a result is scored.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-[var(--text)]">Modules</p>
+                {PLANS.map((p) => (
+                  <Toggle
+                    key={p.key}
+                    label={p.label}
+                    hint={p.hint}
+                    checked={draft[p.key]}
+                    onChange={(v) => setDraft((d) => ({ ...d, [p.key]: v }))}
+                  />
+                ))}
+              </div>
+            </div>
+
             {anyPlan && (
-              <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
                 <Input
                   type="date"
-                  label="Plan access ends on (optional)"
+                  label="Access ends on (optional)"
                   min={today}
                   value={draft.expiresOn}
                   onChange={(e) => setDraft((d) => ({ ...d, expiresOn: e.target.value }))}
@@ -285,17 +436,29 @@ function ManageAccessDialog({
                 />
               </div>
             )}
-          </Section>
+            {(anyPlan || levelsShown(draft.results).length > 0) && (
+              <button
+                type="button"
+                onClick={removeAll}
+                className="text-xs font-medium text-[var(--error)] hover:underline"
+              >
+                Remove all access
+              </button>
+            )}
+          </Step>
 
-          <JobOverrides jobs={jobs} overrides={overrides} onChange={setOverrides} />
-
-          <PreviewPanel
-            candidateEmail={candidateEmail}
-            jobs={jobs}
-            results={draft.results}
-            overrides={effectiveOverrides}
-            onError={fail}
-          />
+          {hasResults && (
+            <Advanced count={effectiveOverrides.length}>
+              <JobOverrides jobs={jobs} overrides={overrides} onChange={setOverrides} />
+              <PreviewPanel
+                candidateEmail={candidateEmail}
+                jobs={jobs}
+                results={draft.results}
+                overrides={effectiveOverrides}
+                onError={fail}
+              />
+            </Advanced>
+          )}
 
           <SupportRequests
             requests={requests}
@@ -309,17 +472,149 @@ function ManageAccessDialog({
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+/** Who this is, whether they have results, and what they have today. */
+function CandidateCard({
+  name,
+  email,
+  jobs,
+  current,
+  savedGets,
+}: {
+  name: string;
+  email: string;
+  jobs: JobOption[];
+  current: ModuleEntitlement | null;
+  savedGets: string[];
+}) {
+  const initials =
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase())
+      .join('') || '?';
   return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-semibold text-[var(--text)]">{title}</legend>
-      {hint && <p className="text-xs text-[var(--textSecondary)]">{hint}</p>}
-      <div className="space-y-2 pt-1">{children}</div>
-    </fieldset>
+    <div className="rounded-2xl border border-[var(--border)] bg-[color-mix(in_srgb,var(--primary)_4%,var(--background))] p-4">
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-sm font-bold text-white">
+          {initials}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-base font-bold text-[var(--text)]">{name}</p>
+          <p className="truncate text-xs text-[var(--textSecondary)]">{email}</p>
+        </div>
+        {jobs.length > 0 ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success)]/12 px-3 py-1 text-xs font-semibold text-[var(--success)]">
+            <BookOpenCheck size={13} /> Has results · {jobs.length} job{jobs.length === 1 ? '' : 's'}
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning)]/15 px-3 py-1 text-xs font-semibold text-[var(--warning)]">
+            <GraduationCap size={13} /> No results yet
+          </span>
+        )}
+      </div>
+
+      {jobs.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {jobs.map((j) => (
+            <span
+              key={j.jobPrefix}
+              className="rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 text-xs text-[var(--text)]"
+            >
+              {j.jobTitle}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <p className="mt-3 text-xs text-[var(--textSecondary)]">
+        <span className="font-semibold text-[var(--text)]">Today: </span>
+        {savedGets.length > 0 ? savedGets.join(' · ') : 'no learning access'}
+        {current?.expiresAt && !current.expired && ` · ends ${current.expiresAt.slice(0, 10)}`}
+        {current?.expired && ' · access expired'}
+        {current?.updatedBy && ` · last changed by ${current.updatedBy}`}
+      </p>
+    </div>
   );
 }
 
-function CheckRow({
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--primary)] text-xs font-bold text-white">
+          {n}
+        </span>
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function ModeCard({
+  icon,
+  title,
+  tag,
+  points,
+  active,
+  disabled,
+  disabledText,
+  onChoose,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  tag?: string;
+  points: string[];
+  active: boolean;
+  disabled?: boolean;
+  disabledText?: string;
+  onChoose: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onChoose}
+      disabled={disabled}
+      aria-pressed={active}
+      className={`relative flex h-full flex-col rounded-xl border-2 p-4 text-left transition ${
+        active
+          ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_7%,var(--background))]'
+          : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]/60'
+      } disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-[var(--border)]`}
+    >
+      <span className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+          <span className="text-[var(--primary)]">{icon}</span>
+          {title}
+        </span>
+        {active ? (
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary)] text-white">
+            <Check size={13} />
+          </span>
+        ) : (
+          tag && (
+            <span className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--primary)]">
+              {tag}
+            </span>
+          )
+        )}
+      </span>
+      <ul className="mt-2 space-y-1">
+        {points.map((p) => (
+          <li key={p} className="flex gap-1.5 text-xs text-[var(--textSecondary)]">
+            <Check size={12} className="mt-0.5 shrink-0 text-[var(--primary)]" />
+            {p}
+          </li>
+        ))}
+      </ul>
+      {disabled && disabledText && <p className="mt-2 text-xs font-medium text-[var(--warning)]">{disabledText}</p>}
+    </button>
+  );
+}
+
+/** A switch row: the whole row toggles, the state is visible without reading the box. */
+function Toggle({
   label,
   hint,
   checked,
@@ -332,16 +627,64 @@ function CheckRow({
 }) {
   return (
     <label
-      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
-        checked ? 'border-[var(--primary)] bg-[var(--surfaceHover)]' : 'border-[var(--border)] hover:bg-[var(--surfaceHover)]'
+      className={`flex cursor-pointer items-center gap-3 rounded-xl border p-2.5 transition ${
+        checked
+          ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_6%,var(--background))]'
+          : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]/50'
       }`}
     >
-      <input type="checkbox" className="mt-1" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span>
+      <input type="checkbox" className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span
+        aria-hidden
+        className={`relative h-5 w-9 shrink-0 rounded-full transition peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--primary)] ${
+          checked ? 'bg-[var(--primary)]' : 'bg-[var(--border)]'
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${checked ? 'left-[18px]' : 'left-0.5'}`}
+        />
+      </span>
+      <span className="min-w-0">
         <span className="block text-sm font-medium text-[var(--text)]">{label}</span>
         {hint && <span className="block text-xs text-[var(--textSecondary)]">{hint}</span>}
       </span>
     </label>
+  );
+}
+
+/** Per-job overrides and the preview: needed rarely, so folded away. */
+function Advanced({ count, children }: { count: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(count > 0);
+  return (
+    <section className="rounded-xl border border-[var(--border)]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+      >
+        <span className="text-sm font-semibold text-[var(--text)]">
+          Advanced: per-job visibility and preview
+          {count > 0 && (
+            <span className="ml-2 text-xs font-medium text-[var(--primary)]">
+              {count} override{count === 1 ? '' : 's'}
+            </span>
+          )}
+        </span>
+        <ChevronDown size={16} className={`text-[var(--textSecondary)] transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="space-y-6 border-t border-[var(--border)] p-4">{children}</div>}
+    </section>
+  );
+}
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold text-[var(--text)]">{title}</legend>
+      {hint && <p className="text-xs text-[var(--textSecondary)]">{hint}</p>}
+      <div className="space-y-2 pt-1">{children}</div>
+    </fieldset>
   );
 }
 
@@ -364,7 +707,10 @@ function JobOverrides({
   const add = () => {
     const job = jobs.find((j) => j.jobPrefix === pick);
     if (!job) return;
-    onChange([...overrides, { jobPrefix: job.jobPrefix, jobTitle: job.jobTitle, l1: null, l2: null, l3: null, l4: null }]);
+    onChange([
+      ...overrides,
+      { jobPrefix: job.jobPrefix, jobTitle: job.jobTitle, l1: null, l2: null, l3: null, l4: null },
+    ]);
     setPick('');
   };
   const set = (prefix: string, k: LevelKey, v: boolean | null) =>
@@ -391,10 +737,8 @@ function JobOverrides({
                 {k.toUpperCase()}
                 <select
                   value={o[k] === null ? 'inherit' : o[k] ? 'show' : 'hide'}
-                  onChange={(e) =>
-                    set(o.jobPrefix, k, e.target.value === 'inherit' ? null : e.target.value === 'show')
-                  }
-                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm text-[var(--text)]"
+                  onChange={(e) => set(o.jobPrefix, k, e.target.value === 'inherit' ? null : e.target.value === 'show')}
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-sm text-[var(--text)]"
                 >
                   <option value="inherit">Inherit</option>
                   <option value="show">Show</option>
@@ -411,7 +755,7 @@ function JobOverrides({
             aria-label="Job to override"
             value={pick}
             onChange={(e) => setPick(e.target.value)}
-            className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
+            className={`flex-1 ${SELECT_CLASS}`}
           >
             <option value="">Select a job…</option>
             {available.map((j) => (
@@ -459,7 +803,9 @@ function PreviewPanel({
   const run = async () => {
     setBusy(true);
     try {
-      setPreview(await learningService.admin.previewAccess(candidateEmail, { results, jobOverrides: overrides, jobPrefix }));
+      setPreview(
+        await learningService.admin.previewAccess(candidateEmail, { results, jobOverrides: overrides, jobPrefix }),
+      );
     } catch (err) {
       onError(err, 'Could not build the preview.');
     } finally {
@@ -474,7 +820,7 @@ function PreviewPanel({
           aria-label="Job to preview"
           value={jobPrefix}
           onChange={(e) => setJobPrefix(e.target.value)}
-          className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
+          className={`flex-1 ${SELECT_CLASS}`}
         >
           {jobs.map((j) => (
             <option key={j.jobPrefix} value={j.jobPrefix}>
@@ -611,7 +957,7 @@ function SupportRequestRow({
           aria-label="Request status"
           value={status}
           onChange={(e) => setStatus(e.target.value as SupportStatus)}
-          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
+          className={SELECT_CLASS}
         >
           {STATUSES.map((s) => (
             <option key={s} value={s}>
@@ -624,7 +970,7 @@ function SupportRequestRow({
           value={assignee}
           onChange={(e) => setAssignee(e.target.value)}
           placeholder="Assigned to (email)"
-          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
+          className={SELECT_CLASS}
         />
       </div>
       <textarea
@@ -633,7 +979,7 @@ function SupportRequestRow({
         value={followUp}
         onChange={(e) => setFollowUp(e.target.value)}
         placeholder="Follow-up shown to the candidate"
-        className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
+        className={`w-full ${SELECT_CLASS}`}
       />
       <div className="flex justify-end">
         <Button size="sm" variant="outline" isLoading={saving} onClick={save}>

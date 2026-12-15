@@ -325,12 +325,12 @@ export function UserListPage() {
               <Table className="table-fixed">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[20%]">Name</TableHead>
-                    <TableHead className="w-[26%]">Email</TableHead>
-                    <TableHead className="w-[14%]">Mobile</TableHead>
-                    <TableHead className="w-[14%]">Role</TableHead>
-                    <TableHead className="w-[11%]">Status</TableHead>
-                    <TableHead className="w-[15%]">Actions</TableHead>
+                    <TableHead className="w-[18%]">Name</TableHead>
+                    <TableHead className="w-[24%]">Email</TableHead>
+                    <TableHead className="w-[13%]">Mobile</TableHead>
+                    <TableHead className="w-[13%]">Role</TableHead>
+                    <TableHead className="w-[10%]">Status</TableHead>
+                    <TableHead className="w-[170px] min-w-[170px]">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -357,12 +357,13 @@ export function UserListPage() {
                           opens a confirmation, and it should not also swap the
                           details panel out from under it. */}
                       <TableCell className="align-top" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex flex-col items-start gap-2">
+                        <div className="flex w-full flex-col items-stretch gap-2">
                           {canChangeStatus ? (
                             <ToggleStatusButton
                               user={user}
                               isToggling={togglingEmail === user.email}
                               onClick={() => setConfirmUser(user)}
+                              className="w-full"
                             />
                           ) : (
                             !showLearning(user) && (
@@ -373,6 +374,7 @@ export function UserListPage() {
                             <LearningAccessButton
                               candidateEmail={user.email}
                               candidateName={`${user.firstName} ${user.lastName}`}
+                              className="w-full"
                             />
                           )}
                         </div>
