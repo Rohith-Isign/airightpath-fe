@@ -1,4 +1,4 @@
-
+// ci-cd pipeline
 name: RightPath Frontend Staging CI
 
 on:
