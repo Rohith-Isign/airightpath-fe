@@ -278,6 +278,11 @@ export interface PracticeSubmissionResult {
 export interface LearningDashboard {
   access: ModuleEntitlement;
   jobs: LearningJob[];
+  /**
+   * Jobs with scored results the administrator has not released to the candidate yet.
+   * A count only; absent on an older server.
+   */
+  jobsAwaitingRelease?: number;
   topicsTotal: number;
   topicsCompleted: number;
   topicsInProgress: number;

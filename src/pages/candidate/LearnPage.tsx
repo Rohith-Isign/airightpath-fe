@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
   CheckCircle2,
+  Hourglass,
   Loader2,
   ArrowRight,
   BookMarked,
@@ -83,20 +84,34 @@ interface JobData {
 export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningModuleTab }) {
   const module = initialPlan;
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedJob = searchParams.get('jobPrefix');
   const topicId = searchParams.get('topic');
   const showFinal = searchParams.get('view') === 'final';
   /** A tutorial chapter opened inside the roadmap's skill view (?skill=Java&chapter=java-oop). */
   const chapterKey = searchParams.get('chapter');
-  const learnSection: LearnSection =
-    searchParams.get('section') === 'roadmap' || topicId || showFinal ? 'roadmap' : 'skills';
+  const sectionParam = searchParams.get('section');
+  /**
+   * Learn's section is its path: /learn is the hub that offers the two, and each
+   * opens at its own address. Older ?section= links still land in the right place.
+   */
+  const pathSection: LearnSection | null =
+    location.pathname === ROUTES.CANDIDATE.LEARN_ROADMAP
+      ? 'roadmap'
+      : location.pathname === ROUTES.CANDIDATE.LEARN_SKILLS
+        ? 'skills'
+        : sectionParam === 'roadmap' || sectionParam === 'skills'
+          ? sectionParam
+          : null;
 
   // 1. Who am I, what can I use, which jobs have results.
   const dash = useCachedLoad('learn:dashboard', learningService.getDashboard);
   // The skill map is requested together with the dashboard, not after it.
   useEffect(() => {
-    if (learnSection === 'skills') prefetchCached('practice:hub', learningService.practice.getHub, 5_000);
+    if (searchParams.get('section') !== 'roadmap') {
+      prefetchCached('practice:hub', learningService.practice.getHub, 5_000);
+    }
     // only on arrival
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -107,7 +122,12 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     if (requestedJob && jobs.some((j) => j.jobPrefix === requestedJob)) return requestedJob;
     return jobs[0]?.jobPrefix ?? null;
   }, [jobs, requestedJob]);
+  /** Which section is open; the hub renders when none is. */
+  const learnSection: LearnSection = pathSection ?? (topicId || showFinal ? 'roadmap' : 'skills');
+  const onHub = module === 'learn' && pathSection === null && !topicId && !showFinal;
   const learnOn = Boolean(access?.learnEnabled);
+  /** Jobs with results the administrator has not released yet: shown as a wait, not as "no results". */
+  const awaitingRelease = dashboard?.jobsAwaitingRelease ?? 0;
   const growOn = Boolean(access?.growEnabled);
   const careerOn = Boolean(access?.careerEnabled);
   // Learn needs the roadmap only in its roadmap tab; Grow always coaches on the roadmap's topics.
@@ -192,8 +212,10 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const openSection = (section: LearnSection) => {
     const next = new URLSearchParams();
     if (jobPrefix && section === 'roadmap') next.set('jobPrefix', jobPrefix);
-    next.set('section', section);
-    setSearchParams(next);
+    navigate({
+      pathname: section === 'roadmap' ? ROUTES.CANDIDATE.LEARN_ROADMAP : ROUTES.CANDIDATE.LEARN_SKILLS,
+      search: next.toString(),
+    });
   };
 
   /** Opens a topic (or Home with null), clearing the other views, like a chapter link. */
@@ -251,12 +273,18 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     );
   }
 
+  // A section the hub opened carries its own title, so the module heading would
+  // only repeat it; the breadcrumb above is what leads back.
+  const showModuleHeader = module !== 'learn' || onHub;
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold text-[var(--text)]">{MODULE_HEADER[module].title}</h1>
-        <p className="text-sm text-[var(--textSecondary)]">{MODULE_HEADER[module].text}</p>
-      </div>
+      {showModuleHeader && (
+        <div className="flex flex-col gap-1">
+          <h1 className="text-3xl font-bold text-[var(--text)]">{MODULE_HEADER[module].title}</h1>
+          <p className="text-sm text-[var(--textSecondary)]">{MODULE_HEADER[module].text}</p>
+        </div>
+      )}
 
       {module !== 'learn' ? (
         <PlanModule
@@ -278,12 +306,22 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
         />
       ) : !learnOn ? (
         <LockedModule requiredTier="LEARN" />
+      ) : onHub ? (
+        <LearnHub hasResults={jobs.length > 0} awaitingRelease={awaitingRelease} onOpen={openSection} />
       ) : (
         <>
-          <LearnSections section={learnSection} onChange={openSection} hasResults={jobs.length > 0} />
-
           {learnSection === 'skills' ? (
             <JobReadySkills />
+          ) : jobs.length === 0 && awaitingRelease > 0 ? (
+            <EmptyState
+              icon={<Hourglass size={48} />}
+              title="Your results are waiting to be released"
+              description={`You have completed ${awaitingRelease === 1 ? 'an assessment or interview' : `assessments or interviews for ${awaitingRelease} jobs`}, but the results have not been released to you yet. Your administrator decides when they are shared. As soon as they are, your roadmap is built here from them — lessons on exactly the skills to improve. Until then, keep practising with Job-ready skills.`}
+              action={{
+                label: 'Practise Job-ready skills',
+                onClick: () => openSection('skills'),
+              }}
+            />
           ) : jobs.length === 0 ? (
             <EmptyState
               icon={<Sparkles size={48} />}
@@ -721,7 +759,7 @@ function Roadmap({
       ) : !showFinal && !selectedTopic && !activeSkill ? (
         // The overview: the full-width journey. The subject bar and chapter menu appear inside a lesson.
         <div className="space-y-6">
-          {(jobPicker || plan.outdated) && (
+          {plan.outdated && (
             <div className="flex flex-wrap items-center justify-end gap-3">
               {plan.outdated && (
                 <div className="flex flex-1 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2 text-sm text-[var(--warning)] dark:border-[var(--warning)]/40 dark:bg-[var(--warning)]/10 dark:text-[var(--warning)]">
@@ -737,13 +775,13 @@ function Roadmap({
                   </Button>
                 </div>
               )}
-              {jobPicker}
             </div>
           )}
           <RoadmapPlan
             plan={plan}
             report={report}
             links={links}
+            headerRight={jobPicker}
             onOpenTopic={openTopic}
             onOpenChapter={(skill, chapter) => openSkill(skill, chapter ?? null)}
             onFinal={openFinal}
@@ -805,66 +843,73 @@ function Roadmap({
 type LearnSection = 'skills' | 'roadmap';
 
 /**
- * Learn's two sections as the page's main tabs. Job-ready skills works for
- * everyone, freshers included; the interview roadmap needs released results.
+ * Learn's front door: the two things it offers, and nothing else. The content of
+ * each opens at its own address, so the candidate chooses before they read.
  */
-function LearnSections({
-  section,
-  onChange,
+function LearnHub({
   hasResults,
+  awaitingRelease,
+  onOpen,
 }: {
-  section: LearnSection;
-  onChange: (s: LearnSection) => void;
   hasResults: boolean;
+  awaitingRelease: number;
+  onOpen: (s: LearnSection) => void;
 }) {
-  const tabs: {
+  const waiting = !hasResults && awaitingRelease > 0;
+  const cards: {
     key: LearnSection;
     label: string;
     hint: string;
+    body: string;
+    cta: string;
     icon: ReactElement;
   }[] = [
+    {
+      key: 'roadmap',
+      label: 'My interview roadmap',
+      hint: hasResults
+        ? 'Built from your own results'
+        : waiting
+          ? 'Waiting for your results to be released'
+          : 'Opens once your results are released',
+      body: hasResults
+        ? 'See how each interview round went, which skills are rising or falling, and the step-by-step plan to clear the round you are working towards.'
+        : waiting
+          ? 'Your results are in, but your administrator has not released them to you yet. Your roadmap is built the moment they are.'
+          : 'Once an assessment or interview of yours has been scored and released, your plan appears here — lessons on exactly the skills you missed.',
+      cta: hasResults ? 'Open my roadmap' : waiting ? 'See the status' : 'See what it covers',
+      icon: <MapIcon size={22} />,
+    },
     {
       key: 'skills',
       label: 'Job-ready skills',
       hint: 'Tutorials + practice, Basic → Advanced',
-      icon: <Target size={16} />,
-    },
-    {
-      key: 'roadmap',
-      label: 'My interview roadmap',
-      hint: hasResults ? 'Lessons on the skills you missed' : 'Opens once your results are released',
-      icon: <MapIcon size={16} />,
+      body: 'Every skill companies hire freshers on: Java, DSA, SQL, aptitude and CS fundamentals. Read it, run the code, then practise. No results needed.',
+      cta: 'Start learning',
+      icon: <Target size={22} />,
     },
   ];
   return (
-    <div
-      className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border)]"
-      role="tablist"
-      aria-label="Learn sections"
-    >
-      {tabs.map((t) => {
-        const active = section === t.key;
-        return (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(t.key)}
-            className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-left transition ${
-              active
-                ? 'border-[var(--primary)] text-[var(--primary)]'
-                : 'border-transparent text-[var(--textSecondary)] hover:text-[var(--text)]'
-            }`}
-          >
-            {t.icon}
-            <span>
-              <span className="block text-sm font-semibold">{t.label}</span>
-              <span className="hidden text-xs font-normal text-[var(--textSecondary)] sm:block">{t.hint}</span>
-            </span>
-          </button>
-        );
-      })}
+    <div className="grid gap-4 sm:grid-cols-2">
+      {cards.map((c) => (
+        <button
+          key={c.key}
+          type="button"
+          onClick={() => onOpen(c.key)}
+          className="group flex h-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
+            {c.icon}
+          </span>
+          <span className="mt-4 text-lg font-bold text-[var(--text)]">{c.label}</span>
+          <span className="mt-0.5 text-xs font-semibold uppercase tracking-wide text-[var(--primary)]">{c.hint}</span>
+          <span className="mt-3 flex-1 text-sm leading-relaxed text-[var(--textSecondary)]">{c.body}</span>
+          <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[var(--primary)]">
+            {c.cta}
+            <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
+          </span>
+        </button>
+      ))}
     </div>
   );
 }

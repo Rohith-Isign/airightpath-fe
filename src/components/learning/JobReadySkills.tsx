@@ -49,7 +49,7 @@ const FULL_STACK_PATH: { label: string; keys: string[] }[] = [
  *    from Basic to Advanced, to read with runnable examples, then practise with
  *    the candidate's own MCQs and verified coding problems.
  * 4. Totals show what has been solved and where to continue.
- * The open skill and topic live in the URL (?section=skills&subject=java&ptopic=…).
+ * The open skill and topic live in the URL (/candidate/learn/skills?subject=java&ptopic=…).
  */
 export function JobReadySkills() {
   const [params, setParams] = useSearchParams();
