@@ -129,6 +129,14 @@ export interface EvidenceSource {
   humanReviewed: boolean;
 }
 
+/** One skill's score in one released round, so the roadmap can show its trend. */
+export interface SkillRoundScore {
+  skillName: string;
+  /** e.g. L1_CODING, L2_TECHNICAL, L3_ADVANCED_TECHNICAL. */
+  stage: string;
+  score: number;
+}
+
 export interface SkillGapReport {
   jobPrefix: string;
   jobTitle: string;
@@ -138,6 +146,8 @@ export interface SkillGapReport {
   sources: EvidenceSource[];
   /** Levels released to the candidate for this job (e.g. ["L1","L2"]); only these are shown. */
   visibleLevels: string[];
+  /** Every assessed (skill, round, score). Absent on reports from an older server. */
+  roundScores?: SkillRoundScore[];
   disclaimer: string;
 }
 
@@ -364,12 +374,7 @@ export interface ReassessmentGenerated {
   questions: ReassessmentQuestion[];
 }
 
-export type SupportCategory =
-  | 'RESUME_REVIEW'
-  | 'MOCK_INTERVIEW'
-  | 'CAREER_GUIDANCE'
-  | 'JOB_REFERRAL'
-  | 'OTHER';
+export type SupportCategory = 'RESUME_REVIEW' | 'MOCK_INTERVIEW' | 'CAREER_GUIDANCE' | 'JOB_REFERRAL' | 'OTHER';
 
 export type SupportStatus = 'OPEN' | 'ASSIGNED' | 'IN_PROGRESS' | 'RESOLVED';
 

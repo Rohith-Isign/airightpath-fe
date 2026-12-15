@@ -13,7 +13,10 @@ import {
   Lock,
   MapPin,
   MessageCircle,
+  Minus,
   Rocket,
+  TrendingDown,
+  TrendingUp,
   Trophy,
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
@@ -32,6 +35,131 @@ const STAGES: {
   { stage: 'INTERMEDIATE', level: 'INTERMEDIATE', title: 'Intermediate', hint: 'Using it to build and solve problems' },
   { stage: 'ADVANCED', level: 'ADVANCED', title: 'Advanced', hint: 'What makes you stand out in technical rounds' },
 ];
+
+/** The interview rounds, in the order a candidate attempts them. */
+const ROUNDS = ['L1', 'L2', 'L3', 'L4'] as const;
+type RoundKey = (typeof ROUNDS)[number];
+
+const ROUND_META: Record<RoundKey, { name: string; what: string }> = {
+  L1: { name: 'Online assessment', what: 'Aptitude and coding' },
+  L2: { name: 'Technical interview', what: 'Your core skills, one to one' },
+  L3: { name: 'Advanced technical', what: 'Depth, design and problem solving' },
+  L4: { name: 'Managerial round', what: 'Ownership and communication' },
+};
+
+/** The round a gap-report stage belongs to: L1_CODING → L1, L3_ADVANCED_TECHNICAL → L3. */
+function roundOf(stage: string | null | undefined): RoundKey | null {
+  const key = (stage ?? '').slice(0, 2).toUpperCase();
+  return (ROUNDS as readonly string[]).includes(key) ? (key as RoundKey) : null;
+}
+
+interface Round {
+  key: RoundKey;
+  state: 'done' | 'next' | 'locked';
+  /** The round's overall score, averaged when it has several results (L1 has two). */
+  score: number | null;
+  completedAt: string | null;
+  /** Points gained or lost against the previous attempted round. */
+  delta: number | null;
+}
+
+/**
+ * The candidate's journey as the roadmap shows it: every round they have attempted
+ * and can see the result of, then the one they are working towards, then the rest.
+ * Built only from released evidence, so a withheld round never appears as attempted.
+ */
+function buildRounds(report: SkillGapReport | null): Round[] {
+  const byRound = new Map<RoundKey, { total: number; count: number; at: string | null }>();
+  for (const src of report?.sources ?? []) {
+    const key = roundOf(src.stage);
+    if (!key || src.overallScore == null) continue;
+    const cur = byRound.get(key) ?? { total: 0, count: 0, at: null };
+    cur.total += src.overallScore;
+    cur.count += 1;
+    if (src.completedAt && (!cur.at || src.completedAt > cur.at)) cur.at = src.completedAt;
+    byRound.set(key, cur);
+  }
+  let nextGiven = false;
+  let previous: number | null = null;
+  return ROUNDS.map((key): Round => {
+    const hit = byRound.get(key);
+    if (hit && hit.count > 0) {
+      const score = Math.round(hit.total / hit.count);
+      const delta = previous == null ? null : score - previous;
+      previous = score;
+      return { key, state: 'done', score, completedAt: hit.at, delta };
+    }
+    const state = nextGiven ? 'locked' : 'next';
+    nextGiven = true;
+    return { key, state, score: null, completedAt: null, delta: null };
+  });
+}
+
+/** One skill's readings across the rounds, for the standing table. */
+interface Standing {
+  name: string;
+  scores: Partial<Record<RoundKey, number>>;
+  target: number;
+  /** Change between the two most recent rounds that scored it. */
+  trend: number | null;
+  label: 'Fix first' | 'Improve' | 'Almost there' | 'Strong' | 'Not tested';
+}
+
+function buildStandings(report: SkillGapReport | null, order: string[]): Standing[] {
+  if (!report) return [];
+  const rows = new Map<string, Standing>();
+  const touch = (name: string, target: number): Standing => {
+    const k = name.toLowerCase();
+    let row = rows.get(k);
+    if (!row) {
+      row = { name, scores: {}, target, trend: null, label: 'Not tested' };
+      rows.set(k, row);
+    }
+    return row;
+  };
+
+  for (const gap of report.gaps) {
+    const row = touch(gap.skillName, gap.targetScore);
+    const score = gap.currentScore;
+    row.label =
+      gap.status === 'NOT_ASSESSED' || score == null
+        ? 'Not tested'
+        : gap.priority === 'HIGH' || score < 50
+          ? 'Fix first'
+          : score >= gap.targetScore - 5
+            ? 'Almost there'
+            : 'Improve';
+  }
+  for (const strength of report.strengths) {
+    touch(strength.skillName, 70).label = 'Strong';
+  }
+  for (const rs of report.roundScores ?? []) {
+    const key = roundOf(rs.stage);
+    if (!key) continue;
+    const row = touch(rs.skillName, 70);
+    // Several results in one round (L1 aptitude and coding): keep the lower reading,
+    // because that is the one the candidate has to lift.
+    const seen = row.scores[key];
+    row.scores[key] = seen == null ? rs.score : Math.min(seen, rs.score);
+  }
+
+  const list = [...rows.values()];
+  for (const row of list) {
+    const seen = ROUNDS.filter((r) => row.scores[r] != null);
+    if (seen.length >= 2) {
+      const last = row.scores[seen[seen.length - 1]] as number;
+      const before = row.scores[seen[seen.length - 2]] as number;
+      row.trend = last - before;
+    }
+  }
+  const rank = (l: Standing['label']) =>
+    l === 'Fix first' ? 0 : l === 'Improve' ? 1 : l === 'Almost there' ? 2 : l === 'Not tested' ? 3 : 4;
+  const placed = (name: string) => {
+    const i = order.findIndex((o) => o.toLowerCase() === name.toLowerCase());
+    return i === -1 ? order.length : i;
+  };
+  return list.sort((a, b) => rank(a.label) - rank(b.label) || placed(a.name) - placed(b.name));
+}
 
 /** Study pace the week estimates assume: about an hour a day. */
 const MINUTES_PER_WEEK = 7 * 60;
@@ -144,26 +272,42 @@ export function RoadmapPlan({
 
   const allDone = plan.progress.topicsTotal > 0 && plan.progress.topicsCompleted === plan.progress.topicsTotal;
   const totalMinutes = rows.reduce((m, r) => m + r.stages.reduce((n, s) => n + s.minutes, 0), 0);
+  const rounds = useMemo(() => buildRounds(report), [report]);
+  const standings = useMemo(
+    () =>
+      buildStandings(
+        report,
+        rows.map((r) => r.name),
+      ),
+    [report, rows],
+  );
+  const attempted = rounds.filter((r) => r.state === 'done');
+  const nextRound = rounds.find((r) => r.state === 'next') ?? null;
 
   return (
     <div className="space-y-8">
       <Header
         plan={plan}
         rows={rows}
+        attempted={attempted}
         allDone={allDone}
         totalMinutes={totalMinutes}
         onOpenTopic={onOpenTopic}
         onTutorial={openTutorial}
         onFinal={onFinal}
       />
+      {attempted.length > 0 && <RoundJourney rounds={rounds} />}
+      {standings.length > 0 && <SkillStanding standings={standings} rounds={attempted} />}
       <Journey
         rows={rows}
         allDone={allDone}
         plan={plan}
+        nextRound={nextRound}
         onOpenTopic={onOpenTopic}
         onTutorial={openTutorial}
         onFinal={onFinal}
       />
+      {attempted.length > 0 && <RoundNotes rounds={attempted} standings={standings} />}
     </div>
   );
 }
@@ -177,6 +321,7 @@ export function RoadmapPlan({
 function Header({
   plan,
   rows,
+  attempted,
   allDone,
   totalMinutes,
   onOpenTopic,
@@ -185,6 +330,8 @@ function Header({
 }: {
   plan: LearningPlan;
   rows: SkillRow[];
+  /** The rounds whose results this roadmap was built from. */
+  attempted: Round[];
   allDone: boolean;
   totalMinutes: number;
   onOpenTopic: (id: string) => void;
@@ -216,6 +363,12 @@ function Header({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <h2 className="text-xl font-bold text-[var(--text)]">Your upskill roadmap: {plan.jobTitle ?? 'your job'}</h2>
+          {attempted.length > 0 && (
+            <p className="mt-1 text-sm font-medium text-[var(--primary)]">
+              Built from your {attempted.map((r) => r.key).join(' and ')} result
+              {attempted.length === 1 ? '' : 's'}
+            </p>
+          )}
           <p className="mt-1 text-sm text-[var(--textSecondary)]">
             {rows.length} skill{rows.length === 1 ? '' : 's'} to improve ·{' '}
             {allDone ? 'all steps done' : `about ${weeks} week${weeks === 1 ? '' : 's'} at 1 hour a day`} ·{' '}
@@ -247,6 +400,250 @@ function Header({
   );
 }
 
+// ── Your interview journey ──────────────────────────────────────────────────
+
+function roundDate(iso: string | null) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? null
+    : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** The points a round moved against the one before it. */
+function Delta({ delta }: { delta: number }) {
+  if (delta === 0) {
+    return (
+      <span className="inline-flex items-center gap-0.5 text-sm font-semibold text-[var(--textSecondary)]">
+        <Minus size={14} /> 0
+      </span>
+    );
+  }
+  const up = delta > 0;
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 text-sm font-semibold ${
+        up ? 'text-[var(--primary)]' : 'text-[var(--warning)]'
+      }`}
+      title={`${up ? 'Up' : 'Down'} ${Math.abs(delta)} points on the round before`}
+    >
+      {up ? <TrendingUp size={14} /> : <TrendingDown size={14} />} {Math.abs(delta)}
+    </span>
+  );
+}
+
+/**
+ * Which rounds the candidate has attempted, what they scored, and what comes next.
+ * Only released results appear, so the strip grows as each level is released: a
+ * candidate who has done L1 sees one card filled, one marked next and the rest locked.
+ */
+function RoundJourney({ rounds }: { rounds: Round[] }) {
+  const latest = [...rounds].reverse().find((r) => r.state === 'done');
+  return (
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <h3 className="text-base font-bold text-[var(--text)]">Your interview journey</h3>
+      <p className="mt-1 text-sm text-[var(--textSecondary)]">
+        Everything below is built from these results. The roadmap updates each time a new round is released to you.
+      </p>
+      <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {rounds.map((round) => {
+          const meta = ROUND_META[round.key];
+          const isLatest = latest?.key === round.key;
+          const done = round.state === 'done';
+          return (
+            <li
+              key={round.key}
+              className={`rounded-xl p-4 ${
+                isLatest
+                  ? 'border-2 border-[var(--primary)] bg-[var(--surface)]'
+                  : done
+                    ? 'border border-[var(--primary)]/30 bg-[var(--primary)]/5'
+                    : round.state === 'next'
+                      ? 'border border-dashed border-[var(--border)] bg-[var(--surfaceHover)]/40'
+                      : 'border border-dashed border-[var(--border)] bg-[var(--surfaceHover)]/40 opacity-60'
+              }`}
+            >
+              <p
+                className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide ${
+                  done ? 'text-[var(--primary)]' : 'text-[var(--textSecondary)]'
+                }`}
+              >
+                {round.key} ·{' '}
+                {done ? (
+                  isLatest ? (
+                    'Latest'
+                  ) : (
+                    'Done'
+                  )
+                ) : round.state === 'next' ? (
+                  'Next'
+                ) : (
+                  <>
+                    <Lock size={11} /> Locked
+                  </>
+                )}
+              </p>
+              <p className="mt-1 truncate text-sm font-semibold text-[var(--text)]" title={meta.name}>
+                {meta.name}
+              </p>
+              {done ? (
+                <>
+                  <p className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-extrabold text-[var(--text)]">{round.score}%</span>
+                    {round.delta != null && <Delta delta={round.delta} />}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
+                    {meta.what}
+                    {roundDate(round.completedAt) ? ` · ${roundDate(round.completedAt)}` : ''}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-xs text-[var(--textSecondary)]">
+                  {meta.what}
+                  {round.state === 'next' ? ' · finish the steps below to be ready' : ''}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+// ── Where you stand, skill by skill ─────────────────────────────────────────
+
+const STANDING_STYLE: Record<Standing['label'], string> = {
+  'Fix first': 'bg-[var(--error)]/10 text-[var(--error)]',
+  Improve: 'bg-[var(--warning)]/10 text-[var(--warning)]',
+  'Almost there': 'bg-[var(--warning)]/10 text-[var(--warning)]',
+  Strong: 'bg-[var(--primary)]/10 text-[var(--primary)]',
+  'Not tested': 'bg-[var(--surfaceHover)] text-[var(--textSecondary)]',
+};
+
+/**
+ * Every skill's score in every round the candidate has attempted, so a skill that
+ * is slipping between rounds is impossible to miss. A skill a round never tested
+ * reads "not tested", which is not the same as scoring badly in it.
+ */
+function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: Round[] }) {
+  const target = standings[0]?.target ?? 70;
+  const columns = rounds.length > 0 ? rounds : [];
+  return (
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <h3 className="text-base font-bold text-[var(--text)]">Where you stand, skill by skill</h3>
+      <p className="mt-1 text-sm text-[var(--textSecondary)]">
+        Your score for each skill in {columns.length === 1 ? 'the round you attempted' : 'each round you attempted'}.
+        Target for this job: {target}%.
+      </p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[520px] border-collapse text-sm">
+          <thead>
+            <tr className="text-left text-xs font-semibold text-[var(--textSecondary)]">
+              <th className="px-3 py-2">Skill</th>
+              {columns.map((r) => (
+                <th key={r.key} className="px-3 py-2">
+                  {r.key}
+                </th>
+              ))}
+              {columns.length > 1 && <th className="px-3 py-2">Trend</th>}
+              <th className="px-3 py-2">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {standings.map((row) => (
+              <tr key={row.name} className="border-t border-[var(--border)]">
+                <td className="px-3 py-3 font-semibold capitalize text-[var(--text)]">{row.name}</td>
+                {columns.map((r) => {
+                  const score = row.scores[r.key];
+                  return (
+                    <td key={r.key} className="px-3 py-3">
+                      {score == null ? (
+                        <span className="text-xs text-[var(--textSecondary)]">not tested</span>
+                      ) : (
+                        <span className={score >= row.target ? 'font-semibold text-[var(--primary)]' : ''}>
+                          {score}%
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
+                {columns.length > 1 && (
+                  <td className="px-3 py-3">
+                    {row.trend == null ? (
+                      <span className="text-xs text-[var(--textSecondary)]">—</span>
+                    ) : (
+                      <Delta delta={row.trend} />
+                    )}
+                  </td>
+                )}
+                <td className="px-3 py-3">
+                  <span
+                    className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      STANDING_STYLE[row.label]
+                    }`}
+                  >
+                    {row.label}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// ── What each round told us ─────────────────────────────────────────────────
+
+/**
+ * Per round, the skills that round found strong and the ones it found weak. It is
+ * the candidate's answer to "why does my plan start here", read straight off the
+ * scores, with no interview feedback repeated back at them.
+ */
+function RoundNotes({ rounds, standings }: { rounds: Round[]; standings: Standing[] }) {
+  const notes = rounds.map((round) => {
+    const strong: string[] = [];
+    const weak: string[] = [];
+    for (const row of standings) {
+      const score = row.scores[round.key];
+      if (score == null) continue;
+      (score >= row.target ? strong : weak).push(row.name);
+    }
+    return { round, strong, weak };
+  });
+  if (notes.every((n) => n.strong.length === 0 && n.weak.length === 0)) return null;
+
+  return (
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <h3 className="text-base font-bold text-[var(--text)]">What each round told us</h3>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {notes.map(({ round, strong, weak }) => (
+          <div key={round.key} className="rounded-xl border border-[var(--border)] p-4">
+            <p className="text-sm font-bold text-[var(--text)]">
+              {round.key} · {ROUND_META[round.key].name} · {round.score}%
+            </p>
+            {strong.length > 0 && (
+              <p className="mt-2 text-sm capitalize text-[var(--primary)]">
+                <span className="font-semibold normal-case">Strong:</span> {strong.join(', ')}
+              </p>
+            )}
+            {weak.length > 0 && (
+              <p className="mt-1 text-sm capitalize text-[var(--error)]">
+                <span className="font-semibold normal-case">Needs work:</span> {weak.join(', ')}
+              </p>
+            )}
+            {strong.length === 0 && weak.length === 0 && (
+              <p className="mt-2 text-sm text-[var(--textSecondary)]">No skill was scored in this round.</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ── Journey ─────────────────────────────────────────────────────────────────
 
 function weekLabel(s: Stage) {
@@ -257,6 +654,7 @@ function Journey({
   rows,
   allDone,
   plan,
+  nextRound,
   onOpenTopic,
   onTutorial,
   onFinal,
@@ -264,6 +662,8 @@ function Journey({
   rows: SkillRow[];
   allDone: boolean;
   plan: LearningPlan;
+  /** The round this plan prepares them for, when one is left. */
+  nextRound: Round | null;
   onOpenTopic: (id: string) => void;
   onTutorial: (subjectKey: string, topicKey?: string) => void;
   onFinal: () => void;
@@ -271,7 +671,9 @@ function Journey({
   return (
     <section className="space-y-4">
       <div>
-        <h3 className="text-xl font-bold text-[var(--text)]">Your step-by-step plan</h3>
+        <h3 className="text-xl font-bold text-[var(--text)]">
+          Your step-by-step plan{nextRound ? ` to clear ${nextRound.key} ${ROUND_META[nextRound.key].name}` : ''}
+        </h3>
         <p className="text-sm text-[var(--textSecondary)]">
           Follow the steps in order, Basics → Intermediate → Advanced. In each step, learn the lessons, practise the
           chapters marked Focus, and pass the topic test.

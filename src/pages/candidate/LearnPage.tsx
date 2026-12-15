@@ -169,6 +169,23 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   );
 
   const selectedTopic = plan?.topics.find((t) => t.id === topicId) ?? null;
+
+  // A Job-ready skills chapter that is open: the chatbot becomes that chapter's tutor.
+  const openSubject = module === 'learn' && learnSection === 'skills' ? searchParams.get('subject') : null;
+  const openChapterKey = openSubject ? searchParams.get('ptopic') : null;
+  const { data: openSubjectView } = useCachedLoad(
+    openSubject && openChapterKey ? `practice:subject:${openSubject}` : null,
+    () => learningService.practice.getSubject(openSubject!),
+    60_000,
+  );
+  const chapterChat =
+    openSubject && openChapterKey && learnOn
+      ? {
+          subjectKey: openSubject,
+          topicKey: openChapterKey,
+          title: openSubjectView?.topics.find((t) => t.key === openChapterKey)?.title ?? 'This chapter',
+        }
+      : null;
   // The W3-style subject bar: the open topic's skill, or the one picked in ?skill, or Home (null).
   const activeSkill = selectedTopic?.skillName ?? (showFinal ? null : searchParams.get('skill'));
 
@@ -320,8 +337,10 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
       )}
 
       {/* The AI chatbot in the corner: topic tutor in an open lesson, results assistant elsewhere. */}
-      {jobPrefix && (
+      {(jobPrefix || chapterChat) && (
         <LearningChatbot
+          key={chapterChat ? 'chapter' : 'job'}
+          chapter={chapterChat}
           jobPrefix={jobPrefix}
           jobTitle={jobs.find((j) => j.jobPrefix === jobPrefix)?.jobTitle}
           topic={module === 'learn' && !showFinal ? selectedTopic : null}
