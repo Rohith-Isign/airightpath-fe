@@ -483,6 +483,9 @@ export function InterviewPreStartScreen({
                     type="button"
                     size="sm"
                     variant="outline"
+                    // Shut once Begin has been pressed: the real interview is starting, and a demo launched now
+                    // would navigate away from it half-started.
+                    disabled={starting}
                     onClick={() => setDemoSkipped(false)}
                   >
                     {STRINGS.preStart.demo.startButton}
@@ -494,6 +497,7 @@ export function InterviewPreStartScreen({
                     type="button"
                     variant={demoCompleted ? 'outline' : 'primary'}
                     leftIcon={<Sparkles size={16} />}
+                    disabled={starting}
                     onClick={onStartDemo}
                   >
                     {demoCompleted
@@ -504,6 +508,7 @@ export function InterviewPreStartScreen({
                     <Button
                       type="button"
                       variant="ghost"
+                      disabled={starting}
                       onClick={() => setDemoSkipped(true)}
                     >
                       {STRINGS.preStart.demo.skipButton}
