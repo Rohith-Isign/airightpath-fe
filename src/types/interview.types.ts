@@ -412,7 +412,7 @@ export interface ResponseCompleteMessage {
 // Voice evaluation types
 export interface VoiceEvaluationResult {
   overallScore: number;
-  recommendation: Recommendation;
+  recommendation: Recommendation | null;
   categoryScores: VoiceCategoryScore[];
   speechAnalysis: SpeechAnalysis;
   summary: string;
@@ -425,7 +425,7 @@ export interface VoiceEvaluationResult {
    * *candidate* sounded. The two being named alike is a trap: one is evidence
    * about the person, the other is a caveat on the machine's reading of them.
    */
-  confidence?: number;
+  confidence?: number | null;
   /** Whether a person should look at this before it is acted on. */
   needsHumanReview?: boolean;
   /** Why it was flagged. Empty when it was not. */

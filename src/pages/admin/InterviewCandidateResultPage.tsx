@@ -1,3 +1,4 @@
+import { withRecordedLevelEvidence } from '@/utils/interview-level-evidence.utils';
 import { STRINGS } from '@/constants/strings';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -574,8 +575,9 @@ function RoundSummaryCard({
   onOpen,
 }: Readonly<{ attempt: RoundAttempt; onOpen: () => void }>) {
   const { schedule, evaluation, attemptNumber, attemptCount } = attempt;
-  const resolved = evaluation ?? schedule.evaluation ?? null;
-  const score = resolved?.overallScore;
+  const stored = evaluation ?? schedule.evaluation ?? null;
+  const resolved = stored ? withRecordedLevelEvidence(stored, questionRows(attempt.transcript), schedule.round) : null;
+  const score = resolved?.evidenceLevel === 'INSUFFICIENT' ? undefined : resolved?.overallScore;
   const recommendation = resolved?.recommendation;
   const counts = transcriptCounts(attempt.transcript);
 
@@ -1111,8 +1113,8 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
     (entry: VoiceConversationEntryDTO) => setReviewed((prev) => new Map(prev).set(entry.id, entry)),
     [],
   );
-  const resolved = evaluation;
   const questions = useMemo(() => questionRows(transcript), [transcript]);
+  const resolved = useMemo(() => evaluation ? withRecordedLevelEvidence(evaluation, questions, schedule.round) : null, [evaluation, questions, schedule.round]);
   // Which question each answer belongs to, so the grader's note on it can sit under the answer.
   const answerNumbers = useMemo(() => answerQuestionNumbers(transcript), [transcript]);
   const notesByQuestion = useMemo(
@@ -1167,15 +1169,17 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
               <HiringVerdict evaluation={resolved} />
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4">
                 <h4 className="mb-2 text-sm font-semibold text-[var(--text)]">{STRINGS.candidateResult.overallAssessment}</h4>
-                <PerformanceRating
+                {resolved.evidenceLevel === 'INSUFFICIENT' ? (
+                  <p className="text-sm text-[var(--textSecondary)]">{resolved.resultReason ?? STRINGS.technicalReport.noDecision}</p>
+                ) : <PerformanceRating
                   score={resolved.overallScore}
                   reason={resolved.summary}
                   size="md"
                   showMeaning
                   failedLabel={resolved.meetsPassMark === false ? STRINGS.candidateResult.didNotPass : undefined}
-                />
+                />}
               </div>
-              <TechnicalDomainReport evaluation={resolved} rows={questions} />
+              <TechnicalDomainReport evaluation={resolved} rows={questions} round={schedule.round} />
               <div className="border-t border-[var(--border)] pt-4">
                 <SkillLevelMatrix evaluation={resolved} rows={questions} />
               </div>
@@ -1208,12 +1212,14 @@ function RoundDetailPanel({ round }: Readonly<{ round: RoundDetail }>) {
               <HiringVerdict evaluation={resolved} />
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4">
                 <h4 className="mb-2 text-sm font-semibold text-[var(--text)]">{STRINGS.candidateResult.overallAssessment}</h4>
-                <PerformanceRating
+                {resolved.evidenceLevel === 'INSUFFICIENT' ? (
+                  <p className="text-sm text-[var(--textSecondary)]">{resolved.resultReason ?? STRINGS.technicalReport.noDecision}</p>
+                ) : <PerformanceRating
                   score={resolved.overallScore}
                   reason={resolved.summary}
                   size="md"
                   showMeaning
-                />
+                />}
               </div>
               <div className="border-t border-[var(--border)] pt-4">
                 <AreaBreakdown evaluation={resolved} rows={questions} />

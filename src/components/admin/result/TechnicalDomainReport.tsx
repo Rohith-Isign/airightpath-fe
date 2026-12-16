@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { levelStats, demonstratedLevels, type LevelStat } from '@/utils/interview-level-evidence.utils';
 import { AlertTriangle, Check, CircleDashed } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { STRINGS } from '@/constants/strings';
@@ -7,7 +8,7 @@ import { AreaQuestions } from '@/components/admin/result/AreaQuestions';
 import { RadialScore } from '@/components/admin/result/ResultPrimitives';
 import { l2Category, toPercent } from '@/utils/l2-category.utils';
 import type { QuestionRow } from '@/utils/interview-questions.utils';
-import type { TechnicalLevel, VoiceCategoryScore, VoiceEvaluationResult } from '@/types/interview.types';
+import type { InterviewRound, TechnicalLevel, VoiceCategoryScore, VoiceEvaluationResult } from '@/types/interview.types';
 
 const T = STRINGS.technicalReport;
 
@@ -47,34 +48,6 @@ function confidenceLabel(confidence: number | null | undefined): string {
   return T.confidenceLow;
 }
 
-interface LevelStat {
-  /** Questions asked at this level. */
-  count: number;
-  answered: number;
-  /** Answers the server judged correct, out of those it judged at all. */
-  correct: number;
-  judged: number;
-  /** Average rating of the answers, as a percentage, or null when none was rated. */
-  percent: number | null;
-}
-
-/** For each level, what the given questions asked at it and how the answers to them were rated. */
-function levelStats(rows: QuestionRow[]): Record<Level, LevelStat> {
-  const stats = {} as Record<Level, LevelStat>;
-  LEVELS.forEach((level) => {
-    const atLevel = rows.filter((row) => row.level === level);
-    const scored = atLevel.map((row) => row.score).filter((score): score is number => score != null);
-    stats[level] = {
-      count: atLevel.length,
-      answered: atLevel.filter((row) => row.answered).length,
-      correct: atLevel.filter((row) => row.correct === true).length,
-      judged: atLevel.filter((row) => row.correct != null).length,
-      percent: scored.length ? Math.round((scored.reduce((sum, s) => sum + s, 0) / scored.length) * 10) : null,
-    };
-  });
-  return stats;
-}
-
 function toneFor(percent: number | null): string {
   if (percent == null) return 'text-[var(--textTertiary)]';
   if (percent >= 70) return 'text-[var(--success)]';
@@ -89,17 +62,17 @@ function barColor(percent: number | null): string {
   return 'var(--error)';
 }
 
-/** Four steps, filled up to the level reached. Reads at a glance in a list. */
-function LevelSteps({ level }: Readonly<{ level: TechnicalLevel | null | undefined }>) {
-  const reached = levelRank(level);
-  const label = level && level !== 'NONE' ? T.levelNames[level] : T.levelNames.NONE;
+/** Each step is filled only when answers at that level demonstrated it. */
+function LevelSteps({ rows }: Readonly<{ rows: QuestionRow[] }>) {
+  const demonstrated = demonstratedLevels(rows);
+  const label = demonstrated.map(level => T.levelNames[level]).join(", ") || T.levelNames.NONE;
   return (
     <div className="flex items-center gap-1" role="img" aria-label={`${T.highestLevel}: ${label}`}>
-      {LEVELS.map((name, index) => (
+      {LEVELS.map((name) => (
         <span
           key={name}
-          title={`${T.levelNames[name]}: ${index < reached ? T.reached : T.notReached}`}
-          className={`h-1.5 flex-1 rounded-full ${index < reached ? 'bg-[var(--primary)]' : 'bg-[var(--border)]'}`}
+          title={`${T.levelNames[name]}: ${demonstrated.includes(name) ? T.reached : T.notReached}`}
+          className={`h-1.5 flex-1 rounded-full ${demonstrated.includes(name) ? 'bg-[var(--primary)]' : 'bg-[var(--border)]'}`}
         />
       ))}
     </div>
@@ -164,11 +137,13 @@ function DomainRow({
   category,
   selected,
   onSelect,
+  rows,
   hasLevels,
 }: Readonly<{
   category: VoiceCategoryScore;
   selected: boolean;
   onSelect: () => void;
+  rows: QuestionRow[];
   hasLevels: boolean;
 }>) {
   const assessed = isAssessed(category);
@@ -211,7 +186,7 @@ function DomainRow({
       )}
       {assessed && hasLevels && (
         <div className="mt-2">
-          <LevelSteps level={category.highestLevel} />
+          <LevelSteps rows={rows.filter(row => (category.questionNumbers ?? []).includes(row.number))} />
         </div>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--textSecondary)]">
@@ -280,10 +255,10 @@ function DomainDetail({
             </div>
             <div className="space-y-2">
               <p className="text-sm font-semibold text-[var(--text)]">{T.levelPerformance}</p>
-              {LEVELS.map((level, index) => {
+              {LEVELS.map((level) => {
                 const stat = stats[level];
-                // Without per-question levels (an older interview) fall back to what is known: reached or not.
-                const shown = hasRowLevels ? stat.percent : index < reached ? percent : null;
+                // Only answers actually rated at this level earn a percentage.
+                const shown = stat.percent;
                 return (
                   <div key={level} className="grid grid-cols-[6.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-sm">
                     <span className="text-[var(--textSecondary)]">{T.levelNames[level]}</span>
@@ -307,8 +282,8 @@ function DomainDetail({
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">{T.levels}</p>
               <ol className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                {LEVELS.map((level, index) => {
-                  const filled = index < reached;
+                {LEVELS.map((level) => {
+                  const filled = demonstratedLevels(domainRows).includes(level);
                   const stat = stats[level];
                   return (
                     <li
@@ -385,7 +360,8 @@ type Tab = 'overall' | 'skills';
 export function TechnicalDomainReport({
   evaluation,
   rows,
-}: Readonly<{ evaluation: VoiceEvaluationResult; rows: QuestionRow[] }>) {
+  round = 'L2_TECHNICAL',
+}: Readonly<{ evaluation: VoiceEvaluationResult; rows: QuestionRow[]; round?: InterviewRound }>) {
   // Skill by skill (Java, Spring Boot, SQL…) when the grader scored skills, each showing the category it counts
   // towards; otherwise the scoring categories, as results graded before skills were scored have only those.
   const categories: VoiceCategoryScore[] = useMemo(
@@ -416,15 +392,15 @@ export function TechnicalDomainReport({
   const selected = ordered.find((c) => c.category === selectedName) ?? ordered[0];
 
   const assessedCount = categories.filter(isAssessed).length;
-  const hasLevels = categories.some((c) => c.highestLevel != null) || rows.some((row) => row.level != null);
-  const best = categories.reduce((top, c) => Math.max(top, levelRank(c.highestLevel)), 0);
+  const hasLevels = rows.some((row) => row.level != null);
+  const best = categories.reduce((top, category) => Math.max(top, levelRank(category.highestLevel)), 0);
   const bestLabel = best > 0 ? T.levelNames[LEVELS[best - 1]] : hasLevels ? T.levelNames.NONE : '—';
   const overallStats = useMemo(() => levelStats(rows), [rows]);
 
   const overallPercent = toPercent(evaluation.overallScore);
   // Falls back to the overall when the grader gave no assessed-only figure (older results): everything was
   // treated as tested there, so the two are the same number.
-  const technicalPercent = toPercent(evaluation.assessedScore ?? evaluation.overallScore);
+  const technicalPercent = toPercent(evaluation.evidenceLevel === 'INSUFFICIENT' ? evaluation.assessedScore : evaluation.assessedScore ?? evaluation.overallScore);
   const category = l2Category(overallPercent);
   // The server gives no pass or fail on too little evidence; the card must not read as a grade either.
   const tooShort = evaluation.evidenceLevel === 'INSUFFICIENT';
@@ -457,9 +433,11 @@ export function TechnicalDomainReport({
           className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4"
           title={evaluation.scoreBasis === 'JD_SKILLS' ? T.jdScoreHint : T.overallL2Hint}
         >
-          <RadialScore score={overallPercent ?? 0} size={124} stroke={11} label={T.overallShort} />
+          {tooShort ? (
+            <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-full border-8 border-[var(--border)] text-2xl text-[var(--textSecondary)]" aria-label="Overall score unavailable">&mdash;</div>
+          ) : <RadialScore score={overallPercent ?? 0} size={124} stroke={11} label={T.overallShort} />}
           <div className="min-w-0 space-y-1.5">
-            <p className="text-xs font-medium text-[var(--textSecondary)]">{tooShort ? T.partialScore : T.overallL2}</p>
+            <p className="text-xs font-medium text-[var(--textSecondary)]">{tooShort ? T.partialScore : round === 'L3_ADVANCED_TECHNICAL' ? 'Overall L3 score' : T.overallL2}</p>
             <Badge variant={category && !tooShort && !failed ? 'success' : 'warning'} size="md">
               {tooShort ? T.notEnoughToJudge : failed ? T.notSuitable : category ?? T.belowBands}
             </Badge>
@@ -478,9 +456,9 @@ export function TechnicalDomainReport({
             <SummaryLine label={T.highestLevel} value={bestLabel} />
             <SummaryLine label={T.skillsCovered} value={`${assessedCount} / ${categories.length}`} />
             <SummaryLine
-              label={T.coverage}
-              value={evaluation.coverage != null ? `${Math.round(evaluation.coverage * 100)}%` : '—'}
-              hint={T.coverageHint}
+              label="Skill coverage"
+              value={categories.length ? `${Math.round(assessedCount / categories.length * 100)}%` : '—'}
+              hint="Share of the listed skills with recorded assessment evidence"
             />
             <SummaryLine label={T.confidence} value={confidenceLabel(evaluation.confidence)} hint={T.confidenceHint} />
           </ul>
@@ -524,6 +502,7 @@ export function TechnicalDomainReport({
                   setTab('skills');
                 }}
                 hasLevels={hasLevels}
+                rows={rows}
               />
             ))}
           </div>
@@ -540,6 +519,7 @@ export function TechnicalDomainReport({
                   selected={c.category === selected?.category}
                   onSelect={() => setSelectedName(c.category)}
                   hasLevels={hasLevels}
+                  rows={rows}
                 />
               ))}
             </div>
