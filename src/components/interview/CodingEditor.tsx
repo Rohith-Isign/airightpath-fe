@@ -153,6 +153,7 @@ export function CodingEditor({
       )}
 
       <textarea
+        data-interview-notepad
         value={code}
         onChange={(e) => onCodeChange(e.target.value)}
         onKeyDown={onKeyDown}

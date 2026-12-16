@@ -763,6 +763,11 @@
   -webkit-user-select: none;
 }
 
+.interview-lockdown textarea[data-interview-notepad] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* ============================================================================
    AI Avatar — voice orb
    ============================================================================ */
