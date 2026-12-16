@@ -13,6 +13,7 @@ import {
   Loader2,
   PlusCircle,
   Sparkles,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
@@ -719,6 +720,11 @@ function TopicPractice({
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const total = topic.items.length;
+  const mcqItems = topic.items.filter((item) => item.kind === 'MCQ');
+  const mcqsComplete = mcqItems.length > 0 && mcqItems.every((item) => item.status !== 'NOT_STARTED');
+  const correctMcqs = mcqItems.filter((item) => item.status === 'SOLVED').length;
+  const incorrectMcqs = mcqItems.filter((item) => item.status === 'ATTEMPTED').length;
+  const mcqScore = mcqItems.length ? Math.round((correctMcqs / mcqItems.length) * 100) : 0;
 
   // The first unsolved questions are fetched in the background, so opening one is instant.
   const toWarm = topic.items
@@ -767,6 +773,59 @@ function TopicPractice({
           <Lightbulb size={16} /> You are getting {topic.accuracy}% right here. Re-read the examples above, then retry
           or take a fresh set.
         </p>
+      )}
+
+      {mcqsComplete && (
+        <section
+          className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+          aria-labelledby={`practice-results-${topic.key}`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 id={`practice-results-${topic.key}`} className="font-semibold text-[var(--text)]">
+                MCQ practice complete
+              </h3>
+              <p className="text-sm text-[var(--textSecondary)]">
+                Score: {correctMcqs} of {mcqItems.length} correct ({mcqScore}%)
+              </p>
+            </div>
+            <div className="flex gap-2 text-sm">
+              <span className="rounded-full bg-emerald-100 px-3 py-1 font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                {correctMcqs} correct
+              </span>
+              <span className="rounded-full bg-rose-100 px-3 py-1 font-medium text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
+                {incorrectMcqs} incorrect
+              </span>
+            </div>
+          </div>
+          <ol className="space-y-2" aria-label="MCQ question results">
+            {mcqItems.map((item, index) => {
+              const isCorrect = item.status === 'SOLVED';
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(ROUTES.CANDIDATE.practiceItem(item.id))}
+                    aria-label={`Review question ${index + 1}: ${isCorrect ? 'correct' : 'incorrect'}`}
+                    className="flex w-full items-center gap-3 rounded-lg bg-[var(--surface)] px-3 py-2 text-left text-sm transition hover:bg-[var(--surfaceHover)]"
+                  >
+                    {isCorrect ? (
+                      <CheckCircle2 size={17} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
+                    ) : (
+                      <XCircle size={17} className="shrink-0 text-[var(--error)]" aria-hidden="true" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[var(--text)]">
+                      {item.title || `Question ${index + 1}`}
+                    </span>
+                    <span className={isCorrect ? 'font-medium text-[var(--success)]' : 'font-medium text-[var(--error)]'}>
+                      {isCorrect ? 'Correct' : 'Incorrect'}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
       )}
 
       {total === 0 ? (

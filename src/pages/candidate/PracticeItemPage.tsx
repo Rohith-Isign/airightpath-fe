@@ -100,11 +100,18 @@ export function PracticeItemPage() {
   }
 
   const pathLink = ROUTES.CANDIDATE.learnSkills(item.subjectKey, item.topicKey);
+  const isCoding = item.kind === 'CODING';
 
   return (
-    <div className="space-y-5">
+    <div
+      className={
+        isCoding
+          ? 'space-y-5 xl:flex xl:h-[calc(100dvh-11rem)] xl:min-h-0 xl:flex-col xl:gap-4 xl:space-y-0 xl:overflow-hidden'
+          : 'space-y-5'
+      }
+    >
       {/* Breadcrumb + previous/next, like a tutorial's chapter navigation. */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 xl:shrink-0">
         <BackBar
           label="Back to chapter"
           onBack={() => navigate(pathLink)}
@@ -135,7 +142,7 @@ export function PracticeItemPage() {
         </div>
       </div>
 
-      <header className="space-y-2">
+      <header className="space-y-2 xl:shrink-0">
         <div className="flex flex-wrap items-center gap-2">
           <KindChip kind={item.kind} />
           <DifficultyChip difficulty={item.difficulty} />
@@ -152,9 +159,9 @@ export function PracticeItemPage() {
       </header>
 
       {item.kind === 'MCQ' && item.mcq ? (
-        <McqPanel item={item} onAnswered={(next, badges) => (setItem(next), celebrate(badges))} />
+        <McqPanel key={item.id} item={item} onAnswered={(next, badges) => (setItem(next), celebrate(badges))} />
       ) : item.coding ? (
-        <CodingPanel item={item} coding={item.coding} onSubmitted={reload} onBadges={celebrate} />
+        <CodingPanel key={item.id} item={item} coding={item.coding} onSubmitted={reload} onBadges={celebrate} />
       ) : null}
     </div>
   );
@@ -216,12 +223,13 @@ function McqPanel({
         {mcq.options.map((opt, i) => {
           const isCorrect = answered && i === mcq.correctIndex;
           const isWrongPick = answered && i === mcq.selectedIndex && i !== mcq.correctIndex;
+          const isSelected = choice === i;
           return (
             <button
               key={i}
               type="button"
               role="radio"
-              aria-checked={choice === i}
+              aria-checked={isSelected}
               disabled={answered || saving}
               onClick={() => setChoice((current) => (current === i ? null : i))}
               className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left text-sm transition ${
@@ -229,8 +237,8 @@ function McqPanel({
                   ? 'border-[var(--success)] bg-emerald-50 dark:bg-emerald-950/30'
                   : isWrongPick
                     ? 'border-[var(--error)] bg-rose-50 dark:bg-rose-950/30'
-                    : choice === i
-                      ? 'border-[var(--primary)] bg-[var(--surfaceHover)]'
+                    : isSelected
+                      ? 'border-[var(--success)] bg-emerald-50 dark:bg-emerald-950/30'
                       : 'border-[var(--border)] hover:bg-[var(--surfaceHover)]'
               }`}
             >
@@ -238,6 +246,7 @@ function McqPanel({
                 {String.fromCharCode(65 + i)}
               </span>
               <span className="flex-1 whitespace-pre-wrap text-[var(--text)]">{opt}</span>
+              {isSelected && !answered && <CheckCircle2 size={18} className="text-[var(--success)]" aria-hidden="true" />}
               {isCorrect && <CheckCircle2 size={18} className="text-[var(--success)]" />}
               {isWrongPick && <XCircle size={18} className="text-[var(--error)]" />}
             </button>
@@ -357,11 +366,17 @@ function CodingPanel({
 
   const unlocked = solution != null;
   const triesLeft = Math.max(0, coding.solutionUnlockAttempts - item.attempts);
+  const testCases = coding.testCases ?? coding.samples;
 
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+    <div className="grid grid-cols-1 gap-5 xl:h-full xl:min-h-0 xl:min-w-0 xl:flex-1 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] xl:overflow-hidden">
       {/* Problem */}
-      <div className="space-y-4">
+      <div
+        role="region"
+        aria-label="Question details"
+        tabIndex={0}
+        className="practice-scroll space-y-4 xl:min-h-0 xl:min-w-0 xl:overflow-y-auto xl:overscroll-contain xl:pr-2"
+      >
         {item.status === 'SOLVED' && (
           <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300">
             <CheckCircle2 size={16} /> Solved. Try another language, or move to the next problem.
@@ -385,17 +400,18 @@ function CodingPanel({
             <RichText text={coding.constraints} />
           </Block>
         )}
-        {coding.samples.map((s, i) => (
-          <Block key={i} title={`Example ${i + 1}`}>
+        {testCases.map((s, i) => (
+          <Block key={i} title={`Test case ${i + 1}`}>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Mono label="Input" text={s.input} />
-              <Mono label="Output" text={s.output} />
+              <Mono label="Expected output" text={s.output} />
             </div>
             {s.explanation && <p className="mt-2 text-sm text-[var(--textSecondary)]">{s.explanation}</p>}
           </Block>
         ))}
         <p className="text-xs text-[var(--textSecondary)]">
-          Read from standard input and print to standard output. {coding.hiddenTests} hidden tests run when you submit.
+          Read from standard input and print to standard output. Run checks the examples; Submit checks the full test
+          suite.
         </p>
 
         {coding.hints.length > 0 && (
@@ -432,9 +448,11 @@ function CodingPanel({
       </div>
 
       {/* Editor */}
-      <div className="space-y-3 xl:sticky xl:top-4 xl:self-start">
-        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+      <div
+        className="space-y-3 xl:flex xl:min-h-0 xl:min-w-0 xl:flex-col xl:gap-3 xl:space-y-0"
+      >
+        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] xl:flex xl:min-h-0 xl:flex-[3] xl:flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2 xl:shrink-0">
             <select
               aria-label="Language"
               value={lang}
@@ -455,17 +473,19 @@ function CodingPanel({
               <RotateCcw size={12} /> Reset code
             </button>
           </div>
-          <Editor
-            height="420px"
-            language={MONACO_LANGUAGE[lang] ?? 'plaintext'}
-            theme={isDark ? 'vs-dark' : 'light'}
-            value={code}
-            onChange={(v) => setCode(v ?? '')}
-            options={{ minimap: { enabled: false }, fontSize: 14, scrollBeyondLastLine: false, tabSize: 4 }}
-          />
+          <div className="h-[420px] min-h-0 xl:h-auto xl:flex-1">
+            <Editor
+              height="100%"
+              language={MONACO_LANGUAGE[lang] ?? 'plaintext'}
+              theme={isDark ? 'vs-dark' : 'light'}
+              value={code}
+              onChange={(v) => setCode(v ?? '')}
+              options={{ minimap: { enabled: false }, fontSize: 14, scrollBeyondLastLine: false, tabSize: 4 }}
+            />
+          </div>
         </div>
 
-        <label className="flex items-center gap-2 text-sm text-[var(--text)]">
+        <label className="flex items-center gap-2 text-sm text-[var(--text)] xl:shrink-0">
           <input type="checkbox" checked={useCustom} onChange={(e) => setUseCustom(e.target.checked)} />
           Run with my own input
         </label>
@@ -475,12 +495,12 @@ function CodingPanel({
             rows={3}
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-sm text-[var(--text)]"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-sm text-[var(--text)] xl:shrink-0"
             placeholder="Input your program will read from stdin"
           />
         )}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 xl:shrink-0">
           <Button
             variant="outline"
             leftIcon={<Play size={14} />}
@@ -501,12 +521,21 @@ function CodingPanel({
         </div>
 
         {running && (
-          <p className="flex items-center gap-2 text-sm text-[var(--textSecondary)]" role="status">
+          <p className="flex items-center gap-2 text-sm text-[var(--textSecondary)] xl:shrink-0" role="status">
             <Loader2 size={14} className="animate-spin" />{' '}
             {running === 'run' ? 'Running your code…' : 'Grading on all tests…'}
           </p>
         )}
-        {result && <RunResultPanel result={result} />}
+        {result && (
+          <div
+            role="region"
+            aria-label="Code run results"
+            tabIndex={0}
+            className="practice-scroll max-h-72 overflow-y-auto overscroll-contain xl:min-h-0 xl:max-h-none xl:flex-[2]"
+          >
+            <RunResultPanel result={result} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -543,7 +572,7 @@ function RunResultPanel({ result }: { result: CodeRunResult }) {
                   ) : (
                     <XCircle size={15} className="text-[var(--error)]" />
                   )}
-                  {c.hidden ? `Hidden test ${c.index}` : `Case ${c.index}`}
+                  {`Test case ${c.index}`}
                 </span>
                 <span className="text-xs text-[var(--textSecondary)]">
                   {c.status.replace(/_/g, ' ').toLowerCase()} · {c.durationMs} ms
