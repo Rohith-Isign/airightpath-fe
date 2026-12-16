@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
   CheckCircle2,
-  Hourglass,
   Loader2,
   ArrowRight,
   BookMarked,
@@ -27,6 +26,7 @@ import { FinalTestPanel } from '@/components/learning/FinalTestPanel';
 import { LockedModule } from '@/components/learning/LockedModule';
 import { BackBar } from '@/components/learning/BackBar';
 import { RoadmapPlan } from '@/components/learning/RoadmapPlan';
+import { StarterRoadmap } from '@/components/learning/StarterRoadmap';
 import { MenuLink, SkillTutorial } from '@/components/learning/SkillTutorial';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
@@ -312,26 +312,8 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
         <>
           {learnSection === 'skills' ? (
             <JobReadySkills />
-          ) : jobs.length === 0 && awaitingRelease > 0 ? (
-            <EmptyState
-              icon={<Hourglass size={48} />}
-              title="Your results are waiting to be released"
-              description={`You have completed ${awaitingRelease === 1 ? 'an assessment or interview' : `assessments or interviews for ${awaitingRelease} jobs`}, but the results have not been released to you yet. Your administrator decides when they are shared. As soon as they are, your roadmap is built here from them — lessons on exactly the skills to improve. Until then, keep practising with Job-ready skills.`}
-              action={{
-                label: 'Practise Job-ready skills',
-                onClick: () => openSection('skills'),
-              }}
-            />
           ) : jobs.length === 0 ? (
-            <EmptyState
-              icon={<Sparkles size={48} />}
-              title="Your interview roadmap starts with your results"
-              description="Once an assessment or interview of yours has been scored and released, lessons on exactly the skills you missed appear here. Until then, use Job-ready skills."
-              action={{
-                label: 'View my results',
-                onClick: () => navigate(ROUTES.CANDIDATE.RESULTS),
-              }}
-            />
+            <StarterRoadmap awaitingRelease={awaitingRelease} />
           ) : !job.data ? (
             job.error ? (
               <div className="rounded-lg border border-[var(--error)] p-3 text-sm text-[var(--error)]" role="alert">
@@ -870,14 +852,14 @@ function LearnHub({
       hint: hasResults
         ? 'Built from your own results'
         : waiting
-          ? 'Waiting for your results to be released'
-          : 'Opens once your results are released',
+          ? 'Starter roadmap · results waiting to be released'
+          : 'Starter roadmap · no interview needed',
       body: hasResults
         ? 'See how each interview round went, which skills are rising or falling, and the step-by-step plan to clear the round you are working towards.'
         : waiting
-          ? 'Your results are in, but your administrator has not released them to you yet. Your roadmap is built the moment they are.'
-          : 'Once an assessment or interview of yours has been scored and released, your plan appears here — lessons on exactly the skills you missed.',
-      cta: hasResults ? 'Open my roadmap' : waiting ? 'See the status' : 'See what it covers',
+          ? 'Your results are in, but not released to you yet. Start with the step-by-step starter roadmap; it turns into your personal roadmap the moment they are released.'
+          : 'Just starting out? Follow a step-by-step roadmap of the skills every fresher interview tests. After your first interview it is rebuilt from your own answers.',
+      cta: hasResults ? 'Open my roadmap' : 'Start my roadmap',
       icon: <MapIcon size={22} />,
     },
     {

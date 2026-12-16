@@ -121,6 +121,7 @@ function modeOf(d: Draft): Mode | null {
 function candidateGets(d: Draft, hasResults: boolean) {
   const out: string[] = [];
   if (d.learnEnabled && hasResults && levelsShown(d.results).length > 0) out.push('Interview roadmap');
+  if (d.learnEnabled && !(hasResults && levelsShown(d.results).length > 0)) out.push('Starter roadmap');
   if (d.learnEnabled) out.push('Job-ready skills');
   if (d.growEnabled) out.push('AI professor & communication');
   if (d.careerEnabled) out.push('Career support');
@@ -246,13 +247,13 @@ function ManageAccessDialog({
     JSON.stringify(effectiveOverrides) !==
       JSON.stringify(savedOverrides.filter((o) => LEVEL_KEYS.some((k) => o[k] !== null)));
 
+  // Clicking the chosen option again undoes it.
   const choose = (m: Mode) =>
-    setDraft((d) => ({
-      ...d,
-      learnEnabled: true,
-      growEnabled: true,
-      results: m === 'results' ? ALL : NONE,
-    }));
+    setDraft((d) =>
+      modeOf(d) === m
+        ? { ...d, learnEnabled: false, growEnabled: false, results: NONE }
+        : { ...d, learnEnabled: true, growEnabled: true, results: m === 'results' ? ALL : NONE },
+    );
   const removeAll = () =>
     setDraft((d) => ({ ...d, learnEnabled: false, growEnabled: false, careerEnabled: false, results: NONE }));
 
@@ -295,10 +296,15 @@ function ManageAccessDialog({
               'Loading…'
             ) : gets.length > 0 ? (
               <>
-                <span className="font-semibold text-[var(--text)]">Candidate will get:</span> {gets.join(' · ')}
+                <span className="font-semibold text-[var(--text)]">
+                  {dirty ? 'After saving, candidate gets:' : 'Candidate has:'}
+                </span>{' '}
+                {gets.join(' · ')}
               </>
             ) : (
-              <span className="font-semibold text-[var(--error)]">Candidate will have no learning access.</span>
+              <span className="font-semibold text-[var(--error)]">
+                {dirty ? 'After saving, candidate will have no learning access.' : 'Candidate has no learning access.'}
+              </span>
             )}
           </p>
           <div className="flex shrink-0 gap-2">
@@ -326,7 +332,7 @@ function ManageAccessDialog({
             savedGets={candidateGets(saved, hasResults)}
           />
 
-          <Step n={1} title="How should this candidate learn?">
+          <Step n={1} title="Quick setup: one click turns on everything needed">
             <div className="grid gap-3 md:grid-cols-2">
               <ModeCard
                 icon={<Target size={18} />}
@@ -348,21 +354,21 @@ function ManageAccessDialog({
                 tag={!hasResults ? 'Recommended' : undefined}
                 active={mode === 'scratch'}
                 points={[
-                  'No results needed and none are released',
-                  'Opens Job-ready skills: every subject from Basics → Advanced',
-                  'Practice questions, chapter tests and the AI professor',
+                  'For candidates starting out, with or without an interview',
+                  'Opens a starter learning roadmap: core skills step by step, Basics → Advanced',
+                  'Job-ready skills, practice, chapter tests and the AI professor. No results released',
                 ]}
                 onChoose={() => choose('scratch')}
               />
             </div>
             {mode === null && (
               <p className="text-xs text-[var(--textSecondary)]">
-                Pick one to turn learning on, or set each switch yourself below.
+                Pick one to turn everything on in one click, or switch items on one by one in step 2.
               </p>
             )}
           </Step>
 
-          <Step n={2} title="Fine-tune (optional)">
+          <Step n={2} title="Or give access one by one">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -609,11 +615,12 @@ function ModeCard({
         ))}
       </ul>
       {disabled && disabledText && <p className="mt-2 text-xs font-medium text-[var(--warning)]">{disabledText}</p>}
+      {active && <p className="mt-2 text-xs font-medium text-[var(--primary)]">Selected · click again to undo</p>}
     </button>
   );
 }
 
-/** A switch row: the whole row toggles, the state is visible without reading the box. */
+/** A switch row: the whole row toggles, on and off, and the state shows without reading the text. */
 function Toggle({
   label,
   hint,
@@ -626,29 +633,35 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label
-      className={`flex cursor-pointer items-center gap-3 rounded-xl border p-2.5 transition ${
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] ${
         checked
           ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_6%,var(--background))]'
           : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]/50'
       }`}
     >
-      <input type="checkbox" className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span
         aria-hidden
-        className={`relative h-5 w-9 shrink-0 rounded-full transition peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--primary)] ${
-          checked ? 'bg-[var(--primary)]' : 'bg-[var(--border)]'
-        }`}
+        className={`relative h-5 w-9 shrink-0 rounded-full transition ${checked ? 'bg-[var(--primary)]' : 'bg-[var(--border)]'}`}
       >
         <span
           className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${checked ? 'left-[18px]' : 'left-0.5'}`}
         />
       </span>
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-[var(--text)]">{label}</span>
         {hint && <span className="block text-xs text-[var(--textSecondary)]">{hint}</span>}
       </span>
-    </label>
+      <span
+        className={`shrink-0 text-[10px] font-bold uppercase ${checked ? 'text-[var(--primary)]' : 'text-[var(--textSecondary)]'}`}
+      >
+        {checked ? 'On' : 'Off'}
+      </span>
+    </button>
   );
 }
 

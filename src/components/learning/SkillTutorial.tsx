@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { useNavigate } from 'react-router-dom';
-import Editor from '@monaco-editor/react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,28 +11,24 @@ import {
   Home,
   Lightbulb,
   Loader2,
-  Play,
   PlusCircle,
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
-import { useTheme } from '@/contexts/ThemeContext';
 import { RichText } from '@/components/learning/RichText';
 import { BackBar } from '@/components/learning/BackBar';
 import { ScrollArea } from '@/components/learning/ScrollArea';
+import { CodePlayground } from '@/components/learning/CodePlayground';
 import { InlineText } from '@/components/learning/RichText';
 import { LivePreview, PreviewFrame, type PreviewLanguage } from '@/components/learning/LivePreview';
 import { Bar, ItemRow } from '@/components/practice/PracticeWidgets';
 import { ROUTES } from '@/config/routes';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import {
-  LANGUAGE_LABEL,
   LEVEL_LABEL,
-  MONACO_LANGUAGE,
   type LessonExample,
   type LessonView,
-  type PlaygroundResult,
   type PracticeLevel,
   type SubjectCard,
   type SubjectView,
@@ -695,7 +690,7 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
           (preview ? (
             <LivePreview initialCode={example.code} language={preview} />
           ) : (
-            <TryIt initialCode={example.code} language={example.language} />
+            <CodePlayground initialCode={example.code} language={example.language} />
           ))}
       </div>
       {example.explanation && (
@@ -704,81 +699,6 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
           <RichText text={example.explanation} className="mt-2 text-[15px] leading-7 text-[var(--text)]" />
         </div>
       )}
-    </div>
-  );
-}
-
-function TryIt({ initialCode, language }: { initialCode: string; language: string }) {
-  const { isDark } = useTheme();
-  const [code, setCode] = useState(initialCode);
-  const [input, setInput] = useState('');
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<PlaygroundResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async () => {
-    setRunning(true);
-    setError(null);
-    try {
-      setResult(await learningService.practice.playground(language, code, input || undefined));
-    } catch (err) {
-      setError(err instanceof LearningServiceError ? err.message : 'Could not run the code.');
-    } finally {
-      setRunning(false);
-    }
-  };
-
-  return (
-    <div className="mt-4 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-2">
-        <span className="text-sm font-medium text-[var(--text)]">{LANGUAGE_LABEL[language] ?? language} editor</span>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setCode(initialCode)}
-            className="text-xs text-[var(--textSecondary)] hover:text-[var(--text)]"
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            onClick={run}
-            disabled={running}
-            className={`inline-flex items-center gap-1 rounded-md px-4 py-1.5 text-sm font-medium disabled:opacity-60 ${GREEN}`}
-          >
-            {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Run ❯
-          </button>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2">
-        <Editor
-          height="300px"
-          language={MONACO_LANGUAGE[language] ?? 'plaintext'}
-          theme={isDark ? 'vs-dark' : 'light'}
-          value={code}
-          onChange={(v) => setCode(v ?? '')}
-          options={{ minimap: { enabled: false }, fontSize: 14, scrollBeyondLastLine: false }}
-        />
-        <div className="flex flex-col border-t border-[var(--border)] md:border-l md:border-t-0">
-          <textarea
-            aria-label="Input (stdin)"
-            rows={3}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Input for your program (optional)"
-            className="border-b border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs text-[var(--text)] outline-none"
-          />
-          <pre className="min-h-[160px] flex-1 overflow-auto bg-slate-50 p-3 font-mono text-xs text-emerald-800 dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
-            {error
-              ? error
-              : result
-                ? `${result.output || ''}${result.error ? `\n\n${result.error}` : ''}\n\n[${result.status
-                    .replace(/_/g, ' ')
-                    .toLowerCase()} · ${result.durationMs} ms]`
-                : 'Click "Run" to see the output.'}
-          </pre>
-        </div>
-      </div>
     </div>
   );
 }

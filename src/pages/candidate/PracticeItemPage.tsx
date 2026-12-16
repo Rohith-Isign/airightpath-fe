@@ -222,8 +222,8 @@ function McqPanel({
               type="button"
               role="radio"
               aria-checked={choice === i}
-              disabled={answered}
-              onClick={() => setChoice(i)}
+              disabled={answered || saving}
+              onClick={() => setChoice((current) => (current === i ? null : i))}
               className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left text-sm transition ${
                 isCorrect
                   ? 'border-[var(--success)] bg-emerald-50 dark:bg-emerald-950/30'
@@ -249,10 +249,17 @@ function McqPanel({
           <Button onClick={submit} isLoading={saving} disabled={choice == null}>
             Check answer
           </Button>
+          {choice != null && (
+            <Button variant="outline" disabled={saving} onClick={() => setChoice(null)}>
+              Clear selection
+            </Button>
+          )}
           <span className="text-xs text-[var(--textSecondary)]">Your first answer counts — think it through.</span>
         </div>
       ) : (
         <div
+          role="status"
+          aria-live="polite"
           className={`rounded-2xl border-l-4 p-5 ${
             mcq.selectedIndex === mcq.correctIndex
               ? 'border-[var(--success)] bg-emerald-50 dark:bg-emerald-950/30'

@@ -5,12 +5,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Code2,
   Dumbbell,
   Flag,
   Lightbulb,
   Loader2,
   MessageCircle,
   NotebookPen,
+  PenLine,
   RotateCcw,
   AlertTriangle,
   TrendingUp,
@@ -22,6 +24,8 @@ import { CodeBlock, InlineText, RichText } from '@/components/learning/RichText'
 import { PracticePanel } from '@/components/learning/PracticePanel';
 import { NotesPanel } from '@/components/learning/NotesPanel';
 import { TopicTestPanel } from '@/components/learning/TopicTestPanel';
+import { CodePlayground } from '@/components/learning/CodePlayground';
+import { LANGUAGE_LABEL } from '@/types/practice.types';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import type { LearningTopic, LessonContent, TopicProgressStatus } from '@/types/learning.types';
@@ -433,7 +437,15 @@ export function LessonViewer({
               <section className="space-y-3 border-t border-[var(--border)] pt-5">
                 <h2 className="text-xl font-semibold text-[var(--text)]">Try it yourself</h2>
                 {lesson.exercises.map((ex, i) => (
-                  <ExerciseCard key={i} index={i + 1} prompt={ex.prompt} hint={ex.hint} solution={ex.solution} />
+                  <ExerciseCard
+                    key={i}
+                    index={i + 1}
+                    prompt={ex.prompt}
+                    hint={ex.hint}
+                    solution={ex.solution}
+                    language={exerciseLanguage(topic.skillName, ex.solution)}
+                    storageKey={`rp.learn.exercise.${topic.id}.${i}`}
+                  />
                 ))}
               </section>
             )}
@@ -471,26 +483,137 @@ export function LessonViewer({
   );
 }
 
+/** Languages the code runner takes. */
+const RUNNABLE = Object.keys(LANGUAGE_LABEL);
+
+/**
+ * The language a lesson's exercises are written in: the solution's code fence
+ * first (```java), then the skill's name. Null for skills that are not
+ * programming (aptitude, communication): those get a plain answer box.
+ */
+function exerciseLanguage(skillName: string, solution?: string | null): string | null {
+  const fence = solution?.match(/```\s*([a-z+#]+)/i)?.[1]?.toLowerCase();
+  const pick = (s: string) => {
+    if (/\b(java|spring)\b/.test(s)) return 'java';
+    if (/python|django|flask|\bpy\b/.test(s)) return 'python';
+    if (/javascript|\bjs\b|node|react|typescript|\bts\b|angular|vue/.test(s)) return 'javascript';
+    if (/c\+\+|\bcpp\b/.test(s)) return 'cpp';
+    if (/^c$|\bc programming\b|\bc language\b/.test(s)) return 'c';
+    return null;
+  };
+  return (fence && pick(fence)) || pick(skillName.toLowerCase());
+}
+
+/** A first program to type into, with the task as a comment so it stays in view. */
+function starterCode(language: string, prompt: string) {
+  const task = prompt.replace(/\s+/g, ' ').trim();
+  switch (language) {
+    case 'java':
+      return `// Exercise: ${task}\npublic class Main {\n    public static void main(String[] args) {\n        // Write your code here\n\n    }\n}\n`;
+    case 'python':
+      return `# Exercise: ${task}\n# Write your code here\n\n`;
+    case 'javascript':
+      return `// Exercise: ${task}\n// Write your code here\n\n`;
+    case 'cpp':
+      return `// Exercise: ${task}\n#include <iostream>\nusing namespace std;\n\nint main() {\n    // Write your code here\n\n    return 0;\n}\n`;
+    case 'c':
+      return `// Exercise: ${task}\n#include <stdio.h>\n\nint main() {\n    // Write your code here\n\n    return 0;\n}\n`;
+    default:
+      return '';
+  }
+}
+
+/**
+ * One exercise: the task, a place to do it, then hint and solution.
+ * Programming skills get the code editor with Run (input box and real output);
+ * other skills get an answer box. Both keep what was typed in this browser.
+ */
 function ExerciseCard({
   index,
   prompt,
   hint,
   solution,
+  language,
+  storageKey,
 }: {
   index: number;
   prompt: string;
   hint?: string | null;
   solution?: string | null;
+  language: string | null;
+  storageKey: string;
 }) {
   const [showHint, setShowHint] = useState(false);
   const [showSolution, setShowSolution] = useState(false);
+  const [writing, setWriting] = useState(() => {
+    try {
+      return Object.keys(localStorage).some((k) => k.startsWith(storageKey));
+    } catch {
+      return false;
+    }
+  });
+  const [answer, setAnswer] = useState(() => {
+    try {
+      return localStorage.getItem(`${storageKey}.text`) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  useEffect(() => {
+    try {
+      if (answer) localStorage.setItem(`${storageKey}.text`, answer);
+      else localStorage.removeItem(`${storageKey}.text`);
+    } catch {
+      /* storage off */
+    }
+  }, [answer, storageKey]);
+
   return (
-    <div className="space-y-2 rounded-xl border border-[var(--border)] p-4">
-      <p className="text-sm font-semibold text-[var(--text)]">Exercise {index}</p>
+    <div className="space-y-3 rounded-xl border border-[var(--border)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-[var(--text)]">Exercise {index}</p>
+        {language && (
+          <span className="rounded-md bg-[var(--primary)]/10 px-2 py-0.5 text-xs font-medium text-[var(--primary)]">
+            {LANGUAGE_LABEL[language] ?? language}
+          </span>
+        )}
+      </div>
       <RichText text={prompt} />
+
+      {writing ? (
+        language ? (
+          <CodePlayground
+            initialCode={starterCode(language, prompt)}
+            language={language}
+            languages={RUNNABLE}
+            starter={(l) => starterCode(l, prompt)}
+            storageKey={storageKey}
+            height="320px"
+          />
+        ) : (
+          <textarea
+            aria-label={`Your answer to exercise ${index}`}
+            rows={6}
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            placeholder="Write your answer here, then compare it with the solution."
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+          />
+        )
+      ) : null}
+
       <div className="flex flex-wrap gap-2">
+        {!writing && (
+          <Button
+            size="sm"
+            leftIcon={language ? <Code2 size={14} /> : <PenLine size={14} />}
+            onClick={() => setWriting(true)}
+          >
+            {language ? 'Write & run code' : 'Write your answer'}
+          </Button>
+        )}
         {hint && (
-          <Button size="sm" variant="ghost" onClick={() => setShowHint((v) => !v)}>
+          <Button size="sm" variant="outline" onClick={() => setShowHint((v) => !v)}>
             {showHint ? 'Hide hint' : 'Show hint'}
           </Button>
         )}
@@ -500,9 +623,13 @@ function ExerciseCard({
           </Button>
         )}
       </div>
-      {showHint && hint && <p className="text-sm text-[var(--textSecondary)]">{hint}</p>}
+      {showHint && hint && (
+        <p className="rounded-lg border-l-4 border-[var(--warning)] bg-[var(--warning)]/10 p-3 text-sm text-[var(--text)]">
+          {hint}
+        </p>
+      )}
       {showSolution && solution && (
-        <div className="rounded-lg bg-[var(--surfaceHover)] p-3">
+        <div className="rounded-lg border border-[var(--border)] bg-[color-mix(in_srgb,var(--primary)_4%,var(--background))] p-3">
           <RichText text={solution} />
         </div>
       )}
