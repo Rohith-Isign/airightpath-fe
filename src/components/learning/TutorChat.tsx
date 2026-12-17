@@ -28,15 +28,21 @@ export function LearningChatbot({
   jobTitle,
   topic,
   tutorAvailable,
+  chapter = null,
 }: {
-  jobPrefix: string;
+  /** The job whose results the assistant explains; without one only the tutor is offered. */
+  jobPrefix?: string | null;
   jobTitle?: string | null;
+  /** A Job-ready skills chapter that is open: the tutor answers about it. */
+  chapter?: { subjectKey: string; topicKey: string; title: string } | null;
   /** The open lesson's topic, if any. */
   topic?: LearningTopic | null;
   /** True on the Learn plan; the topic tutor needs it. */
   tutorAvailable: boolean;
 }) {
-  const canTutor = Boolean(topic && tutorAvailable);
+  const canTutor = Boolean(chapter || (topic && tutorAvailable));
+  const hasAssistant = Boolean(jobPrefix);
+  const tutorTitle = chapter?.title ?? topic?.title;
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ChatMode>(canTutor ? 'tutor' : 'assistant');
   const [messages, setMessages] = useState<LearnChatMessage[]>([]);
@@ -49,10 +55,15 @@ export function LearningChatbot({
   // Opening a lesson switches to its tutor; leaving it falls back to the assistant.
   useEffect(() => {
     setMode(canTutor ? 'tutor' : 'assistant');
-  }, [canTutor, topic?.id]);
+  }, [canTutor, topic?.id, chapter?.topicKey]);
 
-  const activeMode: ChatMode = mode === 'tutor' && canTutor ? 'tutor' : 'assistant';
-  const conversationKey = activeMode === 'tutor' ? `tutor:${topic?.id}` : `assistant:${jobPrefix}`;
+  const activeMode: ChatMode = (mode === 'tutor' || !hasAssistant) && canTutor ? 'tutor' : 'assistant';
+  const conversationKey =
+    activeMode === 'tutor'
+      ? chapter
+        ? `chapter:${chapter.subjectKey}/${chapter.topicKey}`
+        : `tutor:${topic?.id}`
+      : `assistant:${jobPrefix}`;
 
   useEffect(() => {
     if (!open) return;
@@ -61,9 +72,11 @@ export function LearningChatbot({
     setError(null);
     setMessages([]);
     const request =
-      activeMode === 'tutor' && topic
-        ? learningService.getChatHistory(topic.id)
-        : learningService.getAssistantHistory(jobPrefix);
+      activeMode === 'tutor' && chapter
+        ? learningService.getChapterChat(chapter.subjectKey, chapter.topicKey)
+        : activeMode === 'tutor' && topic
+          ? learningService.getChatHistory(topic.id)
+          : learningService.getAssistantHistory(jobPrefix ?? '');
     request
       .then((h) => !cancelled && setMessages(h))
       .catch((err) => !cancelled && setError(errorText(err, 'Could not load the chat.')))
@@ -113,9 +126,11 @@ export function LearningChatbot({
       });
     try {
       const reply =
-        activeMode === 'tutor' && topic
-          ? await learningService.streamChatMessage(topic.id, message, onToken)
-          : await learningService.streamAssistantMessage(jobPrefix, message, onToken);
+        activeMode === 'tutor' && chapter
+          ? await learningService.streamChapterMessage(chapter.subjectKey, chapter.topicKey, message, onToken)
+          : activeMode === 'tutor' && topic
+            ? await learningService.streamChatMessage(topic.id, message, onToken)
+            : await learningService.streamAssistantMessage(jobPrefix ?? '', message, onToken);
       setMessages((m) => [...m.filter((x) => x.id !== liveId), reply]);
     } catch (err) {
       // Nothing was saved on the server; put the text back so it can be resent.
@@ -128,9 +143,9 @@ export function LearningChatbot({
   };
 
   const suggestions =
-    activeMode === 'tutor' && topic
+    activeMode === 'tutor' && tutorTitle
       ? [
-          `Explain ${topic.title} in simple terms`,
+          `Explain ${tutorTitle} in simple terms`,
           'Give me another example',
           'What would an interviewer ask about this?',
         ]
@@ -165,7 +180,7 @@ export function LearningChatbot({
               {activeMode === 'tutor' ? 'AI Tutor' : 'Learning assistant'}
             </p>
             <p className="truncate text-xs text-[var(--textSecondary)]">
-              {activeMode === 'tutor' ? topic?.title : `Your results · ${jobTitle ?? jobPrefix}`}
+              {activeMode === 'tutor' ? tutorTitle : `Your results · ${jobTitle ?? jobPrefix}`}
             </p>
           </div>
           <button
@@ -177,7 +192,7 @@ export function LearningChatbot({
             <X size={18} />
           </button>
         </div>
-        {canTutor && (
+        {canTutor && hasAssistant && (
           <div className="mt-2 flex gap-1 rounded-lg bg-[var(--surface)] p-1 text-xs" role="tablist">
             {(['tutor', 'assistant'] as ChatMode[]).map((m) => (
               <button
@@ -190,7 +205,7 @@ export function LearningChatbot({
                   activeMode === m ? 'bg-[var(--primary)] text-white' : 'text-[var(--textSecondary)]'
                 }`}
               >
-                {m === 'tutor' ? 'This topic' : 'My results & plan'}
+                {m === 'tutor' ? (chapter ? 'This chapter' : 'This topic') : 'My results & plan'}
               </button>
             ))}
           </div>
@@ -206,7 +221,9 @@ export function LearningChatbot({
           <div className="space-y-3">
             <p className="text-sm text-[var(--textSecondary)]">
               {activeMode === 'tutor'
-                ? 'Ask anything about this topic. I answer from your lesson and what your interview showed you need.'
+                ? chapter
+                  ? 'Ask anything about this chapter: concepts, code, errors or interview answers.'
+                  : 'Ask anything about this topic. I answer from your lesson and what your interview showed you need.'
                 : 'Hi! I can explain your results, where you are weak, and what to learn next. I only use your own results.'}
             </p>
             {suggestions.map((s) => (

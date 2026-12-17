@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { useNavigate } from 'react-router-dom';
-import Editor from '@monaco-editor/react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,26 +11,25 @@ import {
   Home,
   Lightbulb,
   Loader2,
-  Play,
   PlusCircle,
   Sparkles,
+  XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
-import { useTheme } from '@/contexts/ThemeContext';
 import { RichText } from '@/components/learning/RichText';
 import { BackBar } from '@/components/learning/BackBar';
+import { ScrollArea } from '@/components/learning/ScrollArea';
+import { CodePlayground } from '@/components/learning/CodePlayground';
+import { InlineText } from '@/components/learning/RichText';
 import { LivePreview, PreviewFrame, type PreviewLanguage } from '@/components/learning/LivePreview';
 import { Bar, ItemRow } from '@/components/practice/PracticeWidgets';
 import { ROUTES } from '@/config/routes';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import {
-  LANGUAGE_LABEL,
   LEVEL_LABEL,
-  MONACO_LANGUAGE,
   type LessonExample,
   type LessonView,
-  type PlaygroundResult,
   type PracticeLevel,
   type SubjectCard,
   type SubjectView,
@@ -65,6 +63,7 @@ export function SkillTutorial({
   focus = [],
   lessonsMenu,
   content,
+  scrollKey,
 }: {
   subjects: SubjectCard[];
   subjectKey: string;
@@ -81,9 +80,41 @@ export function SkillTutorial({
   lessonsMenu?: React.ReactNode;
   /** Shown instead of a chapter (a roadmap lesson); no chapter is selected then. */
   content?: React.ReactNode;
+  /** Changes when `content` shows something new, so its pane starts again at the top. */
+  scrollKey?: string;
 }) {
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const frameRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
+
+  // On a wide screen the frame fills the screen from where it starts down to the
+  // bottom, so all of it is in view without scrolling the page first; only its
+  // panes scroll. Measured from the page, so whatever sits above it is allowed for.
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const fit = () => {
+      const top = frame.getBoundingClientRect().top + window.scrollY;
+      frame.style.setProperty('--frame-top', `${Math.round(top)}px`);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    // Things above it (the skill bar, a banner) settle after the first paint.
+    const ro = new ResizeObserver(fit);
+    if (frame.parentElement) ro.observe(frame.parentElement);
+    return () => {
+      window.removeEventListener('resize', fit);
+      ro.disconnect();
+    };
+  }, []);
+
+  // A new chapter starts its pane at the top, and the menu keeps the open chapter in view.
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+    menuRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [subjectKey, topicKey, scrollKey]);
 
   const fail = useCallback(
     (err: unknown, fallback: string) =>
@@ -102,6 +133,23 @@ export function SkillTutorial({
   const reloadSubject = useCallback(() => void reload(), [reload]);
 
   const topic = subject?.topics.find((t) => t.key === topicKey) ?? null;
+
+  // Levels open by default: the one holding the open chapter, and any with focus
+  // chapters (the ones the interview asked for); Basic when there is neither.
+  const [openLevels, setOpenLevels] = useState<PracticeLevel[]>([]);
+  const toggleLevel = (level: PracticeLevel) =>
+    setOpenLevels((o) => (o.includes(level) ? o.filter((l) => l !== level) : [...o, level]));
+  const focusKey = focus.join('|');
+  useEffect(() => {
+    if (!subject) return;
+    const want = new Set<PracticeLevel>();
+    if (topic) want.add(topic.level);
+    subject.topics.filter((t) => focus.includes(t.key) && !t.mastered).forEach((t) => want.add(t.level));
+    if (want.size === 0) want.add('BASIC');
+    setOpenLevels((o) => Array.from(new Set([...o, ...want])));
+    // focusKey stands in for focus, whose array identity changes every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subject, topic, focusKey]);
   const subjectTitle = subject?.title ?? subjects.find((s) => s.key === subjectKey)?.title ?? 'Skill';
   const chapterTitle = topic?.title ?? (topicKey ? 'Chapter' : null);
 
@@ -128,11 +176,16 @@ export function SkillTutorial({
           ]}
         />
       )}
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-        {/* Subject bar: stays under the navbar while the chapter scrolls */}
+      {/* On a wide screen the frame runs from where it starts to the bottom of the
+          screen, and only its panes scroll: chapters on the left, the chapter on the right. */}
+      <div
+        ref={frameRef}
+        className="rounded-2xl border border-[var(--border)] bg-[var(--background)] shadow-sm lg:flex lg:h-[max(520px,calc(100vh-var(--frame-top,160px)-20px))] lg:flex-col lg:overflow-hidden"
+      >
+        {/* Subject bar */}
         {!embedded && (
           <nav
-            className="scrollbar-none flex overflow-x-auto overflow-y-hidden rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]"
+            className="scrollbar-none flex overflow-x-auto overflow-y-hidden rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)] lg:shrink-0"
             aria-label="Skills"
           >
             <button
@@ -159,106 +212,147 @@ export function SkillTutorial({
           </nav>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 lg:min-h-0 lg:flex-1 lg:grid-cols-[270px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
           {/* Chapter menu */}
           <aside
-            className={`border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:rounded-bl-2xl lg:border-b-0 lg:border-r ${
+            ref={menuRef}
+            className={`tutorial-menu-bg border-b border-[var(--border)] lg:flex lg:min-h-0 lg:flex-col lg:overflow-hidden lg:rounded-bl-2xl lg:border-b-0 lg:border-r ${
               embedded ? 'lg:rounded-tl-2xl' : ''
             }`}
           >
-            {lessonsMenu}
-            {!subject ? (
-              <div className="flex justify-center py-10">
-                <Loader2 className="h-5 w-5 animate-spin text-[var(--textSecondary)]" />
-              </div>
-            ) : (
-              <nav className="py-3" aria-label={`${subject.title} chapters`}>
-                <p className="px-4 pb-2 text-sm font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
-                  {subject.title} Tutorial
-                </p>
-                <MenuLink active={!topicKey && !content} onClick={() => onNavigate(subject.key, null)}>
-                  {subject.title} HOME
-                </MenuLink>
-                {LEVELS.map((level) => {
-                  const topics = subject.topics.filter((t) => t.level === level);
-                  if (topics.length === 0) return null;
-                  return (
-                    <div key={level} className="mt-4">
-                      <p className="px-4 pb-1 text-xs font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
-                        {subject.title} {LEVEL_LABEL[level]}
-                      </p>
-                      {topics.map((t) => (
-                        <MenuLink
-                          key={t.key}
-                          active={t.key === topicKey}
-                          onClick={() => onNavigate(subject.key, t.key)}
+            {/* Each part of the menu scrolls on its own, so a long chapter list
+                never pushes the interview lessons out of reach. */}
+            {lessonsMenu && (
+              <ScrollArea label="Lessons" className="border-b border-[var(--border)] lg:max-h-[38%] lg:shrink-0">
+                {lessonsMenu}
+              </ScrollArea>
+            )}
+            <ScrollArea label="Chapters" className="lg:min-h-0 lg:flex-1">
+              {!subject ? (
+                <div className="flex justify-center py-10">
+                  <Loader2 className="h-5 w-5 animate-spin text-[var(--textSecondary)]" />
+                </div>
+              ) : (
+                <nav className="py-3" aria-label={`${subject.title} chapters`}>
+                  <p className="px-4 pb-2 text-sm font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
+                    {subject.title} Tutorial
+                  </p>
+                  <MenuLink active={!topicKey && !content} onClick={() => onNavigate(subject.key, null)}>
+                    {subject.title} HOME
+                  </MenuLink>
+                  {LEVELS.map((level) => {
+                    const topics = subject.topics.filter((t) => t.level === level);
+                    if (topics.length === 0) return null;
+                    const open = openLevels.includes(level);
+                    const mastered = topics.filter((t) => t.mastered).length;
+                    const focusHere = topics.filter((t) => focus.includes(t.key) && !t.mastered).length;
+                    return (
+                      <div key={level} className="mt-2">
+                        {/* A level folds away, so the list stays short enough to take in. */}
+                        <button
+                          type="button"
+                          onClick={() => toggleLevel(level)}
+                          aria-expanded={open}
+                          className="flex w-full items-center gap-2 px-4 py-2 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[var(--textSecondary)] transition hover:text-[var(--primary)]"
                         >
-                          <span className="flex-1">{t.title}</span>
-                          {focus.includes(t.key) && !t.mastered && (
-                            <span
-                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                                t.key === topicKey
-                                  ? 'bg-white/25 text-white'
-                                  : 'bg-[var(--warning)]/10 text-[var(--warning)]'
-                              }`}
-                            >
-                              Focus
+                          <ChevronRight
+                            size={14}
+                            className={`shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
+                          />
+                          <span className="flex-1">
+                            {subject.title} {LEVEL_LABEL[level]}
+                          </span>
+                          {focusHere > 0 && (
+                            <span className="rounded-full bg-[var(--warning)]/15 px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-[var(--warning)]">
+                              {focusHere} focus
                             </span>
                           )}
-                          {t.mastered ? (
-                            <CheckCircle2 size={14} className="shrink-0 text-[#04AA6D]" aria-label="Mastered" />
-                          ) : t.weak ? (
-                            <AlertTriangle
-                              size={14}
-                              className="shrink-0 text-[var(--warning)]"
-                              aria-label="Needs revision"
-                            />
-                          ) : t.solved > 0 ? (
-                            <Circle
-                              size={10}
-                              className="shrink-0 fill-current text-[#04AA6D]"
-                              aria-label="In progress"
-                            />
-                          ) : null}
-                        </MenuLink>
-                      ))}
-                    </div>
-                  );
-                })}
-              </nav>
-            )}
+                          <span className="tabular-nums normal-case tracking-normal">
+                            {mastered}/{topics.length}
+                          </span>
+                        </button>
+                        {open &&
+                          topics.map((t) => (
+                            <MenuLink
+                              key={t.key}
+                              active={t.key === topicKey}
+                              onClick={() => onNavigate(subject.key, t.key)}
+                            >
+                              <span className="flex-1">{t.title}</span>
+                              {focus.includes(t.key) && !t.mastered && (
+                                <span
+                                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                    t.key === topicKey
+                                      ? 'bg-white/25 text-white'
+                                      : 'bg-[var(--warning)]/10 text-[var(--warning)]'
+                                  }`}
+                                >
+                                  Focus
+                                </span>
+                              )}
+                              {t.mastered ? (
+                                <CheckCircle2 size={14} className="shrink-0 text-[#04AA6D]" aria-label="Mastered" />
+                              ) : t.weak ? (
+                                <AlertTriangle
+                                  size={14}
+                                  className="shrink-0 text-[var(--warning)]"
+                                  aria-label="Needs revision"
+                                />
+                              ) : t.solved > 0 ? (
+                                <Circle
+                                  size={10}
+                                  className="shrink-0 fill-current text-[#04AA6D]"
+                                  aria-label="In progress"
+                                />
+                              ) : null}
+                            </MenuLink>
+                          ))}
+                      </div>
+                    );
+                  })}
+                </nav>
+              )}
+            </ScrollArea>
           </aside>
 
           {/* Chapter */}
-          <main className="min-w-0 px-5 py-8 sm:px-10">
-            {content ? (
-              content
-            ) : !subject ? (
-              subjectError ? (
-                <p className="py-16 text-center text-[var(--textSecondary)]">
-                  {subjectError instanceof LearningServiceError ? subjectError.message : 'Could not load this skill.'}{' '}
-                  <button type="button" className="underline" onClick={reloadSubject}>
-                    Retry
-                  </button>
-                </p>
+          <ScrollArea
+            label="Chapter"
+            scrollRef={mainRef}
+            moreLabel="Continue reading"
+            className="min-w-0 lg:min-h-0"
+            innerClassName="px-5 py-8 sm:px-10"
+          >
+            <main>
+              {content ? (
+                content
+              ) : !subject ? (
+                subjectError ? (
+                  <p className="py-16 text-center text-[var(--textSecondary)]">
+                    {subjectError instanceof LearningServiceError ? subjectError.message : 'Could not load this skill.'}{' '}
+                    <button type="button" className="underline" onClick={reloadSubject}>
+                      Retry
+                    </button>
+                  </p>
+                ) : (
+                  <div className="flex justify-center py-16">
+                    <Loader2 className="h-7 w-7 animate-spin text-[var(--primary)]" />
+                  </div>
+                )
+              ) : topic ? (
+                <Chapter
+                  key={topic.key}
+                  subject={subject}
+                  topic={topic}
+                  onNavigate={(t) => onNavigate(subject.key, t)}
+                  onPracticeChanged={reloadSubject}
+                  onError={fail}
+                />
               ) : (
-                <div className="flex justify-center py-16">
-                  <Loader2 className="h-7 w-7 animate-spin text-[var(--primary)]" />
-                </div>
-              )
-            ) : topic ? (
-              <Chapter
-                key={topic.key}
-                subject={subject}
-                topic={topic}
-                onNavigate={(t) => onNavigate(subject.key, t)}
-                onPracticeChanged={reloadSubject}
-                onError={fail}
-              />
-            ) : (
-              <SubjectHome subject={subject} onNavigate={(t) => onNavigate(subject.key, t)} onSkillMap={onSkillMap} />
-            )}
-          </main>
+                <SubjectHome subject={subject} onNavigate={(t) => onNavigate(subject.key, t)} onSkillMap={onSkillMap} />
+              )}
+            </main>
+          </ScrollArea>
         </div>
       </div>
     </div>
@@ -278,13 +372,19 @@ export function MenuLink({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-2 px-4 py-1.5 text-left text-[15px] transition ${
+      aria-current={active ? 'page' : undefined}
+      className={`group flex w-full items-center gap-2 px-4 py-1.5 text-left text-[15px] transition ${
         active
           ? 'rounded-r-full bg-[#04AA6D] font-semibold text-white'
           : 'text-[var(--text)] hover:bg-emerald-100/70 dark:hover:bg-emerald-950/30'
       }`}
     >
       {children}
+      <ChevronRight
+        size={14}
+        className={`shrink-0 transition ${active ? 'text-white' : 'text-[var(--textSecondary)] opacity-0 group-hover:opacity-100'}`}
+        aria-hidden="true"
+      />
     </button>
   );
 }
@@ -424,6 +524,8 @@ function Chapter({
   const next = index < subject.topics.length - 1 ? subject.topics[index + 1] : null;
 
   useEffect(() => {
+    // Wide screens scroll the chapter pane instead (see SkillTutorial).
+    if (window.matchMedia('(min-width: 1024px)').matches) return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [topic.key]);
 
@@ -484,7 +586,9 @@ function Chapter({
 
           {lesson.sections.map((s, i) => (
             <section key={i} className="space-y-4 border-b border-[var(--border)] pb-8">
-              <h2 className="text-3xl font-normal text-[var(--text)]">{s.heading}</h2>
+              <h2 className="text-3xl font-normal text-[var(--text)]">
+                <InlineText text={s.heading} />
+              </h2>
               <RichText text={s.body} className="text-[15px] leading-7 text-[var(--text)]" />
               {s.example && <ExampleBox example={s.example} runnable={lesson.runnable} />}
             </section>
@@ -531,7 +635,9 @@ const lessonKey = (subject: string, topic: string) => `practice:lesson:${subject
 function ListBlock({ title, items, icon }: { title: string; items: string[]; icon: React.ReactNode }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-3xl font-normal text-[var(--text)]">{title}</h2>
+      <h2 className="text-3xl font-normal text-[var(--text)]">
+        <InlineText text={title} />
+      </h2>
       <ul className="space-y-2">
         {items.map((it, i) => (
           <li key={i} className="flex gap-2 text-[15px] text-[var(--text)]">
@@ -585,7 +691,7 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
           (preview ? (
             <LivePreview initialCode={example.code} language={preview} />
           ) : (
-            <TryIt initialCode={example.code} language={example.language} />
+            <CodePlayground initialCode={example.code} language={example.language} />
           ))}
       </div>
       {example.explanation && (
@@ -594,81 +700,6 @@ function ExampleBox({ example, runnable }: { example: LessonExample; runnable: b
           <RichText text={example.explanation} className="mt-2 text-[15px] leading-7 text-[var(--text)]" />
         </div>
       )}
-    </div>
-  );
-}
-
-function TryIt({ initialCode, language }: { initialCode: string; language: string }) {
-  const { isDark } = useTheme();
-  const [code, setCode] = useState(initialCode);
-  const [input, setInput] = useState('');
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<PlaygroundResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async () => {
-    setRunning(true);
-    setError(null);
-    try {
-      setResult(await learningService.practice.playground(language, code, input || undefined));
-    } catch (err) {
-      setError(err instanceof LearningServiceError ? err.message : 'Could not run the code.');
-    } finally {
-      setRunning(false);
-    }
-  };
-
-  return (
-    <div className="mt-4 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-2">
-        <span className="text-sm font-medium text-[var(--text)]">{LANGUAGE_LABEL[language] ?? language} editor</span>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setCode(initialCode)}
-            className="text-xs text-[var(--textSecondary)] hover:text-[var(--text)]"
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            onClick={run}
-            disabled={running}
-            className={`inline-flex items-center gap-1 rounded-md px-4 py-1.5 text-sm font-medium disabled:opacity-60 ${GREEN}`}
-          >
-            {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Run ❯
-          </button>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2">
-        <Editor
-          height="300px"
-          language={MONACO_LANGUAGE[language] ?? 'plaintext'}
-          theme={isDark ? 'vs-dark' : 'light'}
-          value={code}
-          onChange={(v) => setCode(v ?? '')}
-          options={{ minimap: { enabled: false }, fontSize: 14, scrollBeyondLastLine: false }}
-        />
-        <div className="flex flex-col border-t border-[var(--border)] md:border-l md:border-t-0">
-          <textarea
-            aria-label="Input (stdin)"
-            rows={3}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Input for your program (optional)"
-            className="border-b border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs text-[var(--text)] outline-none"
-          />
-          <pre className="min-h-[160px] flex-1 overflow-auto bg-slate-50 p-3 font-mono text-xs text-emerald-800 dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
-            {error
-              ? error
-              : result
-                ? `${result.output || ''}${result.error ? `\n\n${result.error}` : ''}\n\n[${result.status
-                    .replace(/_/g, ' ')
-                    .toLowerCase()} · ${result.durationMs} ms]`
-                : 'Click "Run" to see the output.'}
-          </pre>
-        </div>
-      </div>
     </div>
   );
 }
@@ -689,6 +720,11 @@ function TopicPractice({
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const total = topic.items.length;
+  const mcqItems = topic.items.filter((item) => item.kind === 'MCQ');
+  const mcqsComplete = mcqItems.length > 0 && mcqItems.every((item) => item.status !== 'NOT_STARTED');
+  const correctMcqs = mcqItems.filter((item) => item.status === 'SOLVED').length;
+  const incorrectMcqs = mcqItems.filter((item) => item.status === 'ATTEMPTED').length;
+  const mcqScore = mcqItems.length ? Math.round((correctMcqs / mcqItems.length) * 100) : 0;
 
   // The first unsolved questions are fetched in the background, so opening one is instant.
   const toWarm = topic.items
@@ -737,6 +773,59 @@ function TopicPractice({
           <Lightbulb size={16} /> You are getting {topic.accuracy}% right here. Re-read the examples above, then retry
           or take a fresh set.
         </p>
+      )}
+
+      {mcqsComplete && (
+        <section
+          className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+          aria-labelledby={`practice-results-${topic.key}`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 id={`practice-results-${topic.key}`} className="font-semibold text-[var(--text)]">
+                MCQ practice complete
+              </h3>
+              <p className="text-sm text-[var(--textSecondary)]">
+                Score: {correctMcqs} of {mcqItems.length} correct ({mcqScore}%)
+              </p>
+            </div>
+            <div className="flex gap-2 text-sm">
+              <span className="rounded-full bg-emerald-100 px-3 py-1 font-medium text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                {correctMcqs} correct
+              </span>
+              <span className="rounded-full bg-rose-100 px-3 py-1 font-medium text-rose-800 dark:bg-rose-900/40 dark:text-rose-300">
+                {incorrectMcqs} incorrect
+              </span>
+            </div>
+          </div>
+          <ol className="space-y-2" aria-label="MCQ question results">
+            {mcqItems.map((item, index) => {
+              const isCorrect = item.status === 'SOLVED';
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(ROUTES.CANDIDATE.practiceItem(item.id))}
+                    aria-label={`Review question ${index + 1}: ${isCorrect ? 'correct' : 'incorrect'}`}
+                    className="flex w-full items-center gap-3 rounded-lg bg-[var(--surface)] px-3 py-2 text-left text-sm transition hover:bg-[var(--surfaceHover)]"
+                  >
+                    {isCorrect ? (
+                      <CheckCircle2 size={17} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
+                    ) : (
+                      <XCircle size={17} className="shrink-0 text-[var(--error)]" aria-hidden="true" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[var(--text)]">
+                      {item.title || `Question ${index + 1}`}
+                    </span>
+                    <span className={isCorrect ? 'font-medium text-[var(--success)]' : 'font-medium text-[var(--error)]'}>
+                      {isCorrect ? 'Correct' : 'Incorrect'}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
       )}
 
       {total === 0 ? (

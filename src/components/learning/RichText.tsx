@@ -133,12 +133,20 @@ function splitBlocks(text: string): Block[] {
 }
 
 /** `code` and **bold** inside a line. */
+/** One line of text with `code` and **bold** rendered, for headings and labels. */
+export function InlineText({ text }: { text: string }) {
+  return <>{inline(text ?? '')}</>;
+}
+
 function inline(text: string): ReactNode {
   const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
   return parts.map((part, i) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return (
-        <code key={i} className="rounded bg-[var(--surfaceHover)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--primary)]">
+        <code
+          key={i}
+          className="rounded bg-[var(--surfaceHover)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--primary)]"
+        >
           {part.slice(1, -1)}
         </code>
       );

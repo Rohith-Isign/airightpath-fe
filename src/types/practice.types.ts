@@ -166,6 +166,8 @@ export interface CodingView {
   outputFormat: string;
   constraints: string;
   samples: SampleView[];
+  /** All sample and verification cases; present on the updated practice API. */
+  testCases?: SampleView[];
   hints: string[];
   hiddenTests: number;
   languages: string[];

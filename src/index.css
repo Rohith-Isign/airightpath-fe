@@ -667,6 +667,33 @@
     background: var(--scrollbarThumbHover, var(--borderHover));
   }
 
+  .practice-scroll {
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+    scrollbar-color: var(--textTertiary) var(--surfaceHover);
+  }
+
+  .practice-scroll::-webkit-scrollbar {
+    width: 14px;
+    height: 14px;
+  }
+
+  .practice-scroll::-webkit-scrollbar-track {
+    background: var(--surfaceHover);
+    border-radius: 9999px;
+  }
+
+  .practice-scroll::-webkit-scrollbar-thumb {
+    cursor: pointer;
+    background: var(--textTertiary);
+    border: 3px solid var(--surfaceHover);
+    border-radius: 9999px;
+  }
+
+  .practice-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--primary);
+  }
+
   .scrollbar-none {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -1051,4 +1078,28 @@
   .ai-video-lamp-glow {
     animation: none;
   }
+}
+
+/* ── Tutorial frame ──────────────────────────────────────────────────────────
+   The chapter menu's tint. Mixed from --background (the theme defines no
+   --surface), so it is solid: rows never show through a heading over them, and
+   it follows light and dark on its own. --fade is what a pane's scroll fades
+   blend into, so they match the surface they sit on. */
+.tutorial-menu-bg {
+  --fade: color-mix(in srgb, var(--primary) 5%, var(--background));
+  background-color: var(--fade);
+}
+
+/* Scroll fades: shown only while there is more to see past that edge. */
+.scroll-fade-top {
+  background: linear-gradient(to bottom, var(--fade, var(--background)), transparent);
+}
+.scroll-fade-bottom {
+  background: linear-gradient(to top, var(--fade, var(--background)), transparent);
+}
+
+/* The frame's panes scroll on their own: keep their scrollbars slim. */
+.tutorial-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbarThumb, rgba(0, 0, 0, 0.25)) transparent;
 }

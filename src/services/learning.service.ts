@@ -201,6 +201,14 @@ export const learningService = {
 
   sendAssistantMessage: (jobPrefix: string, message: string) =>
     call(() => api.post<LearnChatMessage>(R.ASSISTANT, { jobPrefix, message: message.trim() }, QUIET)),
+  /** The conversation with the tutor beside a Job-ready skills chapter. */
+  getChapterChat: (subjectKey: string, topicKey: string) =>
+    call(() => api.get<LearnChatMessage[]>(R.CHAPTER_CHAT(subjectKey, topicKey), QUIET)),
+  /** Asks the chapter tutor; the reply streams piece by piece to onToken. */
+  streamChapterMessage: (subjectKey: string, topicKey: string, message: string, onToken: (text: string) => void) =>
+    streamChat(`${R.CHAPTER_CHAT(subjectKey, topicKey)}/stream`, { message: message.trim() }, onToken, () =>
+      Promise.reject(new LearningServiceError('STREAM_ERROR', 'The tutor could not answer. Please try again.')),
+    ),
   /** The tutor's reply streamed piece by piece to onToken; resolves with the saved message. */
   streamChatMessage: (topicId: string, message: string, onToken: (text: string) => void) =>
     streamChat(R.CHAT_STREAM, { topicId, message: message.trim() }, onToken, () =>

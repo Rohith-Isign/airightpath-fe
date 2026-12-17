@@ -216,6 +216,8 @@ function App() {
         <Route path="results/skill-gap" element={<SkillGapReportPage />} />
         <Route path="results/:id" element={<ResultDetailPage />} />
         <Route path="learn" element={<LearnPage />} />
+        <Route path="learn/roadmap" element={<LearnPage />} />
+        <Route path="learn/skills" element={<LearnPage />} />
         <Route path="grow" element={<GrowPage />} />
         <Route path="career" element={<CareerPage />} />
         <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />

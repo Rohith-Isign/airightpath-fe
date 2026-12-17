@@ -70,16 +70,29 @@ export const ROUTES = {
     RESULTS: '/candidate/results',
     RESULT_DETAIL: '/candidate/results/:id',
     SKILL_GAP: '/candidate/results/skill-gap',
+    /** Learn's hub: the two things it offers, and nothing else. */
     LEARN: '/candidate/learn',
-    learnForJob: (jobPrefix: string) => `/candidate/learn?jobPrefix=${encodeURIComponent(jobPrefix)}`,
+    learnForJob: (jobPrefix: string) => `/candidate/learn/roadmap?jobPrefix=${encodeURIComponent(jobPrefix)}`,
+    /** Learn → My interview roadmap, a page of its own. */
+    LEARN_ROADMAP: '/candidate/learn/roadmap',
+    learnRoadmap: (jobPrefix?: string) =>
+      `/candidate/learn/roadmap${jobPrefix ? `?jobPrefix=${encodeURIComponent(jobPrefix)}` : ''}`,
+    /** Learn → Job-ready skills, a page of its own. */
+    LEARN_SKILLS: '/candidate/learn/skills',
     GROW: '/candidate/grow',
     growForJob: (jobPrefix: string) => `/candidate/grow?jobPrefix=${encodeURIComponent(jobPrefix)}`,
     CAREER: '/candidate/career',
     careerForJob: (jobPrefix: string) => `/candidate/career?jobPrefix=${encodeURIComponent(jobPrefix)}`,
     /** Learn → Job-ready skills; optionally one skill and topic. */
     /** Learn → Job-ready skills; optionally one skill and topic, and `back` (a /candidate/ URL) for the ← button. */
-    learnSkills: (subject?: string, topic?: string, back?: string) =>
-      `/candidate/learn?section=skills${subject ? `&subject=${encodeURIComponent(subject)}` : ''}${topic ? `&ptopic=${encodeURIComponent(topic)}` : ''}${back ? `&back=${encodeURIComponent(back)}` : ''}`,
+    learnSkills: (subject?: string, topic?: string, back?: string) => {
+      const q = [
+        subject ? `subject=${encodeURIComponent(subject)}` : '',
+        topic ? `ptopic=${encodeURIComponent(topic)}` : '',
+        back ? `back=${encodeURIComponent(back)}` : '',
+      ].filter(Boolean);
+      return `/candidate/learn/skills${q.length ? `?${q.join('&')}` : ''}`;
+    },
     /** Old address of Communication skills; it now lives in Grow as its own section. */
     COMMUNICATION: '/candidate/learn/communication',
     /** Grow → Communication section; optionally a tab (listening, speaking…) and an open exercise. */
