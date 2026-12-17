@@ -6,16 +6,13 @@ import {
   Briefcase,
   Building2,
   Calendar,
-  Check,
   Code2,
-  Copy,
   ExternalLink,
   GraduationCap,
   Loader2,
   Lock,
   Mail,
   MapPin,
-  Printer,
   ShieldCheck,
   Sparkles,
   User as UserIcon,
@@ -41,7 +38,6 @@ export function PublicProfilePage() {
   const [profile, setProfile] = useState<ShowcaseProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,16 +60,6 @@ export function PublicProfilePage() {
       cancelled = true;
     };
   }, [slug]);
-
-  const handleCopyShareLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 1800);
-    } catch {
-      // Ignore clipboard failures in restricted contexts
-    }
-  };
 
   if (loading) {
     return (
@@ -127,31 +113,6 @@ export function PublicProfilePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500 hover:text-white"
-            >
-              {copiedLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  Link Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  Share Profile
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500 hover:text-white"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print / PDF
-            </button>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3.5 py-1.5 text-xs font-semibold text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               Verified Talent Profile
@@ -192,24 +153,18 @@ export function PublicProfilePage() {
                 </div>
 
                 {/* Quick Metrics for Hiring Companies */}
-                <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-center">
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-center">
                   <div>
                     <p className="text-base font-bold text-slate-900">
                       {profile.technicalSkills.length}
                     </p>
                     <p className="text-[11px] font-medium text-slate-500">Skills</p>
                   </div>
-                  <div className="border-x border-slate-200">
+                  <div className="border-l border-slate-200">
                     <p className="text-base font-bold text-slate-900">
                       {profile.projectsAndSocial.length}
                     </p>
                     <p className="text-[11px] font-medium text-slate-500">Projects</p>
-                  </div>
-                  <div>
-                    <p className="text-base font-bold text-emerald-600">
-                      {profile.hasVideo ? 'Yes' : '—'}
-                    </p>
-                    <p className="text-[11px] font-medium text-slate-500">Video Intro</p>
                   </div>
                 </div>
 
