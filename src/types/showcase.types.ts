@@ -1,6 +1,7 @@
 export interface ProjectSocialLink {
   label: string;
   url: string;
+  description?: string;
 }
 
 export interface CustomShowcaseSection {

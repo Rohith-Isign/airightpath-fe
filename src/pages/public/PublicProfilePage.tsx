@@ -6,16 +6,12 @@ import {
   Briefcase,
   Building2,
   Calendar,
-  Check,
   Code2,
-  Copy,
-  ExternalLink,
   GraduationCap,
   Loader2,
   Lock,
   Mail,
   MapPin,
-  Printer,
   ShieldCheck,
   Sparkles,
   User as UserIcon,
@@ -41,7 +37,6 @@ export function PublicProfilePage() {
   const [profile, setProfile] = useState<ShowcaseProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,16 +59,6 @@ export function PublicProfilePage() {
       cancelled = true;
     };
   }, [slug]);
-
-  const handleCopyShareLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 1800);
-    } catch {
-      // Ignore clipboard failures in restricted contexts
-    }
-  };
 
   if (loading) {
     return (
@@ -127,31 +112,6 @@ export function PublicProfilePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500 hover:text-white"
-            >
-              {copiedLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  Link Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  Share Profile
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500 hover:text-white"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print / PDF
-            </button>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3.5 py-1.5 text-xs font-semibold text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               Verified Talent Profile
@@ -192,24 +152,18 @@ export function PublicProfilePage() {
                 </div>
 
                 {/* Quick Metrics for Hiring Companies */}
-                <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-center">
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-center">
                   <div>
                     <p className="text-base font-bold text-slate-900">
                       {profile.technicalSkills.length}
                     </p>
                     <p className="text-[11px] font-medium text-slate-500">Skills</p>
                   </div>
-                  <div className="border-x border-slate-200">
+                  <div className="border-l border-slate-200">
                     <p className="text-base font-bold text-slate-900">
                       {profile.projectsAndSocial.length}
                     </p>
                     <p className="text-[11px] font-medium text-slate-500">Projects</p>
-                  </div>
-                  <div>
-                    <p className="text-base font-bold text-emerald-600">
-                      {profile.hasVideo ? 'Yes' : '—'}
-                    </p>
-                    <p className="text-[11px] font-medium text-slate-500">Video Intro</p>
                   </div>
                 </div>
 
@@ -348,16 +302,49 @@ export function PublicProfilePage() {
                   </span>
                 </div>
                 {profile.technicalSkills.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {profile.technicalSkills.map((skill, idx) => (
-                      <span
-                        key={`${skill}-${idx}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900"
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                        {skill}
-                      </span>
-                    ))}
+                  <div className="space-y-3.5">
+                    {(() => {
+                      const frontend: string[] = [];
+                      const backend: string[] = [];
+                      const database: string[] = [];
+                      const other: string[] = [];
+                      for (const raw of profile.technicalSkills) {
+                        if (/^frontend\s*:/i.test(raw)) {
+                          frontend.push(raw.replace(/^frontend\s*:\s*/i, ''));
+                        } else if (/^backend\s*:/i.test(raw)) {
+                          backend.push(raw.replace(/^backend\s*:\s*/i, ''));
+                        } else if (/^database\s*:/i.test(raw)) {
+                          database.push(raw.replace(/^database\s*:\s*/i, ''));
+                        } else {
+                          other.push(raw);
+                        }
+                      }
+                      const groups = [
+                        { title: 'Frontend', items: frontend },
+                        { title: 'Backend', items: backend },
+                        { title: 'Database', items: database },
+                        { title: 'Other', items: other },
+                      ].filter((g) => g.items.length > 0);
+
+                      return groups.map((group) => (
+                        <div key={group.title} className="space-y-1.5">
+                          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                            {group.title}
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {group.items.map((skill, idx) => (
+                              <span
+                                key={`${group.title}-${skill}-${idx}`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-900"
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                                {skill}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ));
+                    })()}
                   </div>
                 ) : (
                   <p className="text-sm text-slate-500">No technical skills added yet.</p>
@@ -411,21 +398,22 @@ export function PublicProfilePage() {
               {profile.projectsAndSocial.length > 0 ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {profile.projectsAndSocial.map((item, idx) => (
-                    <a
+                    <div
                       key={`${item.label}-${idx}`}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 transition hover:border-emerald-400 hover:bg-emerald-50/40"
+                      className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-emerald-700">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-2 w-2 flex-shrink-0 rounded-full bg-emerald-500" />
+                        <p className="text-sm font-semibold text-slate-900">
                           {item.label || item.url}
                         </p>
-                        <p className="truncate text-xs text-slate-500">{item.url}</p>
                       </div>
-                      <ExternalLink className="h-4 w-4 flex-shrink-0 text-slate-400 group-hover:text-emerald-600" />
-                    </a>
+                      {item.description && (
+                        <p className="pl-4.5 text-xs leading-relaxed text-slate-600">
+                          {item.description}
+                        </p>
+                      )}
+                    </div>
                   ))}
                 </div>
               ) : (
