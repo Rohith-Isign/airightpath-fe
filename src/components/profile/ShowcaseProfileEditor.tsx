@@ -55,8 +55,12 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [highestEducation, setHighestEducation] = useState('');
   const [city, setCity] = useState('');
-  const [skills, setSkills] = useState<string[]>([]);
-  const [skillDraft, setSkillDraft] = useState('');
+  const [frontendSkills, setFrontendSkills] = useState<string[]>([]);
+  const [frontendDraft, setFrontendDraft] = useState('');
+  const [backendSkills, setBackendSkills] = useState<string[]>([]);
+  const [backendDraft, setBackendDraft] = useState('');
+  const [databaseSkills, setDatabaseSkills] = useState<string[]>([]);
+  const [databaseDraft, setDatabaseDraft] = useState('');
   const [strengths, setStrengths] = useState<string[]>([]);
   const [strengthDraft, setStrengthDraft] = useState('');
   const [projects, setProjects] = useState<ProjectSocialLink[]>([]);
@@ -69,9 +73,36 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     setDateOfBirth(data.dateOfBirth ?? '');
     setHighestEducation(data.highestEducation ?? '');
     setCity(data.city ?? '');
-    setSkills(data.technicalSkills ?? []);
+    const nextFrontend: string[] = [];
+    const nextBackend: string[] = [];
+    const nextDatabase: string[] = [];
+    for (const raw of data.technicalSkills ?? []) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      if (/^frontend\s*:/i.test(trimmed)) {
+        nextFrontend.push(trimmed.replace(/^frontend\s*:\s*/i, ''));
+      } else if (/^backend\s*:/i.test(trimmed)) {
+        nextBackend.push(trimmed.replace(/^backend\s*:\s*/i, ''));
+      } else if (/^database\s*:/i.test(trimmed)) {
+        nextDatabase.push(trimmed.replace(/^database\s*:\s*/i, ''));
+      } else {
+        // Legacy uncategorized skill defaults into Frontend or Backend based on common keywords
+        if (/^(java|spring|node|python|django|express|c#|go|php)/i.test(trimmed)) {
+          nextBackend.push(trimmed);
+        } else if (/^(mysql|postgres|sql|mongo|redis|oracle|sqlite|mariadb)/i.test(trimmed)) {
+          nextDatabase.push(trimmed);
+        } else {
+          nextFrontend.push(trimmed);
+        }
+      }
+    }
+    setFrontendSkills(nextFrontend);
+    setBackendSkills(nextBackend);
+    setDatabaseSkills(nextDatabase);
+    setFrontendDraft('');
+    setBackendDraft('');
+    setDatabaseDraft('');
     setStrengths(data.strengths ?? []);
-    setSkillDraft('');
     setStrengthDraft('');
     setProjects(data.projectsAndSocial ?? []);
     setCustomSections(data.customSections ?? []);
@@ -102,31 +133,42 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     };
   }, [mode, targetEmail, hydrateForm, showToast]);
 
-  const addSkill = () => {
-    const val = skillDraft.trim();
+  const addToList = (
+    draft: string,
+    setDraft: (v: string) => void,
+    list: string[],
+    setList: React.Dispatch<React.SetStateAction<string[]>>,
+    errorKey?: string,
+  ) => {
+    const val = draft.trim();
     if (!val) return;
-    if (!skills.some((s) => s.toLowerCase() === val.toLowerCase())) {
-      setSkills((prev) => [...prev, val]);
+    if (!list.some((item) => item.toLowerCase() === val.toLowerCase())) {
+      setList((prev) => [...prev, val]);
     }
-    setSkillDraft('');
-    if (fieldErrors.skills) setFieldErrors((prev) => ({ ...prev, skills: '' }));
-  };
-
-  const addStrength = () => {
-    const val = strengthDraft.trim();
-    if (!val) return;
-    if (!strengths.some((s) => s.toLowerCase() === val.toLowerCase())) {
-      setStrengths((prev) => [...prev, val]);
+    setDraft('');
+    if (errorKey && fieldErrors[errorKey]) {
+      setFieldErrors((prev) => ({ ...prev, [errorKey]: '' }));
     }
-    setStrengthDraft('');
-    if (fieldErrors.strengths) setFieldErrors((prev) => ({ ...prev, strengths: '' }));
   };
 
   const handleSave = async () => {
-    // Include any pending text typed into the skill/strength inputs even if + wasn't clicked yet
-    const finalSkills = skillDraft.trim()
-      ? Array.from(new Set([...skills, skillDraft.trim()]))
-      : skills;
+    // Include any pending text typed into inputs even if + wasn't clicked yet
+    const finalFrontend = frontendDraft.trim()
+      ? Array.from(new Set([...frontendSkills, frontendDraft.trim()]))
+      : frontendSkills;
+    const finalBackend = backendDraft.trim()
+      ? Array.from(new Set([...backendSkills, backendDraft.trim()]))
+      : backendSkills;
+    const finalDatabase = databaseDraft.trim()
+      ? Array.from(new Set([...databaseSkills, databaseDraft.trim()]))
+      : databaseSkills;
+
+    const combinedTechnicalSkills = [
+      ...finalFrontend.map((s) => `Frontend: ${s}`),
+      ...finalBackend.map((s) => `Backend: ${s}`),
+      ...finalDatabase.map((s) => `Database: ${s}`),
+    ];
+
     const finalStrengths = strengthDraft.trim()
       ? Array.from(new Set([...strengths, strengthDraft.trim()]))
       : strengths;
@@ -137,7 +179,9 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     if (!highestEducation.trim()) errors.highestEducation = 'Highest Education is required.';
     if (!city.trim()) errors.city = 'City is required.';
     if (!dateOfBirth.trim()) errors.dateOfBirth = 'Date of Birth is required.';
-    if (finalSkills.length === 0) errors.skills = 'Please add at least one technical skill.';
+    if (combinedTechnicalSkills.length === 0) {
+      errors.skills = 'Please add at least one skill (Frontend, Backend, or Database).';
+    }
     if (finalStrengths.length === 0) errors.strengths = 'Please add at least one strength.';
 
     setFieldErrors(errors);
@@ -153,11 +197,15 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
         dateOfBirth: dateOfBirth.trim(),
         highestEducation: highestEducation.trim(),
         city: city.trim(),
-        technicalSkills: finalSkills,
+        technicalSkills: combinedTechnicalSkills,
         strengths: finalStrengths,
         projectsAndSocial: projects
           .filter((p) => p.label.trim())
-          .map((p) => ({ label: p.label.trim(), url: '' })),
+          .map((p) => ({
+            label: p.label.trim(),
+            url: '',
+            description: p.description?.trim() ?? '',
+          })),
         customSections: customSections
           .map((sec) => ({
             title: sec.title.trim(),
@@ -403,113 +451,157 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
           />
         </div>
 
-        {/* Skills & Strengths with + Add Button */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-[var(--text)]">
+        {/* Categorized Technical Skills (Frontend, Backend, Database) with + Add Buttons */}
+        <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold text-[var(--text)]">
               Technical Skills<span className="text-[var(--error)] ml-0.5">*</span>
-            </label>
-            <div className="flex items-center gap-2">
-              <Input
-                placeholder="e.g. React JS"
-                value={skillDraft}
-                onChange={(e) => setSkillDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addSkill();
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                size="sm"
-                onClick={addSkill}
-                aria-label="Add skill"
-                className="h-11 px-3.5"
-              >
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            {skills.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {skills.map((skill, idx) => (
-                  <span
-                    key={`${skill}-${idx}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface1)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
-                  >
-                    <span>{skill}</span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${skill}`}
-                      onClick={() =>
-                        setSkills((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-[var(--textTertiary)] hover:text-[var(--error)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-            {fieldErrors.skills && (
-              <p className="text-xs text-[var(--error)]">{fieldErrors.skills}</p>
-            )}
+            </span>
+            <span className="text-xs text-[var(--textSecondary)]">
+              Add one skill at a time with +
+            </span>
           </div>
 
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-[var(--text)]">
-              Strengths<span className="text-[var(--error)] ml-0.5">*</span>
-            </label>
-            <div className="flex items-center gap-2">
-              <Input
-                placeholder="e.g. Problem Solving"
-                value={strengthDraft}
-                onChange={(e) => setStrengthDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addStrength();
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                size="sm"
-                onClick={addStrength}
-                aria-label="Add strength"
-                className="h-11 px-3.5"
-              >
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            {strengths.length > 0 && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {strengths.map((strength, idx) => (
-                  <span
-                    key={`${strength}-${idx}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface1)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
-                  >
-                    <span>{strength}</span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${strength}`}
-                      onClick={() =>
-                        setStrengths((prev) => prev.filter((_, i) => i !== idx))
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {[
+              {
+                label: 'Frontend',
+                placeholder: 'e.g. React JS',
+                draft: frontendDraft,
+                setDraft: setFrontendDraft,
+                list: frontendSkills,
+                setList: setFrontendSkills,
+              },
+              {
+                label: 'Backend',
+                placeholder: 'e.g. Spring Boot',
+                draft: backendDraft,
+                setDraft: setBackendDraft,
+                list: backendSkills,
+                setList: setBackendSkills,
+              },
+              {
+                label: 'Database',
+                placeholder: 'e.g. MySQL',
+                draft: databaseDraft,
+                setDraft: setDatabaseDraft,
+                list: databaseSkills,
+                setList: setDatabaseSkills,
+              },
+            ].map((group) => (
+              <div key={group.label} className="space-y-2">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+                  {group.label}
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    placeholder={group.placeholder}
+                    value={group.draft}
+                    onChange={(e) => group.setDraft(e.target.value.replace(/,/g, ''))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addToList(group.draft, group.setDraft, group.list, group.setList, 'skills');
                       }
-                      className="text-[var(--textTertiary)] hover:text-[var(--error)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </span>
-                ))}
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() =>
+                      addToList(group.draft, group.setDraft, group.list, group.setList, 'skills')
+                    }
+                    aria-label={`Add ${group.label} skill`}
+                    className="h-11 px-3.5"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+                {group.list.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {group.list.map((skill, idx) => (
+                      <span
+                        key={`${skill}-${idx}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                      >
+                        <span>{skill}</span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${skill}`}
+                          onClick={() =>
+                            group.setList((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-[var(--textTertiary)] hover:text-[var(--error)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-            {fieldErrors.strengths && (
-              <p className="text-xs text-[var(--error)]">{fieldErrors.strengths}</p>
-            )}
+            ))}
           </div>
+
+          {fieldErrors.skills && (
+            <p className="text-xs text-[var(--error)]">{fieldErrors.skills}</p>
+          )}
+        </div>
+
+        {/* Strengths with + Add Button */}
+        <div className="space-y-2">
+          <label className="block text-sm font-medium text-[var(--text)]">
+            Strengths<span className="text-[var(--error)] ml-0.5">*</span>
+          </label>
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="e.g. Problem Solving"
+              value={strengthDraft}
+              onChange={(e) => setStrengthDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addToList(strengthDraft, setStrengthDraft, strengths, setStrengths, 'strengths');
+                }
+              }}
+            />
+            <Button
+              type="button"
+              size="sm"
+              onClick={() =>
+                addToList(strengthDraft, setStrengthDraft, strengths, setStrengths, 'strengths')
+              }
+              aria-label="Add strength"
+              className="h-11 px-3.5"
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
+          </div>
+          {strengths.length > 0 && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {strengths.map((strength, idx) => (
+                <span
+                  key={`${strength}-${idx}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface1)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                >
+                  <span>{strength}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${strength}`}
+                    onClick={() =>
+                      setStrengths((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="text-[var(--textTertiary)] hover:text-[var(--error)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          {fieldErrors.strengths && (
+            <p className="text-xs text-[var(--error)]">{fieldErrors.strengths}</p>
+          )}
         </div>
 
         {/* Intro Video Upload */}
@@ -566,7 +658,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
           )}
         </div>
 
-        {/* Projects (Project Name only) */}
+        {/* Projects (Project Name + Description) */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[var(--text)]">
@@ -576,33 +668,55 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => setProjects((prev) => [...prev, { label: '', url: '' }])}
+              onClick={() =>
+                setProjects((prev) => [...prev, { label: '', url: '', description: '' }])
+              }
             >
               <Plus className="mr-1 h-3.5 w-3.5" />
               Add Project
             </Button>
           </div>
           {projects.map((proj, idx) => (
-            <div key={idx} className="flex items-center gap-2">
-              <div className="flex-1">
-                <Input
-                  placeholder="Project Name (e.g. RightPath AI Assessment Platform)"
-                  value={proj.label}
-                  onChange={(e) =>
-                    setProjects((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, label: e.target.value, url: '' } : item)),
-                    )
-                  }
-                />
+            <div
+              key={idx}
+              className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-3.5"
+            >
+              <div className="flex items-center gap-2">
+                <div className="flex-1">
+                  <Input
+                    placeholder="Project Name (e.g. RightPath AI Assessment Platform)"
+                    value={proj.label}
+                    onChange={(e) =>
+                      setProjects((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, label: e.target.value, url: '' } : item,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setProjects((prev) => prev.filter((_, i) => i !== idx))}
+                >
+                  <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                </Button>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => setProjects((prev) => prev.filter((_, i) => i !== idx))}
-              >
-                <Trash2 className="h-4 w-4 text-[var(--error)]" />
-              </Button>
+              <textarea
+                rows={2}
+                placeholder="Project Description (what you built, tech stack, and key impact)..."
+                value={proj.description ?? ''}
+                onChange={(e) =>
+                  setProjects((prev) =>
+                    prev.map((item, i) =>
+                      i === idx ? { ...item, description: e.target.value } : item,
+                    ),
+                  )
+                }
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:outline-none"
+              />
             </div>
           ))}
         </div>

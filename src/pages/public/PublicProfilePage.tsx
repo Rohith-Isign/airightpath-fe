@@ -302,16 +302,49 @@ export function PublicProfilePage() {
                   </span>
                 </div>
                 {profile.technicalSkills.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {profile.technicalSkills.map((skill, idx) => (
-                      <span
-                        key={`${skill}-${idx}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-semibold text-emerald-900"
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                        {skill}
-                      </span>
-                    ))}
+                  <div className="space-y-3.5">
+                    {(() => {
+                      const frontend: string[] = [];
+                      const backend: string[] = [];
+                      const database: string[] = [];
+                      const other: string[] = [];
+                      for (const raw of profile.technicalSkills) {
+                        if (/^frontend\s*:/i.test(raw)) {
+                          frontend.push(raw.replace(/^frontend\s*:\s*/i, ''));
+                        } else if (/^backend\s*:/i.test(raw)) {
+                          backend.push(raw.replace(/^backend\s*:\s*/i, ''));
+                        } else if (/^database\s*:/i.test(raw)) {
+                          database.push(raw.replace(/^database\s*:\s*/i, ''));
+                        } else {
+                          other.push(raw);
+                        }
+                      }
+                      const groups = [
+                        { title: 'Frontend', items: frontend },
+                        { title: 'Backend', items: backend },
+                        { title: 'Database', items: database },
+                        { title: 'Other', items: other },
+                      ].filter((g) => g.items.length > 0);
+
+                      return groups.map((group) => (
+                        <div key={group.title} className="space-y-1.5">
+                          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                            {group.title}
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {group.items.map((skill, idx) => (
+                              <span
+                                key={`${group.title}-${skill}-${idx}`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-900"
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                                {skill}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ));
+                    })()}
                   </div>
                 ) : (
                   <p className="text-sm text-slate-500">No technical skills added yet.</p>
@@ -367,12 +400,19 @@ export function PublicProfilePage() {
                   {profile.projectsAndSocial.map((item, idx) => (
                     <div
                       key={`${item.label}-${idx}`}
-                      className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
+                      className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4"
                     >
-                      <span className="h-2 w-2 flex-shrink-0 rounded-full bg-emerald-500" />
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {item.label || item.url}
-                      </p>
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-2 w-2 flex-shrink-0 rounded-full bg-emerald-500" />
+                        <p className="text-sm font-semibold text-slate-900">
+                          {item.label || item.url}
+                        </p>
+                      </div>
+                      {item.description && (
+                        <p className="pl-4.5 text-xs leading-relaxed text-slate-600">
+                          {item.description}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>
