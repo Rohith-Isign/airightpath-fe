@@ -282,4 +282,15 @@ export const ENDPOINTS = {
     MOVE_CANDIDATE_TO_STRENGHTOUT: "/api/integrations/strengthout/move-candidate",
     MOVE_CANDIDATES_TO_STRENGHTOUT: "/api/integrations/strengthout/move-candidates",
   },
+  SHOWCASE: {
+    ME: "/api/showcase/me",
+    MY_VIDEO: "/api/showcase/me/video",
+    ADMIN_USER: (email: string) => `/api/showcase/admin/users/${seg(email)}`,
+    ADMIN_USER_VIDEO: (email: string) => `/api/showcase/admin/users/${seg(email)}/video`,
+    ADMIN_PUBLISH: (email: string) => `/api/showcase/admin/users/${seg(email)}/publish`,
+    PUBLIC_LIST: "/api/showcase/public",
+    PUBLIC: (slug: string) => `/api/showcase/public/${seg(slug)}`,
+    PUBLIC_VIDEO: (slug: string) => `/api/showcase/public/${seg(slug)}/video`,
+    PUBLIC_PHOTO: (slug: string) => `/api/showcase/public/${seg(slug)}/photo`,
+  },
 } as const;

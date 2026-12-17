@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { UserDetailsPanel } from '@/components/admin/UserDetailsPanel';
+import { ShowcaseProfileEditor } from '@/components/profile/ShowcaseProfileEditor';
 import { useToast } from '@/components/ui/Toast';
 import { useRbac } from '@/hooks/useRbac';
 import { PERMISSIONS } from '@/config/permissions';
@@ -224,6 +225,9 @@ export function UserDetailsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Admin / SuperAdmin Showcase Editor & Public Visibility Toggle */}
+      <ShowcaseProfileEditor mode="admin" targetEmail={user.email} />
 
       <ConfirmDialog
         isOpen={confirming}

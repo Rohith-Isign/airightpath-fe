@@ -7,6 +7,9 @@ export const ROUTES = {
     RESET_PASSWORD: '/reset-password',
     ABOUT: '/about',
     CONTACT: '/contact',
+    PUBLIC_SHOWCASE: '/showcase',
+    PUBLIC_PROFILE: '/showcase/:slug',
+    publicProfile: (slug: string) => `/showcase/${encodeURIComponent(slug)}`,
   },
   ADMIN: {
     DASHBOARD: '/admin/dashboard',

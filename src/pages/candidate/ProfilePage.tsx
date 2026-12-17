@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Avatar } from '@/components/ui/Avatar';
 import { Modal } from '@/components/ui/Modal';
+import { ShowcaseProfileEditor } from '@/components/profile/ShowcaseProfileEditor';
 import { mobileSchema } from '@/config/validation';
 import { ROUTES } from '@/config/routes';
 import { MESSAGES } from '@/config/messages';
@@ -292,6 +293,9 @@ export function ProfilePage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Public Showcase Portfolio, Skills & Intro Video */}
+      <ShowcaseProfileEditor mode="candidate" />
 
       {/* Profile image viewer */}
       {imageUrl && (
