@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { levelStats, demonstratedLevels, type LevelStat } from '@/utils/interview-level-evidence.utils';
+import { levelStats, demonstratedLevels, earnedInterviewScore, type LevelStat } from '@/utils/interview-level-evidence.utils';
 import { AlertTriangle, Check, CircleDashed } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { STRINGS } from '@/constants/strings';
@@ -397,7 +397,7 @@ export function TechnicalDomainReport({
   const bestLabel = best > 0 ? T.levelNames[LEVELS[best - 1]] : hasLevels ? T.levelNames.NONE : '—';
   const overallStats = useMemo(() => levelStats(rows), [rows]);
 
-  const overallPercent = toPercent(evaluation.overallScore);
+  const overallPercent = toPercent(earnedInterviewScore(evaluation));
   // Falls back to the overall when the grader gave no assessed-only figure (older results): everything was
   // treated as tested there, so the two are the same number.
   const technicalPercent = toPercent(evaluation.evidenceLevel === 'INSUFFICIENT' ? evaluation.assessedScore : evaluation.assessedScore ?? evaluation.overallScore);
@@ -433,11 +433,11 @@ export function TechnicalDomainReport({
           className="flex items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4"
           title={evaluation.scoreBasis === 'JD_SKILLS' ? T.jdScoreHint : T.overallL2Hint}
         >
-          {tooShort ? (
+          {overallPercent == null ? (
             <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-full border-8 border-[var(--border)] text-2xl text-[var(--textSecondary)]" aria-label="Overall score unavailable">&mdash;</div>
-          ) : <RadialScore score={overallPercent ?? 0} size={124} stroke={11} label={T.overallShort} />}
+          ) : <RadialScore score={overallPercent ?? 0} size={124} stroke={11} label={tooShort ? 'Partial score' : T.overallShort} />}
           <div className="min-w-0 space-y-1.5">
-            <p className="text-xs font-medium text-[var(--textSecondary)]">{tooShort ? T.partialScore : round === 'L3_ADVANCED_TECHNICAL' ? 'Overall L3 score' : T.overallL2}</p>
+            <p className="text-xs font-medium text-[var(--textSecondary)]">{tooShort ? (overallPercent == null ? T.partialScore : 'Earned score - assessment incomplete') : round === 'L3_ADVANCED_TECHNICAL' ? 'Overall L3 score' : T.overallL2}</p>
             <Badge variant={category && !tooShort && !failed ? 'success' : 'warning'} size="md">
               {tooShort ? T.notEnoughToJudge : failed ? T.notSuitable : category ?? T.belowBands}
             </Badge>

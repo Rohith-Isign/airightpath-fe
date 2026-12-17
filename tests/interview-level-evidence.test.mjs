@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { levelStats, demonstratedLevels, highestRecordedLevel, withRecordedLevelEvidence } from '../src/utils/interview-level-evidence.utils.ts';
+import { levelStats, demonstratedLevels, highestRecordedLevel, withRecordedLevelEvidence, earnedInterviewScore } from '../src/utils/interview-level-evidence.utils.ts';
 const row = (level, score = 8, skill = 'Java') => ({ number: 1, level, skill, score, answered: true, skipped: false, correct: score >= 6 });
 const evaluation = { overallScore: 8.5, confidence: 0.9, recommendation: 'HIRE', meetsPassMark: true,
   categoryScores: [{ category: 'Technical', score: 8.5, highestLevel: 'EXPERT', questionNumbers: [1] }],
@@ -39,4 +39,26 @@ test('skips count as zero and unanswered questions cannot demonstrate a level', 
   assert.equal(levelStats(rows).EXPERT.percent, 50);
   assert.deepEqual(demonstratedLevels(rows), []);
   assert.equal(highestRecordedLevel([{ ...row('EXPERT', 10), answered: false }]), 'NONE');
+});
+
+test('a low scored L3 failure is not suppressed for missing Expert questions', () => {
+  const failed = { ...evaluation, overallScore: 3.3, assessedScore: 3.3, evidenceLevel: 'PARTIAL',
+    meetsPassMark: false, recommendation: 'NO_HIRE' };
+  const result = withRecordedLevelEvidence(failed, [row('ADVANCED', 3.3)], 'L3_ADVANCED_TECHNICAL');
+  assert.equal(result.meetsPassMark, false);
+  assert.equal(result.evidenceLevel, 'PARTIAL');
+  assert.equal(earnedInterviewScore(result), 3.3);
+  assert.equal(result.skillScores[0].highestLevel, 'NONE');
+});
+test('an incomplete scored interview retains its score and one backend warning', () => {
+  const partial = { ...evaluation, overallScore: 3.3, assessedScore: 3.3, evidenceLevel: 'INSUFFICIENT',
+    meetsPassMark: null, recommendation: null, reviewReasons: ['More evidence is required.'] };
+  const result = withRecordedLevelEvidence(partial, [row('ADVANCED', 3.3)], 'L3_ADVANCED_TECHNICAL');
+  assert.equal(earnedInterviewScore(result), 3.3);
+  assert.deepEqual(result.reviewReasons, partial.reviewReasons);
+  assert.equal(result.meetsPassMark, null);
+});
+test('no evidence remains unscored, but a genuine zero is visible', () => {
+  assert.equal(earnedInterviewScore({ ...evaluation, evidenceLevel: 'INSUFFICIENT', assessedScore: null }), null);
+  assert.equal(earnedInterviewScore({ ...evaluation, overallScore: 0, assessedScore: 0, evidenceLevel: 'INSUFFICIENT' }), 0);
 });

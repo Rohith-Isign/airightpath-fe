@@ -69,17 +69,25 @@ export function withRecordedLevelEvidence(
     (row.level === 'ADVANCED' || row.level === 'EXPERT') &&
     (row.skipped || (row.answered && row.score != null)));
   const complete = required.length > 0 && required.every(skill => rated.some(row => skillKey(row.skill!) === skill)) &&
-    rated.some(row => row.level === 'ADVANCED') && rated.some(row => row.level === 'EXPERT');
+    rated.some(row => row.level === 'ADVANCED') &&
+    (rated.some(row => row.level === 'EXPERT') || evaluation.meetsPassMark === false);
   const averages = required.flatMap(skill => {
     const mine = rated.filter(row => skillKey(row.skill!) === skill);
     return mine.length ? [mine.reduce((sum, row) => sum + (row.skipped ? 0 : row.score!), 0) / mine.length] : [];
   });
   const assessedScore = averages.length ? averages.reduce((sum, score) => sum + score, 0) / averages.length : null;
   const verified = { ...result, assessedScore, coverage: required.length ? averages.length / required.length : 0 };
-  if (complete) return verified;
+  // Preserve backend evidence decisions; do not append a second version of its warning.
+  if (complete || evaluation.evidenceLevel === 'INSUFFICIENT') return verified;
   const reason = 'L3 suitability is not established: recorded Advanced/Expert answers do not cover the job requirements. Unrecorded or unasked levels receive no achievement credit.';
   return { ...verified, evidenceLevel: 'INSUFFICIENT', meetsPassMark: null, recommendation: null,
     confidence: null, verdict: null, observedSeniority: null, needsHumanReview: true,
     resultReason: reason, reviewReasons: [...new Set([...(result.reviewReasons ?? []), reason])],
   };
+}
+
+/** An earned score and a suitability decision are independent. Null means no recorded scoring evidence. */
+export function earnedInterviewScore(evaluation: VoiceEvaluationResult): number | null {
+  if (evaluation.evidenceLevel === 'INSUFFICIENT' && evaluation.assessedScore == null) return null;
+  return Number.isFinite(evaluation.overallScore) ? evaluation.overallScore : null;
 }

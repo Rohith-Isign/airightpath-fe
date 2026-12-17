@@ -1,4 +1,4 @@
-import { withRecordedLevelEvidence } from '@/utils/interview-level-evidence.utils';
+import { withRecordedLevelEvidence, earnedInterviewScore } from '@/utils/interview-level-evidence.utils';
 import { stampBrand } from '@/utils/answer-sheet.utils';
 import { isNotAssessable } from '@/utils/interview-standing.utils';
 import { performanceLevel } from '@/utils/performance-level.utils';
@@ -146,7 +146,7 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
 
   // ── The verdict ──────────────────────────────────────────────────
   heading('Result');
-  const score = evaluation?.overallScore;
+  const score = evaluation ? earnedInterviewScore(evaluation) : null;
   if (isNotAssessable(schedule)) {
     write('Overall score: not assessable (the candidate did not answer any question)', {
       size: 11,
@@ -154,7 +154,9 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
       gap: 2,
     });
   } else if (evaluation?.evidenceLevel === 'INSUFFICIENT') {
-    write('Overall score: assessment incomplete; suitability not established', { size: 11, style: 'bold', gap: 2 });
+    write(score == null ? 'Overall score: no recorded scoring evidence; suitability not established'
+      : `Earned score: ${scorePercent(score)} (assessment incomplete; suitability not established)`,
+      { size: 11, style: 'bold', gap: 2 });
     if (evaluation.assessedScore != null) write(`Score on tested skills only: ${scorePercent(evaluation.assessedScore)}`, { gap: 2 });
   } else if (score == null) {
     write('Overall score: not scored', { size: 11, style: 'bold', gap: 2 });

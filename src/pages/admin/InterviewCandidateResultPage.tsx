@@ -1,4 +1,4 @@
-import { withRecordedLevelEvidence } from '@/utils/interview-level-evidence.utils';
+import { withRecordedLevelEvidence, earnedInterviewScore } from '@/utils/interview-level-evidence.utils';
 import { STRINGS } from '@/constants/strings';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -577,7 +577,7 @@ function RoundSummaryCard({
   const { schedule, evaluation, attemptNumber, attemptCount } = attempt;
   const stored = evaluation ?? schedule.evaluation ?? null;
   const resolved = stored ? withRecordedLevelEvidence(stored, questionRows(attempt.transcript), schedule.round) : null;
-  const score = resolved?.evidenceLevel === 'INSUFFICIENT' ? undefined : resolved?.overallScore;
+  const score = resolved ? earnedInterviewScore(resolved) ?? undefined : undefined;
   const recommendation = resolved?.recommendation;
   const counts = transcriptCounts(attempt.transcript);
 
@@ -604,7 +604,7 @@ function RoundSummaryCard({
           {/* The dial is on a 0-100 track and interview scores are 0-10. */}
           <RadialScore
             score={score != null ? score * 10 : 0}
-            label={STRINGS.candidateResult.score}
+            label={resolved?.evidenceLevel === 'INSUFFICIENT' ? 'Partial score' : STRINGS.candidateResult.score}
             status={schedule.interviewResult}
           />
           <div className="min-w-0 flex-1 space-y-2">
@@ -617,6 +617,10 @@ function RoundSummaryCard({
                   {STRINGS.candidateResult.notAssessableHint}
                 </p>
               </div>
+            ) : resolved?.evidenceLevel === 'INSUFFICIENT' ? (
+              <p className="text-sm text-[var(--textSecondary)]">
+                {resolved.resultReason ?? STRINGS.technicalReport.noDecision}
+              </p>
             ) : score != null ? (
               <PerformanceRating
                 score={score}
