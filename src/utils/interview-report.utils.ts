@@ -1,3 +1,4 @@
+import { withRecordedLevelEvidence, earnedInterviewScore } from '@/utils/interview-level-evidence.utils';
 import { stampBrand } from '@/utils/answer-sheet.utils';
 import { isNotAssessable } from '@/utils/interview-standing.utils';
 import { performanceLevel } from '@/utils/performance-level.utils';
@@ -132,9 +133,10 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
     y += 16;
   };
 
-  const { schedule, evaluation, transcript } = input;
-  const isTechnical = (schedule.round ?? 'L2_TECHNICAL') === 'L2_TECHNICAL';
+  const { schedule, transcript } = input;
+  const isTechnical = (schedule.round ?? 'L2_TECHNICAL') !== 'L4_MANAGERIAL';
   const rows: QuestionRow[] = questionRows(transcript);
+  const evaluation = input.evaluation ? withRecordedLevelEvidence(input.evaluation, rows, schedule.round) : null;
 
   // ── Who and what ─────────────────────────────────────────────────
   write('Interview Report', { size: 18, style: 'bold', gap: 2 });
@@ -144,13 +146,18 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
 
   // ── The verdict ──────────────────────────────────────────────────
   heading('Result');
-  const score = evaluation?.overallScore;
+  const score = evaluation ? earnedInterviewScore(evaluation) : null;
   if (isNotAssessable(schedule)) {
     write('Overall score: not assessable (the candidate did not answer any question)', {
       size: 11,
       style: 'bold',
       gap: 2,
     });
+  } else if (evaluation?.evidenceLevel === 'INSUFFICIENT') {
+    write(score == null ? 'Overall score: no recorded scoring evidence; suitability not established'
+      : `Earned score: ${scorePercent(score)} (assessment incomplete; suitability not established)`,
+      { size: 11, style: 'bold', gap: 2 });
+    if (evaluation.assessedScore != null) write(`Score on tested skills only: ${scorePercent(evaluation.assessedScore)}`, { gap: 2 });
   } else if (score == null) {
     write('Overall score: not scored', { size: 11, style: 'bold', gap: 2 });
   } else if (isTechnical) {
@@ -158,12 +165,10 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
     const overall = toPercent(score);
     const technical = toPercent(evaluation?.assessedScore ?? score);
     const category = l2Category(overall);
-    const grade = evaluation?.evidenceLevel === 'INSUFFICIENT'
-      ? 'Not enough to judge: interview too short'
-      : evaluation?.meetsPassMark === false
+    const grade = evaluation?.meetsPassMark === false
         ? 'Not suitable for the job'
         : category ?? 'Below Good';
-    write(`Overall L2 score: ${overall}% (${grade})`, { size: 11, style: 'bold', gap: 2 });
+    write(`Overall ${schedule.round === 'L3_ADVANCED_TECHNICAL' ? 'L3' : 'L2'} score: ${overall}% (${grade})`, { size: 11, style: 'bold', gap: 2 });
     write(`Technical score (on what was tested): ${technical}%`, { gap: 2 });
   } else {
     write(`Overall score: ${scorePercent(score)} (${performanceLevel(score)?.label ?? ''})`, {
@@ -172,7 +177,7 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
       gap: 2,
     });
   }
-  if (evaluation?.scopeScore != null && evaluation.expectedConcepts?.length) {
+  if (evaluation?.evidenceLevel !== 'INSUFFICIENT' && evaluation?.scopeScore != null && evaluation.expectedConcepts?.length) {
     const reached = evaluation.expectedConcepts.filter((c) => c.status !== 'NOT_ASKED').length;
     write(
       `${evaluation.scoreBasis === 'JD_SKILLS' ? 'Score against the job skills' : 'Score against the full scope'}: ` +
@@ -215,7 +220,7 @@ export async function buildInterviewReportPdf(input: InterviewReportInput): Prom
     );
     muted(`The AI concluded ${schedule.interviewResult.toLowerCase()}.`);
   } else {
-    write(`Result: ${schedule.interviewResult}`, { gap: 2 });
+    write(`Result: ${evaluation?.evidenceLevel === 'INSUFFICIENT' ? 'Pending review - assessment incomplete' : schedule.interviewResult}`, { gap: 2 });
   }
   if (evaluation?.summary) {
     write(evaluation.summary, { gap: 6 });

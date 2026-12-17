@@ -24,13 +24,17 @@ import {
   Download,
   History,
   Eye,
+  Send,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
+import { STRINGS } from '@/constants/strings';
 import { ROUTES } from '@/config/routes';
 import type { NavOrigin } from '@/components/ui/BackLink';
 import { assessmentService } from '@/services/assessment.service';
+import { interviewService } from '@/services/interview.service';
 import { extractApiError } from '@/services/api.service';
 import { compilerService } from '@/services/compiler.service';
 import {
@@ -378,8 +382,10 @@ export function CandidateResultDetailPage() {
     path: ROUTES.ADMIN.ASSESSMENTS_RESULTS,
   };
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
   const [loading, setLoading] = useState(true);
+  const [movingToStrengthOut, setMovingToStrengthOut] = useState(false);
   const [results, setResults] = useState<Result[]>([]);
   const [codeSubmissions, setCodeSubmissions] = useState<CodeSubmissionResponse[]>([]);
   const [assessments, setAssessments] = useState<AssessmentsByType>({
@@ -830,6 +836,35 @@ export function CandidateResultDetailPage() {
               >
                 Resume
               </Button>
+              {(hasAptitude || hasCoding) && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Send size={15} />}
+                  isLoading={movingToStrengthOut}
+                  onClick={async () => {
+                    if (!jobPrefix || !email) return;
+                    setMovingToStrengthOut(true);
+                    try {
+                      const res = await interviewService.moveToStrengthOut({
+                        jobPrefix,
+                        email,
+                        round: 'L1_ASSESSMENT',
+                      });
+                      showToast(
+                        res.data?.message || STRINGS.strengthOut.movedL1Success,
+                        'success',
+                      );
+                    } catch {
+                      // Error toast auto-handled by interceptor
+                    } finally {
+                      setMovingToStrengthOut(false);
+                    }
+                  }}
+                >
+                  {STRINGS.strengthOut.moveButton}
+                </Button>
+              )}
               <Badge variant={statusVariant(overallStatus)} size="lg">
                 {overallStatus}
               </Badge>

@@ -12,6 +12,7 @@ import {
   SearchX,
   X,
   MinusCircle,
+  Send,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Select';
@@ -24,9 +25,11 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Pagination } from '@/components/ui/Pagination';
 import { BackLink } from '@/components/ui/BackLink';
 import { ROUTES } from '@/config/routes';
+import { STRINGS } from '@/constants/strings';
 import { jobService } from '@/services/job.service';
 import { jobApplicationService } from '@/services/job-application.service';
 import { assessmentService } from '@/services/assessment.service';
+import { interviewService } from '@/services/interview.service';
 import { compilerService } from '@/services/compiler.service';
 import { usePersistentState } from '@/hooks/usePersistentState';
 import { useToast } from '@/components/ui/Toast';
@@ -196,6 +199,27 @@ export function ResultsPage() {
   const [profiles, setProfiles] = useState<Map<string, JobApplicationDTO>>(new Map());
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [loadingResults, setLoadingResults] = useState(false);
+  const [movingEmail, setMovingEmail] = useState<string | null>(null);
+
+  async function handleMoveL1ToStrengthOut(candidateEmail: string) {
+    if (!selectedPrefix || !candidateEmail) return;
+    setMovingEmail(candidateEmail);
+    try {
+      const res = await interviewService.moveToStrengthOut({
+        jobPrefix: selectedPrefix,
+        email: candidateEmail,
+        round: 'L1_ASSESSMENT',
+      });
+      showToast(
+        res.data?.message || STRINGS.strengthOut.movedL1CandidateSuccess(candidateEmail),
+        'success',
+      );
+    } catch {
+      // Error toast auto-handled by interceptor
+    } finally {
+      setMovingEmail(null);
+    }
+  }
   // Not persisted, unlike the job selection: a filter left over from a previous
   // visit looks like missing data, and the job is the thing worth remembering.
   const [searchTerm, setSearchTerm] = useState('');
@@ -885,19 +909,33 @@ export function ResultsPage() {
                           <span className="text-sm text-[var(--textSecondary)]">
                             {getSubmittedDate(row)}
                           </span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            leftIcon={<Eye size={14} />}
-                            onClick={() =>
-                              navigate(
-                                ROUTES.ADMIN.candidateResultDetail(selectedPrefix, row.email),
-                                { state: { from: detailOrigin } }
-                              )
-                            }
-                          >
-                            View
-                          </Button>
+                          <div className="results-mobile-actions">
+                            {(row.aptitudeResult || row.codingResult) && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                leftIcon={<Send size={14} />}
+                                isLoading={movingEmail === row.email}
+                                onClick={() => handleMoveL1ToStrengthOut(row.email)}
+                                title={STRINGS.strengthOut.tooltipL1}
+                              >
+                                {STRINGS.strengthOut.shortStrengthOutLabel}
+                              </Button>
+                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              leftIcon={<Eye size={14} />}
+                              onClick={() =>
+                                navigate(
+                                  ROUTES.ADMIN.candidateResultDetail(selectedPrefix, row.email),
+                                  { state: { from: detailOrigin } }
+                                )
+                              }
+                            >
+                              {STRINGS.candidateTable.view}
+                            </Button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -909,12 +947,12 @@ export function ResultsPage() {
                     <Table className="table-fixed">
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="w-[28%]">Candidate Email</TableHead>
-                          <TableHead className="w-[15%]">Aptitude</TableHead>
-                          <TableHead className="w-[16%]">Coding</TableHead>
-                          <TableHead className="w-[17%]">Overall</TableHead>
-                          <TableHead className="w-[12%]">Submitted</TableHead>
-                          <TableHead className="w-[12%]">Actions</TableHead>
+                          <TableHead className="results-col-email">Candidate Email</TableHead>
+                          <TableHead className="results-col-aptitude">Aptitude</TableHead>
+                          <TableHead className="results-col-coding">Coding</TableHead>
+                          <TableHead className="results-col-overall">Overall</TableHead>
+                          <TableHead className="results-col-submitted">Submitted</TableHead>
+                          <TableHead className="results-col-actions">Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -936,20 +974,35 @@ export function ResultsPage() {
                               {getSubmittedDate(row)}
                             </TableCell>
                             <TableCell className="align-top">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="px-2"
-                                leftIcon={<Eye size={14} />}
-                                onClick={() =>
-                                  navigate(
-                                    ROUTES.ADMIN.candidateResultDetail(selectedPrefix, row.email),
-                                    { state: { from: detailOrigin } }
-                                  )
-                                }
-                              >
-                                View
-                              </Button>
+                              <div className="results-actions-group">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="results-action-btn"
+                                  leftIcon={<Eye size={14} />}
+                                  onClick={() =>
+                                    navigate(
+                                      ROUTES.ADMIN.candidateResultDetail(selectedPrefix, row.email),
+                                      { state: { from: detailOrigin } }
+                                    )
+                                  }
+                                >
+                                  {STRINGS.candidateTable.view}
+                                </Button>
+                                {(row.aptitudeResult || row.codingResult) && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="results-action-btn"
+                                    leftIcon={<Send size={13} />}
+                                    isLoading={movingEmail === row.email}
+                                    onClick={() => handleMoveL1ToStrengthOut(row.email)}
+                                    title={STRINGS.strengthOut.tooltipL1}
+                                  >
+                                    {STRINGS.strengthOut.shortMoveLabel}
+                                  </Button>
+                                )}
+                              </div>
                             </TableCell>
                           </TableRow>
                         ))}

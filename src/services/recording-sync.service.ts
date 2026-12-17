@@ -223,6 +223,73 @@ const finished = new Set<string>();
 const queuedIds = new Set<string>();
 const queues = new Map<Kind, Promise<void>>();
 
+export interface RecordingUploadStatus {
+  scheduleId: number;
+  activeUploads: number;
+  pendingCount: number;
+  queuedBytes: number;
+  uploadedBytes: number;
+  failedUploads: number;
+  failureReason?: string;
+  isOnline: boolean;
+}
+
+const statusListeners = new Map<number, Set<(status: RecordingUploadStatus) => void>>();
+const retryTimers = new Map<string, { timer: number; attempt: number; key: string }>();
+
+function buildStatus(scheduleId: number): RecordingUploadStatus {
+  let activeUploads = 0;
+  let pendingCount = 0;
+  let queuedBytes = 0;
+  let uploadedBytes = 0;
+  let failedUploads = 0;
+  let failureReason: string | undefined;
+
+  for (const meta of metas.values()) {
+    if (!meta.token && meta.scheduleId === scheduleId) {
+      if (meta.status === 'recording') activeUploads += 1;
+      uploadedBytes += meta.upload?.bytes ?? 0;
+    }
+  }
+  for (const [key, count] of pending.entries()) {
+    if (key.startsWith(`${scheduleId}:`)) pendingCount += count;
+  }
+  for (const info of retryTimers.values()) {
+    if (info.key.startsWith(`${scheduleId}:`)) pendingCount += 1;
+  }
+  for (const [key, entry] of stats.entries()) {
+    if (key.startsWith(`${scheduleId}:`)) {
+      uploadedBytes += entry.bytes;
+      if (entry.failureReason) {
+        failedUploads += 1;
+        failureReason = failureReason ?? entry.failureReason;
+      }
+    }
+  }
+  if (typeof window !== 'undefined' && !dbUnavailable) {
+    // Active uploaded bytes are tracked live across sessions; offline chunks stay queued in IndexedDB.
+    queuedBytes = activeUploads > 0 || pendingCount > 0 ? Math.max(0, PART_BYTES) : 0;
+  }
+  return {
+    scheduleId,
+    activeUploads,
+    pendingCount,
+    queuedBytes,
+    uploadedBytes,
+    failedUploads,
+    failureReason,
+    isOnline: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  };
+}
+
+function notifyStatus(scheduleId: number | null | undefined) {
+  if (!scheduleId) return;
+  const set = statusListeners.get(scheduleId);
+  if (!set || set.size === 0) return;
+  const snapshot = buildStatus(scheduleId);
+  set.forEach((cb) => cb(snapshot));
+}
+
 function statsFor(target: Target): Stats {
   const key = keyOf(target);
   let entry = stats.get(key);
@@ -357,7 +424,13 @@ async function pump(meta: SessionMeta, final: boolean) {
     meta.upload.nextPart += 1;
     meta.upload.uploadedKey = take[take.length - 1].key;
     meta.upload.bytes += size;
+    // Clear any transient network failure notice once a subsequent part uploads cleanly.
+    const entry = statsFor(meta);
+    if (entry.failureReason) {
+      entry.failureReason = undefined;
+    }
     await writeMeta(meta);
+    notifyStatus(meta.token ? null : meta.scheduleId);
   }
 }
 
@@ -374,6 +447,11 @@ function scheduleLive(id: string) {
     if ((backoffUntil.get(id) ?? 0) > Date.now()) return;
     try {
       await pump(meta, false);
+      const entry = statsFor(meta);
+      if (entry.failureReason) {
+        entry.failureReason = undefined;
+        notifyStatus(meta.token ? null : meta.scheduleId);
+      }
     } catch (err) {
       if (isGone(err)) {
         // The server finished it already. Nothing more to send.
@@ -382,7 +460,10 @@ function scheduleLive(id: string) {
       }
       // Not lost: the chunks are still stored and go with the next attempt.
       backoffUntil.set(id, Date.now() + LIVE_BACKOFF_MS);
-      console.warn(`A ${meta.kind} recording is behind on uploading:`, describeUploadFailure(err, meta.upload?.bytes ?? 0));
+      const entry = statsFor(meta);
+      entry.failureReason = describeUploadFailure(err, meta.upload?.bytes ?? 0);
+      console.warn(`A ${meta.kind} recording is behind on uploading:`, entry.failureReason);
+      notifyStatus(meta.token ? null : meta.scheduleId);
     }
   });
 }
@@ -392,13 +473,15 @@ function scheduleLive(id: string) {
 async function reportIfDone(target: Target) {
   const { scheduleId, kind, token } = target;
   const key = keyOf(target);
-  if (!finished.has(key) || (pending.get(key) ?? 0) > 0) return;
+  const hasScheduledRetries = Array.from(retryTimers.values()).some((item) => item.key === key);
+  if (!finished.has(key) || (pending.get(key) ?? 0) > 0 || hasScheduledRetries) return;
   finished.delete(key);
   const entry = stats.get(key) ?? { ok: 0, bytes: 0, attempts: 0 };
 
   const failureReason =
     entry.failureReason ?? (entry.ok === 0 ? 'Nothing was captured to upload.' : undefined);
   outcomes.set(key, !failureReason);
+  notifyStatus(token ? null : scheduleId);
   const payload = {
     kind,
     success: !failureReason,
@@ -420,6 +503,7 @@ async function reportIfDone(target: Target) {
     }
   }
   stats.delete(key);
+  notifyStatus(token ? null : scheduleId);
 }
 
 // ── Finishing ─────────────────────────────────────────────────────────────
@@ -427,9 +511,15 @@ async function reportIfDone(target: Target) {
 function enqueue(id: string, attempt = 0) {
   const meta = metas.get(id);
   if (!meta || queuedIds.has(id)) return;
+  const existingRetry = retryTimers.get(id);
+  if (existingRetry) {
+    window.clearTimeout(existingRetry.timer);
+    retryTimers.delete(id);
+  }
   queuedIds.add(id);
   const key = keyOf(meta);
   pending.set(key, (pending.get(key) ?? 0) + 1);
+  notifyStatus(meta.token ? null : meta.scheduleId);
 
   // One queue per kind and strictly in order: the server appends each finished
   // recording to the interview's list as it is joined, and where a candidate
@@ -445,6 +535,7 @@ function enqueue(id: string, attempt = 0) {
     } finally {
       pending.set(key, Math.max(0, (pending.get(key) ?? 1) - 1));
       await reportIfDone(meta);
+      notifyStatus(meta.token ? null : meta.scheduleId);
     }
   });
   queues.set(meta.kind, job.catch(() => undefined));
@@ -464,6 +555,7 @@ async function finalise(meta: SessionMeta, attempt: number) {
       await transportFor(meta).complete(meta.upload);
       entry.ok += 1;
       entry.bytes += meta.upload.bytes;
+      entry.failureReason = undefined;
       await removeSession(meta.id);
     });
     return;
@@ -484,6 +576,7 @@ async function finalise(meta: SessionMeta, attempt: number) {
           await aiService.uploadRecording(meta.scheduleId, meta.kind, blob);
           entry.ok += 1;
           entry.bytes += blob.size;
+          entry.failureReason = undefined;
         }
         await removeSession(meta.id);
         return;
@@ -496,13 +589,40 @@ async function finalise(meta: SessionMeta, attempt: number) {
   }
 
   // Kept, not dropped. It stays in the browser's store, is tried again in a
-  // while, and is tried again whenever the app next starts.
+  // while, and is tried again whenever connectivity returns or the app restarts.
   console.warn(`A ${meta.kind} recording is not finished uploading yet:`, entry.failureReason);
   queuedIds.delete(meta.id);
   const wait = RETRY_LATER_MS[attempt];
   if (wait != null) {
-    setTimeout(() => enqueue(meta.id, attempt + 1), wait);
+    const key = keyOf(meta);
+    const timer = window.setTimeout(() => {
+      retryTimers.delete(meta.id);
+      enqueue(meta.id, attempt + 1);
+    }, wait);
+    retryTimers.set(meta.id, { timer, attempt: attempt + 1, key });
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    backoffUntil.clear();
+    // Wake paused live recorders and delayed retry queues immediately once connectivity returns.
+    for (const meta of metas.values()) {
+      if (meta.status === 'recording') {
+        scheduleLive(meta.id);
+      }
+      if (!meta.token) notifyStatus(meta.scheduleId);
+    }
+    const pendingRetries = Array.from(retryTimers.entries());
+    for (const [id, info] of pendingRetries) {
+      window.clearTimeout(info.timer);
+      retryTimers.delete(id);
+      enqueue(id, info.attempt);
+    }
+  });
+  window.addEventListener('offline', () => {
+    statusListeners.forEach((_, scheduleId) => notifyStatus(scheduleId));
+  });
 }
 
 // ── The interface the recorders use ───────────────────────────────────────
@@ -587,6 +707,33 @@ export const recordingSync = {
     const target = { scheduleId, kind };
     finished.add(keyOf(target));
     void reportIfDone(target);
+    notifyStatus(scheduleId);
+  },
+
+  /** Live upload/sync status snapshot for the UI so candidates know whether footage is uploading, queued offline, retrying, or saved. */
+  getUploadStatus(scheduleId: number | null | undefined): RecordingUploadStatus {
+    return buildStatus(scheduleId ?? 0);
+  },
+
+  /** Subscribes to upload status updates for a schedule and returns an unsubscribe cleanup function. */
+  subscribeUploadStatus(
+    scheduleId: number | null | undefined,
+    listener: (status: RecordingUploadStatus) => void,
+  ): () => void {
+    if (!scheduleId) return () => undefined;
+    let set = statusListeners.get(scheduleId);
+    if (!set) {
+      set = new Set();
+      statusListeners.set(scheduleId, set);
+    }
+    set.add(listener);
+    listener(buildStatus(scheduleId));
+    return () => {
+      const current = statusListeners.get(scheduleId);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) statusListeners.delete(scheduleId);
+    };
   },
 
   /**

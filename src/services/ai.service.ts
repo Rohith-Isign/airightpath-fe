@@ -231,12 +231,15 @@ export const aiService = {
     return api.post<VoiceStartResponse>(ENDPOINTS.AI.VOICE_START, data);
   },
 
-  endVoiceInterview(scheduleId: number) {
+  endVoiceInterview(scheduleId: number, reason?: string) {
     // Says which window is ending it, so a window another one has replaced cannot end the interview there.
+    const params: Record<string, string> = {};
+    if (voiceSessionId) params.sessionId = voiceSessionId;
+    if (reason) params.reason = reason;
     return api.post<void>(
       ENDPOINTS.AI.VOICE_END(scheduleId),
       undefined,
-      voiceSessionId ? { params: { sessionId: voiceSessionId } } : undefined,
+      Object.keys(params).length > 0 ? { params } : undefined,
     );
   },
 
@@ -249,13 +252,19 @@ export const aiService = {
       ENDPOINTS.AI.VOICE_EVALUATION(scheduleId),
       {
         timeout: 120000, // Evaluation can take longer
-      },
+        // Callers poll this and handle errors in place: 404 while it is being generated,
+        // 403 RESULT_NOT_RELEASED when the admin has not released this level's result.
+        _skipErrorToast: true,
+      } as Parameters<typeof api.get>[1],
     );
   },
 
   // Item 4: Resume endpoint
-  resumeVoiceInterview(scheduleId: number) {
-    return api.get<ResumeResponse>(ENDPOINTS.AI.VOICE_RESUME(scheduleId));
+  resumeVoiceInterview(scheduleId: number, timeoutMs?: number) {
+    return api.get<ResumeResponse>(
+      ENDPOINTS.AI.VOICE_RESUME(scheduleId),
+      timeoutMs ? { timeout: timeoutMs } : undefined,
+    );
   },
 
   compileCode(data: { code: string; language: string; stdin?: string }) {

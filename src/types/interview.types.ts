@@ -93,11 +93,19 @@ export interface InterviewEvaluation {
  * its own deadline, prompt and result, while a phase is a stretch within one
  * conversation.
  */
-export type InterviewRound = 'L2_TECHNICAL' | 'L3_BEHAVIORAL';
+export type InterviewRound = 'L2_TECHNICAL' | 'L3_ADVANCED_TECHNICAL' | 'L4_MANAGERIAL';
 
 export const INTERVIEW_ROUND_LABELS: Record<InterviewRound, string> = {
   L2_TECHNICAL: 'L2 — Technical',
-  L3_BEHAVIORAL: 'L3 — Behavioural',
+  L3_ADVANCED_TECHNICAL: 'L3 — Advanced Technical',
+  L4_MANAGERIAL: 'L4 — Managerial',
+};
+
+/** The short tag for a round: "L2", "L3", "L4". */
+export const INTERVIEW_ROUND_SHORT: Record<InterviewRound, string> = {
+  L2_TECHNICAL: 'L2',
+  L3_ADVANCED_TECHNICAL: 'L3',
+  L4_MANAGERIAL: 'L4',
 };
 
 /** How hard a round is pitched before the candidate has answered anything. */
@@ -219,6 +227,8 @@ export interface InterviewSchedule {
   deletedAt?: string;
   deletedBy?: string;
   deleteReason?: string;
+  movedToStrengthOutAt?: string;
+  strengthOutCandidateId?: string;
 }
 
 export interface StartInterviewRequest {
@@ -311,6 +321,8 @@ export interface VoiceStartResponse {
   expiresAt?: string;
   /** When the interview began, so a reloaded screen shows the true elapsed time. */
   startedAt?: string;
+  /** Server UTC timestamp when this response was generated, for clock-skew adjustment. */
+  serverTime?: string;
   firstQuestion: string;
   interviewerName: string;
   firstQuestionAudio: string | null; // base64 mp3
@@ -333,6 +345,9 @@ export interface VoiceSessionStatus {
   totalQuestionsAsked: number;
   warningCount: number;
   startedAt: string;
+  expiresAt?: string;
+  serverTime?: string;
+  completionReason?: string;
   interviewerName: string;
 }
 
@@ -397,7 +412,7 @@ export interface ResponseCompleteMessage {
 // Voice evaluation types
 export interface VoiceEvaluationResult {
   overallScore: number;
-  recommendation: Recommendation;
+  recommendation: Recommendation | null;
   categoryScores: VoiceCategoryScore[];
   speechAnalysis: SpeechAnalysis;
   summary: string;
@@ -410,7 +425,7 @@ export interface VoiceEvaluationResult {
    * *candidate* sounded. The two being named alike is a trap: one is evidence
    * about the person, the other is a caveat on the machine's reading of them.
    */
-  confidence?: number;
+  confidence?: number | null;
   /** Whether a person should look at this before it is acted on. */
   needsHumanReview?: boolean;
   /** Why it was flagged. Empty when it was not. */
@@ -512,10 +527,21 @@ export interface ResumeResponse {
   scheduleId?: number;
   currentQuestionIndex?: number;
   warningCount?: number;
+  interviewerName?: string;
+  reason?: string;
+  attemptStatus?: string;
+  completionReason?: string;
+  startedAt?: string;
+  expiresAt?: string;
+  serverTime?: string;
   conversationHistory?: Array<{
     role: string;
     content: string;
     timestamp: string;
+    codeContent?: string;
+    codeLanguage?: string;
+    codeOutput?: string;
+    turnKind?: string;
   }>;
 }
 

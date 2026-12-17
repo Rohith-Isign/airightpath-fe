@@ -55,14 +55,22 @@ import { AptitudeAssessmentPage } from '@/pages/candidate/AptitudeAssessmentPage
 import { CodingAssessmentPage } from '@/pages/candidate/CodingAssessmentPage';
 import { InterviewListPage } from '@/pages/candidate/InterviewListPage';
 import { InterviewPage } from '@/pages/candidate/InterviewPage';
+import { DemoInterviewPage } from '@/pages/candidate/DemoInterviewPage';
 import { InterviewSummaryPage } from '@/pages/candidate/InterviewSummaryPage';
 import { ResultsListPage } from '@/pages/candidate/ResultsListPage';
+import { SkillGapReportPage } from '@/pages/candidate/SkillGapReportPage';
 import { ResultDetailPage } from '@/pages/candidate/ResultDetailPage';
+import { LearnPage } from '@/pages/candidate/LearnPage';
+import { GrowPage } from '@/pages/candidate/GrowPage';
+import { CareerPage } from '@/pages/candidate/CareerPage';
+import { PracticeItemPage } from '@/pages/candidate/PracticeItemPage';
 import MobileConnect from './pages/candidate/MobileConnect';
 // Public pages
 import { HomePage } from '@/pages/public/HomePage';
 import { AboutPage } from '@/pages/public/AboutPage';
 import { ContactPage } from '@/pages/public/ContactPage';
+import { PublicProfilePage } from '@/pages/public/PublicProfilePage';
+import { PublicShowcaseListPage } from '@/pages/public/PublicShowcaseListPage';
 
 // Error pages
 import { NotFoundPage } from '@/pages/errors/NotFoundPage';
@@ -94,6 +102,8 @@ function App() {
       />
       <Route path={ROUTES.PUBLIC.ABOUT} element={<AboutPage />} />
       <Route path={ROUTES.PUBLIC.CONTACT} element={<ContactPage />} />
+      <Route path={ROUTES.PUBLIC.PUBLIC_SHOWCASE} element={<PublicShowcaseListPage />} />
+      <Route path={ROUTES.PUBLIC.PUBLIC_PROFILE} element={<PublicProfilePage />} />
       <Route path="/mobile-connect" element={<MobileConnect />} />
       {/* Auth routes (redirect if already authenticated) */}
       <Route
@@ -143,10 +153,7 @@ function App() {
         <Route path="interviews/schedule" element={<InterviewSchedulerPage />} />
         <Route path="interviews/results" element={<InterviewResultsPage />} />
         {/* Declared after the list so the bare path still matches it. */}
-        <Route
-          path="interviews/results/:jobPrefix/:email"
-          element={<InterviewCandidateResultPage />}
-        />
+        <Route path="interviews/results/:jobPrefix/:email" element={<InterviewCandidateResultPage />} />
         <Route path="prompts" element={<JobPromptPage />} />
         <Route path="test-mode" element={<TestModeHubPage />} />
         <Route path="test-mode/aptitude" element={<TestModeAptitudePage />} />
@@ -154,17 +161,10 @@ function App() {
         {/* Phase is a prop, not a URL param: only these two phases are
             rehearsable, and a typo in the path should 404 rather than render an
             interview with no script. */}
-        <Route
-          path="test-mode/interview/technical"
-          element={<TestModeInterviewPage phase="TECHNICAL" />}
-        />
-        <Route
-          path="test-mode/interview/behavioral"
-          element={<TestModeInterviewPage phase="BEHAVIORAL" />}
-        />
+        <Route path="test-mode/interview/technical" element={<TestModeInterviewPage phase="TECHNICAL" />} />
+        <Route path="test-mode/interview/behavioral" element={<TestModeInterviewPage phase="BEHAVIORAL" />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="change-password" element={<ChangePasswordPage />} />
-
       </Route>
 
       {/* Exam routes (no sidebar/navbar — lockdown mode) */}
@@ -190,6 +190,7 @@ function App() {
         }
       >
         <Route index element={<InterviewPage />} />
+        <Route path="demo" element={<DemoInterviewPage />} />
         <Route path="summary" element={<InterviewSummaryPage />} />
       </Route>
 
@@ -216,7 +217,15 @@ function App() {
         <Route path="instructions" element={<ExamInstructionsPage />} />
         <Route path="interviews" element={<InterviewListPage />} />
         <Route path="results" element={<ResultsListPage />} />
+        <Route path="results/skill-gap" element={<SkillGapReportPage />} />
         <Route path="results/:id" element={<ResultDetailPage />} />
+        <Route path="learn" element={<LearnPage />} />
+        <Route path="learn/roadmap" element={<LearnPage />} />
+        <Route path="learn/skills" element={<LearnPage />} />
+        <Route path="grow" element={<GrowPage />} />
+        <Route path="career" element={<CareerPage />} />
+        <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />
+        <Route path="learn/communication" element={<Navigate to="/candidate/grow?section=communication" replace />} />
       </Route>
 
       {/* Error routes */}

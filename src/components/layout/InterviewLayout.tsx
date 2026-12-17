@@ -5,11 +5,16 @@ export function InterviewLayout() {
   useEffect(() => {
     document.body.classList.add('interview-lockdown');
 
+    const isNotepad = (target: EventTarget | null) =>
+      target instanceof HTMLTextAreaElement && target.hasAttribute('data-interview-notepad');
+
     const handleContextMenu = (e: MouseEvent) => {
+      if (isNotepad(e.target)) return;
       e.preventDefault();
     };
 
     const handleCopyCut = (e: ClipboardEvent) => {
+      if (e.type === 'copy' && isNotepad(e.target)) return;
       e.preventDefault();
     };
 
@@ -28,8 +33,9 @@ export function InterviewLayout() {
         return;
       }
 
-      // Block clipboard shortcuts
+      // Candidates may select and copy their own notepad answer in either editor size.
       if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'a'].includes(e.key.toLowerCase())) {
+        if (isNotepad(e.target) && ['c', 'a'].includes(e.key.toLowerCase())) return;
         e.preventDefault();
       }
     };

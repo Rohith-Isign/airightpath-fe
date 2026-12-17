@@ -78,16 +78,25 @@ const PROMPT_TABS: PromptTab[] = [
     promptType: 'INTERVIEW_L2_TECHNICAL',
     promptStage: 'START',
     description:
-      'System prompt for the L2 technical interview, sent at the start of the round. Until this job has its own, the built-in default is used.',
+      'System prompt for the L2 technical interview (basic to intermediate, kept under about 90 minutes), sent at the start of the round. Until this job has its own, the built-in default is used.',
     placeholders: [...JOB_PLACEHOLDERS, '{{email}}', '{{interviewerName}}', '{{categories}}'],
   },
   {
     key: 'interview-l3-start',
-    label: 'L3 Behavioural',
-    promptType: 'INTERVIEW_L3_BEHAVIORAL',
+    label: 'L3 Advanced Technical',
+    promptType: 'INTERVIEW_L3_ADVANCED_TECHNICAL',
     promptStage: 'START',
     description:
-      'System prompt for the L3 behavioural round, the one usually called the HR interview. Until this job has its own, the built-in default is used.',
+      'System prompt for the L3 advanced technical round: a deeper, expert-level interview with coding questions drawn from the job description, for candidates who passed L2. Until this job has its own, the built-in default is used.',
+    placeholders: [...JOB_PLACEHOLDERS, '{{email}}', '{{interviewerName}}', '{{categories}}'],
+  },
+  {
+    key: 'interview-l4-start',
+    label: 'L4 Managerial',
+    promptType: 'INTERVIEW_L4_MANAGERIAL',
+    promptStage: 'START',
+    description:
+      'System prompt for the L4 managerial round: behavioural, leadership and culture-fit questions, the one usually called the HR / manager interview. Until this job has its own, the built-in default is used.',
     placeholders: [...JOB_PLACEHOLDERS, '{{email}}', '{{interviewerName}}', '{{categories}}'],
   },
   {
@@ -102,10 +111,19 @@ const PROMPT_TABS: PromptTab[] = [
   {
     key: 'interview-l3-summary',
     label: 'L3 Evaluation',
-    promptType: 'INTERVIEW_L3_BEHAVIORAL',
+    promptType: 'INTERVIEW_L3_ADVANCED_TECHNICAL',
     promptStage: 'SUMMARY',
     description:
-      'Extra criteria for grading L3 behavioural interviews. Added to the built-in grader, so write criteria here and not a new output format.',
+      'Extra criteria for grading L3 advanced technical interviews, including whether the candidate is suitable for the role. Added to the built-in grader, so write criteria here and not a new output format.',
+    placeholders: [...JOB_PLACEHOLDERS],
+  },
+  {
+    key: 'interview-l4-summary',
+    label: 'L4 Evaluation',
+    promptType: 'INTERVIEW_L4_MANAGERIAL',
+    promptStage: 'SUMMARY',
+    description:
+      'Extra criteria for grading L4 managerial interviews. Added to the built-in grader, so write criteria here and not a new output format.',
     placeholders: [...JOB_PLACEHOLDERS],
   },
   {
@@ -596,7 +614,7 @@ export function JobPromptPage() {
   }
 
   return (
-    <div className={`mx-auto space-y-6 ${mode === 'list' ? 'max-w-5xl' : 'max-w-3xl'}`}>
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-6">
       {/* Shown only when another screen sent us here */}
       <BackLink />
 
@@ -622,7 +640,7 @@ export function JobPromptPage() {
 
       {/* ── List view: existing prompts to reuse ─────────────────────── */}
       {mode === 'list' && (
-        <Card>
+        <Card padding="none" className="min-w-0 p-4 sm:p-6">
           <CardHeader>
             <div className="flex items-center gap-2">
               <Sparkles size={20} className="text-[var(--primary)]" />
@@ -688,7 +706,7 @@ export function JobPromptPage() {
 
       {mode === 'edit' && (
       <>
-      <Card>
+      <Card padding="none" className="min-w-0 p-4 sm:p-6">
         <CardHeader>
           <div className="flex items-center gap-2">
             <Sparkles size={20} className="text-[var(--primary)]" />
@@ -708,7 +726,7 @@ export function JobPromptPage() {
             {/* One step: copy every prompt, category and setting from another job and save them now. */}
             {selectedPrefix && (
               <div>
-                <Button variant="outline" size="sm" onClick={() => setReuseDialog(true)}>
+                <Button variant="outline" size="sm" className="h-auto min-h-11 w-full max-w-full [&>span]:whitespace-normal sm:w-auto" onClick={() => setReuseDialog(true)}>
                   Copy everything from another job and save
                 </Button>
               </div>
@@ -746,13 +764,14 @@ export function JobPromptPage() {
                 ) : (
                   <>
                     {/* Prompt Type Tabs */}
-                    <div className="flex gap-1 border-b border-[var(--border)]">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-1 border-b border-[var(--border)]" role="group" aria-label="Prompt type">
                       {PROMPT_TABS.map((tab) => (
                         <button
                           key={tab.key}
                           type="button"
+                          aria-pressed={activeTab === tab.key}
                           onClick={() => setActiveTab(tab.key)}
-                          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                          className={`min-w-0 min-h-12 px-3 py-3 text-sm leading-5 font-medium break-words border-b-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--primary)] ${
                             activeTab === tab.key
                               ? 'border-[var(--primary)] text-[var(--primary)]'
                               : 'border-transparent text-[var(--textSecondary)] hover:text-[var(--text)] hover:border-[var(--border)]'
@@ -809,7 +828,7 @@ export function JobPromptPage() {
                     {!usingDefault.has(activeTab) &&
                       defaultContents[activeTab] &&
                       (promptContents[activeTab] ?? '') !== defaultContents[activeTab] && (
-                        <div className="flex justify-end">
+                        <div className="flex justify-end [&>button]:h-auto [&>button]:min-h-11 [&>button]:w-full sm:[&>button]:w-auto [&>button>span]:whitespace-normal">
                           <Button
                             variant="ghost"
                             size="sm"
@@ -833,7 +852,7 @@ export function JobPromptPage() {
                     />
 
                     {currentTab.promptType !== 'INTERVIEW' && (
-                      <div className="flex justify-end pt-4 border-t border-[var(--border)]">
+                      <div className="flex justify-end pt-4 border-t border-[var(--border)] [&>button]:h-auto [&>button]:min-h-11 [&>button]:w-full sm:[&>button]:w-auto [&>button>span]:whitespace-normal">
                         <Button
                           onClick={handleSave}
                           isLoading={saving}
@@ -863,7 +882,7 @@ export function JobPromptPage() {
 
       {/* Evaluation Configuration — only for interview tab */}
       {selectedPrefix && currentTab.promptType === 'INTERVIEW' && (
-        <Card>
+        <Card padding="none" className="min-w-0 p-4 sm:p-6">
           <CardHeader>
             <div className="flex items-center gap-2">
               <BarChart3 size={20} className="text-[var(--primary)]" />
@@ -940,7 +959,7 @@ export function JobPromptPage() {
                         key={index}
                         className="flex items-start gap-3 p-3 rounded-lg bg-[var(--surface1)]"
                       >
-                        <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="min-w-0 flex-1 grid grid-cols-1 lg:grid-cols-3 gap-3">
                           <Input
                             label={index === 0 ? 'Category Name' : undefined}
                             placeholder="e.g., Communication"
@@ -976,7 +995,7 @@ export function JobPromptPage() {
                   </div>
 
                   {/* Add Category + Weight total */}
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <Button
                       variant="outline"
                       size="sm"
@@ -1007,7 +1026,7 @@ export function JobPromptPage() {
                 </div>
 
                 {/* Combined Save Button */}
-                <div className="flex justify-end pt-4 border-t border-[var(--border)]">
+                <div className="flex justify-end pt-4 border-t border-[var(--border)] [&>button]:h-auto [&>button]:min-h-11 [&>button]:w-full sm:[&>button]:w-auto [&>button>span]:whitespace-normal">
                   <Button
                     onClick={handleSaveInterview}
                     isLoading={savingInterview}

@@ -1,13 +1,25 @@
+import { detectWrittenAnswer } from "@/utils/interview-question.utils";
 import { useState, useCallback, useRef, useEffect } from "react";
+import { v4 as uuidv4 } from "uuid";
 import { interviewWsService } from "@/services/interview-ws.service";
+import { extractApiError } from "@/services/api.service";
 import { aiService } from "@/services/ai.service";
 import { APP_CONFIG } from "@/config/app.config";
 import { STRINGS } from "@/constants/strings";
 import { useAudioStreaming } from "./useAudioStreaming";
 import { useAudioPlayback } from "./useAudioPlayback";
 import { examHeartbeat, examTabSessionId, releaseExamSession } from "./useExamSessionLock";
+import {
+  clearRecoveryState,
+  computeServerClockOffsetMs,
+  isFatalInterviewError,
+  loadRecoveryState,
+  saveRecoveryState,
+  type PendingAnswerPayload,
+} from "@/utils/interview-recovery.utils";
 import type {
   ConversationEntry,
+  ResumeResponse,
   StartInterviewRequest,
   VoiceInterviewState,
   VoiceEvaluationResult,
@@ -19,6 +31,25 @@ import type {
   ResponseCompleteMessage,
   WordTimestamp,
 } from "@/types/interview.types";
+
+function mapServerCompletionReason(completionReason?: string | null, reason?: string | null): string | null {
+  const raw = (completionReason ?? reason ?? "").toUpperCase();
+  if (!raw) return null;
+  if (raw === "TIMEOUT" || raw === "TIME_EXPIRED") return "time_up";
+  if (raw === "NATURAL_COMPLETION") return "ai_closed";
+  if (raw === "CANDIDATE_ENDED") return "candidate_ended";
+  if (raw === "PROCTORING_VIOLATION" || raw === "TERMINATED") return "Proctoring violation";
+  if (raw === "MAX_SKIPS" || raw === "ABANDONED") return "no_response_after_skips";
+  return completionReason ?? reason ?? null;
+}
+
+function newClientTurnId(): string {
+  try {
+    return uuidv4();
+  } catch {
+    return `turn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
 
 /**
  * The restored transcript, ending on the question now being asked.
@@ -93,6 +124,8 @@ export function useVoiceInterview() {
   const scheduleIdRef = useRef<number | null>(null);
   const [interviewerName, setInterviewerName] = useState("Sarah");
   const [conversation, setConversation] = useState<ConversationEntry[]>([]);
+  const conversationRef = useRef<ConversationEntry[]>(conversation);
+  conversationRef.current = conversation;
   const [questionsAsked, setQuestionsAsked] = useState(0);
   const [streamingText, setStreamingText] = useState("");
   const [isWsConnected, setIsWsConnected] = useState(false);
@@ -105,7 +138,15 @@ export function useVoiceInterview() {
    */
   const [hasEverConnected, setHasEverConnected] = useState(false);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
+  const [isOnline, setIsOnline] = useState(
+    () => (typeof navigator === "undefined" ? true : navigator.onLine !== false),
+  );
   const [error, setError] = useState<string | null>(null);
+  const [fatalError, setFatalError] = useState(false);
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
+  const [expiresAtIso, setExpiresAtIso] = useState<string | null>(null);
+  const [startedAtIso, setStartedAtIso] = useState<string | null>(null);
+  const [pendingAnswer, setPendingAnswer] = useState<PendingAnswerPayload | null>(null);
   const [evaluation, setEvaluation] = useState<VoiceEvaluationResult | null>(
     null,
   );
@@ -116,6 +157,8 @@ export function useVoiceInterview() {
 
   // Item 14: Store last question for repeat
   const [lastQuestionText, setLastQuestionText] = useState<string | null>(null);
+  /** Snapshot of the answer most recently emitted over WS until the server confirms receipt via response-complete/resume. */
+  const lastSentPendingRef = useRef<{ snapshot: PendingAnswerPayload; preSendCandidateCount: number } | null>(null);
   /**
    * The spoken question, chunk by chunk, for the replay control.
    *
@@ -123,7 +166,7 @@ export function useVoiceInterview() {
    * when the candidate asks to hear the question again, so re-rendering the
    * interview on each chunk would cost a great deal and change nothing.
    */
-  const questionAudioRef = useRef<Map<number, string>>(new Map());
+  const questionAudioRef = useRef<Map<number, { audio: string; text: string }>>(new Map());
 
   // Coding question state
   const [isCodingQuestion, setIsCodingQuestion] = useState(false);
@@ -174,6 +217,29 @@ export function useVoiceInterview() {
   const foreignHeardRef = useRef(false);
   /** How often the open question's answer was held back for that; limited, in case an accent is mistaken. */
   const englishRetriesRef = useRef(0);
+  const [fillerCount, setFillerCount] = useState(0);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  // Persist in-progress coding notepad drafts so refreshing/reopening never wipes the candidate's code
+  useEffect(() => {
+    const id = scheduleIdRef.current;
+    if (!id || state === "pre-start" || state === "completed" || state === "error") return;
+    saveRecoveryState(id, {
+      codeContent,
+      codeLanguage,
+      codeOutput,
+    });
+  }, [codeContent, codeLanguage, codeOutput, state]);
 
   // Audio hooks
   // Takes the id only; the email was being passed and silently discarded.
@@ -192,6 +258,14 @@ export function useVoiceInterview() {
   enqueueAudioRef.current = audioPlayback.enqueueAudio;
   const playBrowserTTSRef = useRef(audioPlayback.playBrowserTTS);
   playBrowserTTSRef.current = audioPlayback.playBrowserTTS;
+  const resetSpokenWordsRef = useRef(audioPlayback.resetSpokenWords);
+  resetSpokenWordsRef.current = audioPlayback.resetSpokenWords;
+
+  useEffect(() => {
+    if (audioPlayback.isPlaying) {
+      clearAwaitingAudio();
+    }
+  }, [audioPlayback.isPlaying, clearAwaitingAudio]);
 
   // Refs for accumulated transcription
   const transcriptRef = useRef("");
@@ -201,19 +275,8 @@ export function useVoiceInterview() {
   // Processing timeout ref — ensures UI never gets stuck in 'processing' state
   const processingTimeoutRef = useRef<number | null>(null);
 
-  // Detect and clean question type tags from AI text
-  const detectAndCleanCodingTag = useCallback(
-    (text: string): { cleanText: string; isCoding: boolean } => {
-      const tagRegex = /\[(CODING|THEORY|NON-TECH)\]\s*/i;
-      const match = text.match(tagRegex);
-      const cleanText = text.replace(tagRegex, "").trim();
-      // The code editor opens only for the model's [CODING] tag. Guessing from the wording opened it for
-      // questions meant to be answered aloud.
-      const isCoding = !!match && match[1].toUpperCase() === "CODING";
-      return { cleanText, isCoding };
-    },
-    [],
-  );
+  // Explicit writing requests also open the editor when a model omits or mistypes the tag.
+  const detectAndCleanCodingTag = detectWrittenAnswer;
 
   /**
    * Publish to one of this interview's destinations.
@@ -274,6 +337,16 @@ export function useVoiceInterview() {
       interviewWsService.subscribe(
         `/topic/interview/${id}/ai-token`,
         (msg: AITokenMessage) => {
+          // Hold word reveal until TTS starts so text never flashes in full and resets when audio arrives.
+          if (!audioArrivedRef.current) {
+            setAwaitingInterviewerAudio(true);
+            if (awaitingAudioTimerRef.current) window.clearTimeout(awaitingAudioTimerRef.current);
+            awaitingAudioTimerRef.current = window.setTimeout(() => {
+              awaitingAudioTimerRef.current = null;
+              setAwaitingInterviewerAudio(false);
+            }, 6000);
+          }
+
           if (msg.done) {
             const rawText = msg.fullText || streamingTextRef.current;
             streamingTextRef.current = "";
@@ -342,7 +415,10 @@ export function useVoiceInterview() {
             questionAudioRef.current.clear();
           }
           if (msg.audio) {
-            questionAudioRef.current.set(msg.chunkIndex, msg.audio);
+            questionAudioRef.current.set(msg.chunkIndex, {
+              audio: msg.audio,
+              text: msg.text ?? "",
+            });
           }
           audioArrivedRef.current = true;
           clearAwaitingAudio();
@@ -354,6 +430,8 @@ export function useVoiceInterview() {
       interviewWsService.subscribe(
         `/topic/interview/${id}/tts-fallback`,
         (msg: TTSFallbackMessage) => {
+          audioArrivedRef.current = true;
+          clearAwaitingAudio();
           playBrowserTTSRef.current(msg.text);
         },
       );
@@ -362,6 +440,7 @@ export function useVoiceInterview() {
       interviewWsService.subscribe(
         `/topic/interview/${id}/filler`,
         (msg: FillerMessage) => {
+          setFillerCount((c) => c + 1);
           setConversation((prev) => [
             ...prev,
             {
@@ -447,12 +526,23 @@ export function useVoiceInterview() {
           }
 
           if (msg.error) {
+            if (lastSentPendingRef.current) {
+              const failedTurn = lastSentPendingRef.current.snapshot;
+              lastSentPendingRef.current = null;
+              setPendingAnswer(failedTurn);
+              saveRecoveryState(scheduleIdRef.current, { pendingAnswer: failedTurn });
+            }
             setState((prev) => (prev === "completed" ? prev : "active"));
             setError(
-              "Something went wrong processing your answer. Please try again.",
+              "Something went wrong processing your answer. Your answer is saved — please retry.",
             );
             return;
           }
+
+          // Server confirmed and processed this turn; clear unconfirmed local backup.
+          lastSentPendingRef.current = null;
+          setPendingAnswer(null);
+          saveRecoveryState(scheduleIdRef.current, { pendingAnswer: null });
 
           if (msg.response) {
             const responseText = msg.response;
@@ -556,15 +646,15 @@ export function useVoiceInterview() {
 
           setQuestionsAsked(msg.questionsAsked);
 
-          // The reply is on screen; its voice follows. Keep the mic locked until it has played, unless it came first
-          // or this was the last turn. A timeout releases the lock if no voice ever arrives (TTS down).
-          if (msg.response && !msg.isComplete && !msg.terminated && !audioArrivedRef.current) {
+          // The reply is on screen; its voice follows. Keep the mic locked and hold full-text reveal
+          // until audio starts playing, unless audio arrived first or the interview was forcibly terminated.
+          if (msg.response && !msg.terminated && !audioArrivedRef.current) {
             setAwaitingInterviewerAudio(true);
             if (awaitingAudioTimerRef.current) window.clearTimeout(awaitingAudioTimerRef.current);
             awaitingAudioTimerRef.current = window.setTimeout(() => {
               awaitingAudioTimerRef.current = null;
               setAwaitingInterviewerAudio(false);
-            }, 10_000);
+            }, 6000);
           }
 
           if (msg.isComplete || msg.terminated) {
@@ -608,16 +698,29 @@ export function useVoiceInterview() {
    * is a poor experience, but an interview that refuses to restart because a
    * history fetch failed is a lost one. The candidate carries on either way.</p>
    */
-  const loadConversationHistory = useCallback(
-    async (id: number): Promise<ConversationEntry[] | null> => {
+  const loadResumeSnapshot = useCallback(
+    async (id: number): Promise<{ data: ResumeResponse; entries: ConversationEntry[] } | null> => {
       try {
         const { data } = await aiService.resumeVoiceInterview(id);
-        if (!data?.hasActiveSession || !data.conversationHistory?.length) return null;
-        return data.conversationHistory.map((entry) => ({
-          role: entry.role === "candidate" ? "candidate" : "interviewer",
-          content: detectAndCleanCodingTag(entry.content).cleanText,
-          timestamp: entry.timestamp,
-        }));
+        if (!data) return null;
+        const entries: ConversationEntry[] = (data.conversationHistory ?? []).map((entry) => {
+          const parsed = detectAndCleanCodingTag(entry.content);
+          return {
+            role:
+              entry.role === "candidate"
+                ? "candidate"
+                : entry.role === "system"
+                  ? "system"
+                  : "interviewer",
+            content: parsed.cleanText,
+            timestamp: entry.timestamp,
+            isCodingQuestion: parsed.isCoding || Boolean(entry.codeContent),
+            codeContent: entry.codeContent,
+            codeLanguage: entry.codeLanguage,
+            codeOutput: entry.codeOutput,
+          };
+        });
+        return { data, entries };
       } catch (err) {
         console.warn("Could not load the earlier transcript", err);
         return null;
@@ -631,6 +734,7 @@ export function useVoiceInterview() {
       try {
         setState("starting");
         setError(null);
+        setFatalError(false);
 
         // This tab's own session id, kept across a reload of the tab: the server runs the interview in one tab at a
         // time and refuses a start from another while this one holds it.
@@ -642,28 +746,51 @@ export function useVoiceInterview() {
         aiService.setVoiceSessionId(response.sessionId ?? null);
         setInterviewerName(response.interviewerName);
 
+        const clockOffset = computeServerClockOffsetMs(response.serverTime);
+        setServerClockOffsetMs(clockOffset);
+        setStartedAtIso(response.startedAt ?? null);
+        setExpiresAtIso(response.expiresAt ?? null);
+        saveRecoveryState(
+          response.scheduleId,
+          {
+            startedAtIso: response.startedAt,
+            expiresAtIso: response.expiresAt,
+            serverClockOffsetMs: clockOffset,
+          },
+          request.email,
+        );
+
         // Detect and strip question type tags from first question
         const { cleanText: firstQuestion, isCoding } = detectAndCleanCodingTag(
           response.firstQuestion,
         );
         setIsCodingQuestion(isCoding);
-        // A fresh notepad on start and on resume, whatever the question: nothing from an earlier session or problem.
-        setCodeContent("");
-        setCodeOutput("");
+
+        const saved = loadRecoveryState(response.scheduleId, request.email);
+        if (response.resumed && saved) {
+          setCodeContent(saved.codeContent ?? "");
+          setCodeLanguage(saved.codeLanguage ?? "text");
+          setCodeOutput(saved.codeOutput ?? "");
+          setPendingAnswer(saved.pendingAnswer ?? null);
+        } else {
+          setCodeContent("");
+          setCodeOutput("");
+          setPendingAnswer(null);
+          saveRecoveryState(response.scheduleId, { pendingAnswer: null, codeContent: "", codeOutput: "" }, request.email);
+        }
         lastSubmittedCodeRef.current = "";
         lastTurnWasCodingRef.current = isCoding;
 
         // Item 14: Store first question for repeat
         setLastQuestionText(firstQuestion);
-        // Kept with the chunks of later questions, so the next question replaces it. Held separately, it was never
-        // replaced, and "hear it again" on a question with no audio of its own played the first one.
         questionAudioRef.current.clear();
         if (response.firstQuestionAudio) {
-          questionAudioRef.current.set(0, response.firstQuestionAudio);
+          questionAudioRef.current.set(0, {
+            audio: response.firstQuestionAudio,
+            text: firstQuestion,
+          });
         }
 
-        // The turn they are being asked now — the tail of the transcript on a
-        // resume, the whole of it on a fresh start.
         const currentTurn: ConversationEntry = {
           role: "interviewer",
           content: firstQuestion,
@@ -672,24 +799,33 @@ export function useVoiceInterview() {
         };
 
         if (response.resumed) {
-          // Everything said before the interruption, put back on screen. The
-          // server kept it all along; only this browser had lost it, and a
-          // candidate coming back to a blank screen has no way to know that.
-          const history = await loadConversationHistory(response.scheduleId);
+          const snapshot = await loadResumeSnapshot(response.scheduleId);
+          if (snapshot && !snapshot.data.hasActiveSession) {
+            const mapped = mapServerCompletionReason(snapshot.data.completionReason, snapshot.data.reason);
+            if (mapped) setEndReason((prev) => prev ?? mapped);
+            setState("completed");
+            return {
+              resumed: true,
+              expiresAt: response.expiresAt,
+              startedAt: response.startedAt,
+              serverTime: response.serverTime,
+              completed: true,
+            };
+          }
+          const history = snapshot?.entries ?? null;
           setConversation(withCurrentTurn(history, currentTurn));
-          setQuestionsAsked(response.questionsAsked ?? 0);
+          setQuestionsAsked(response.questionsAsked ?? snapshot?.data.currentQuestionIndex ?? 0);
         } else {
           setConversation([currentTurn]);
           setQuestionsAsked(0);
         }
 
         interviewWsService.disconnect();
-        // The session cookie travels on the handshake; nothing is passed in.
         interviewWsService.connect({
           scheduleId: response.scheduleId,
           email: request.email,
-          mobileToken: request.mobileToken || undefined, 
-      
+          mobileToken: request.mobileToken || undefined,
+
           onConnect: () => {
             setIsWsConnected(true);
             setHasEverConnected(true);
@@ -703,40 +839,55 @@ export function useVoiceInterview() {
         });
 
         // Play first question audio
+        resetSpokenWordsRef.current();
         if (response.firstQuestionAudio) {
+          audioArrivedRef.current = true;
+          setAwaitingInterviewerAudio(true);
+          if (awaitingAudioTimerRef.current) window.clearTimeout(awaitingAudioTimerRef.current);
+          awaitingAudioTimerRef.current = window.setTimeout(() => {
+            awaitingAudioTimerRef.current = null;
+            setAwaitingInterviewerAudio(false);
+          }, 2000);
           enqueueAudioRef.current(
             response.firstQuestionAudio,
-            response.firstQuestion,
+            firstQuestion,
             true,
           );
         } else {
-          playBrowserTTSRef.current(response.firstQuestion);
+          playBrowserTTSRef.current(firstQuestion);
         }
 
         setState("active");
-        // Returned rather than exposed as state: the caller is already awaiting
-        // this, and a flag it has to watch for separately is a flag it can miss.
-        return { resumed: !!response.resumed, expiresAt: response.expiresAt, startedAt: response.startedAt };
+        return {
+          resumed: !!response.resumed,
+          expiresAt: response.expiresAt,
+          startedAt: response.startedAt,
+          serverTime: response.serverTime,
+          completed: false,
+        };
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } catch (err: any) {
         console.error("Failed to start interview:", err);
-        setError(
-          err.response?.data?.message ||
-            err.message ||
-            "Failed to start interview",
-        );
+        const status = err?.response?.status as number | undefined;
+        const message = err?.response?.data?.message || err?.message || "Failed to start interview";
+        setFatalError(isFatalInterviewError(status, message));
+        setError(message);
         setState("error");
         return null;
       }
     },
-    [setupSubscriptions, loadConversationHistory, detectAndCleanCodingTag],
+    [setupSubscriptions, loadResumeSnapshot, detectAndCleanCodingTag],
   );
 
-  // Start answering (recording)
-  const startAnswering = useCallback(async () => {
-    // The mic opens only when the interviewer has finished speaking. It used to interrupt the voice instead, which put
-    // the candidate's words on top of the interviewer's and cut the question short.
-    if (audioPlayback.isPlaying || awaitingInterviewerAudio) return;
+  // Start answering (recording) — interrupts any active AI audio immediately so candidate and interviewer never overlap.
+  const startAnswering = useCallback(async (allowInterrupt = false) => {
+    const wasSpeaking = audioPlayback.isPlaying || awaitingInterviewerAudio || audioPlayback.awaitingMoreChunks;
+    if (wasSpeaking && !allowInterrupt) return;
+    if (wasSpeaking) {
+      audioPlayback.stopPlayback();
+      clearAwaitingAudio();
+      sendToInterview("interrupt", { reason: "candidate_started_answering" });
+    }
     setLanguageAlert(null);
     languageNoteShownRef.current = false;
     unheardLanguageRef.current = null;
@@ -750,7 +901,7 @@ export function useVoiceInterview() {
 
     await audioStreaming.startRecording();
     setState("answering");
-  }, [audioStreaming, audioPlayback, awaitingInterviewerAudio]);
+  }, [audioStreaming, audioPlayback, awaitingInterviewerAudio, clearAwaitingAudio, sendToInterview]);
 
   /**
    * Notices an interview that ended without the page being told.
@@ -773,6 +924,8 @@ export function useVoiceInterview() {
             window.clearTimeout(processingTimeoutRef.current);
             processingTimeoutRef.current = null;
           }
+          const mapped = mapServerCompletionReason(data?.completionReason, null);
+          if (mapped) setEndReason((prev) => prev ?? mapped);
           setState("completed");
         }
       } catch {
@@ -855,31 +1008,68 @@ export function useVoiceInterview() {
    */
   const recoverLostReply = useCallback(async () => {
     const id = scheduleIdRef.current;
+    const unconfirmed = lastSentPendingRef.current;
     if (id !== null) {
       try {
         const { data } = await aiService.resumeVoiceInterview(id);
         const history = data?.conversationHistory ?? [];
-        const last = history[history.length - 1];
+        const serverEntries: ConversationEntry[] = history.map((entry) => {
+          const parsed = detectAndCleanCodingTag(entry.content);
+          return {
+            role:
+              entry.role === "candidate"
+                ? "candidate"
+                : entry.role === "system"
+                  ? "system"
+                  : "interviewer",
+            content: parsed.cleanText,
+            timestamp: entry.timestamp ?? new Date().toISOString(),
+            isCodingQuestion: parsed.isCoding || Boolean(entry.codeContent),
+            codeContent: entry.codeContent,
+            codeLanguage: entry.codeLanguage,
+            codeOutput: entry.codeOutput,
+          };
+        });
         if (data && !data.hasActiveSession) {
           // Nothing running on the server: the interview ended while the reply was on its way.
+          lastSentPendingRef.current = null;
+          setPendingAnswer(null);
+          saveRecoveryState(id, { pendingAnswer: null });
+          if (serverEntries.length > 0) setConversation(serverEntries);
+          const mapped = mapServerCompletionReason(data.completionReason, data.reason);
+          if (mapped) setEndReason((prev) => prev ?? mapped);
           setState("completed");
           return;
         }
-        if (data?.hasActiveSession && last && last.role !== "candidate") {
-          const turn = detectAndCleanCodingTag(last.content);
-          setIsCodingQuestion(turn.isCoding);
-          setLastQuestionText(turn.cleanText);
-          // The audio held is for the question before this one.
+        if (data?.hasActiveSession) {
+          const serverCandidateCount = serverEntries.filter((e) => e.role === "candidate").length;
+          if (unconfirmed && serverCandidateCount <= unconfirmed.preSendCandidateCount) {
+            // Server never received this turn: restore exact server history (dropping the unconfirmed local bubble)
+            // and keep the answer saved locally so the candidate can retry once connected without duplicates.
+            lastSentPendingRef.current = null;
+            if (serverEntries.length > 0) setConversation(serverEntries);
+            setPendingAnswer(unconfirmed.snapshot);
+            saveRecoveryState(id, { pendingAnswer: unconfirmed.snapshot });
+            setError("Your answer could not reach the server. Your answer is saved — tap Retry Send to continue.");
+            setState("active");
+            return;
+          }
+
+          lastSentPendingRef.current = null;
+          setPendingAnswer(null);
+          saveRecoveryState(id, { pendingAnswer: null });
+          if (serverEntries.length > 0) {
+            setConversation(serverEntries);
+            const lastInterviewer = [...serverEntries].reverse().find((e) => e.role === "interviewer");
+            if (lastInterviewer) {
+              setIsCodingQuestion(Boolean(lastInterviewer.isCodingQuestion));
+              setLastQuestionText(lastInterviewer.content);
+            }
+          }
+          if (typeof data.currentQuestionIndex === "number") {
+            setQuestionsAsked(data.currentQuestionIndex);
+          }
           questionAudioRef.current.clear();
-          setConversation((prev) => [
-            ...prev,
-            {
-              role: "interviewer",
-              content: turn.cleanText,
-              timestamp: last.timestamp ?? new Date().toISOString(),
-              isCodingQuestion: turn.isCoding,
-            },
-          ]);
           setError(null);
           setState("active");
           return;
@@ -888,8 +1078,15 @@ export function useVoiceInterview() {
         console.warn("Could not ask the server what happened to the reply", err);
       }
     }
+    if (unconfirmed) {
+      lastSentPendingRef.current = null;
+      setPendingAnswer(unconfirmed.snapshot);
+      saveRecoveryState(id, { pendingAnswer: unconfirmed.snapshot });
+      setError("Connection timed out while sending your answer. Your answer is saved — tap Retry Send once connected.");
+    } else {
+      setError("Response timed out. Please try answering again.");
+    }
     setState("active");
-    setError("Response timed out. Please try answering again.");
   }, [detectAndCleanCodingTag]);
 
   /**
@@ -987,14 +1184,12 @@ export function useVoiceInterview() {
 
   // Submit answer — stops recording, waits for final transcription, then sends
   const performSubmit = useCallback(
-    async (manualTranscript?: string) => {
-      // Wait for the final audio chunk to be flushed and sent to BE
-      await audioStreaming.stopRecording();
+    async (manualTranscript?: string, pendingOverride?: PendingAnswerPayload) => {
+      if (!pendingOverride) {
+        await audioStreaming.stopRecording();
+      }
 
-      if (!manualTranscript) {
-        // Wait for every chunk sent to be dealt with. The last one can hold most of the answer, so this is
-        // the speech service's whole turn on it, not a short grace period. Capped, so a lost reply cannot hold
-        // the candidate for ever.
+      if (!manualTranscript && !pendingOverride) {
         const sent = audioStreaming.getSentChunkCount();
         await new Promise<void>((resolve) => {
           let elapsed = 0;
@@ -1008,11 +1203,13 @@ export function useVoiceInterview() {
         });
       }
 
-      let transcript = manualTranscript || transcriptRef.current;
+      let transcript = pendingOverride ? pendingOverride.transcript : (manualTranscript || transcriptRef.current);
+      const activeCodeContent = pendingOverride ? (pendingOverride.codeContent ?? "") : codeContent;
+      const activeCodeLanguage = pendingOverride ? (pendingOverride.codeLanguage ?? codeLanguage) : codeLanguage;
+      const activeCodeOutput = pendingOverride ? (pendingOverride.codeOutput ?? "") : codeOutput;
+      const activeWordTimestamps = pendingOverride ? pendingOverride.wordTimestamps : wordTimestampsRef.current;
 
-      // Heard in another language while speaking: not sent, and not shown as the speech model's English version of
-      // it. The same question stays open. Anything in the notepad stays there.
-      if (!manualTranscript && foreignHeardRef.current && englishRetriesRef.current < 2) {
+      if (!manualTranscript && !pendingOverride && foreignHeardRef.current && englishRetriesRef.current < 2) {
         englishRetriesRef.current += 1;
         foreignHeardRef.current = false;
         transcriptRef.current = "";
@@ -1028,12 +1225,7 @@ export function useVoiceInterview() {
         return;
       }
 
-      // Code counts as an answer on its own. A coding question can be answered
-      // entirely in the editor, and requiring speech as well left a candidate
-      // with a working solution no way to submit it.
-      if (!transcript.trim() && !codeContent.trim() && failedChunksRef.current.size > 0) {
-        // The audio was there but did not get to the server: a connection or server problem, not the
-        // microphone. Saying "check your microphone" sent candidates round a loop that could not work.
+      if (!transcript.trim() && !activeCodeContent.trim() && failedChunksRef.current.size > 0) {
         setConversation((prev) => [
           ...prev,
           {
@@ -1047,8 +1239,7 @@ export function useVoiceInterview() {
         setState("active");
         return;
       }
-      if (!transcript.trim() && !codeContent.trim() && unheardLanguageRef.current) {
-        // Heard, but not in English. "Check your microphone" sent the candidate looking for a fault that was not there.
+      if (!transcript.trim() && !activeCodeContent.trim() && unheardLanguageRef.current) {
         const language = unheardLanguageRef.current;
         setLanguageAlert({ language, live: false });
         setConversation((prev) => [
@@ -1058,12 +1249,7 @@ export function useVoiceInterview() {
         setState("active");
         return;
       }
-      if (!transcript.trim() && !codeContent.trim()) {
-        // Say so. This used to return to "active" in silence: the candidate had
-        // spoken, nothing was transcribed, no question advanced and no reason
-        // was given — which reads exactly like an interview stuck on its first
-        // question. The turn is not sent, because an empty answer would be
-        // graded as one.
+      if (!transcript.trim() && !activeCodeContent.trim()) {
         setConversation((prev) => [
           ...prev,
           {
@@ -1078,14 +1264,10 @@ export function useVoiceInterview() {
         return;
       }
 
-      // Shown before it is sent, so a mis-heard word can be corrected. Only a spoken answer: a code-only one has
-      // nothing transcribed to check.
-      if (transcript.trim() && !manualTranscript) {
+      if (transcript.trim() && !manualTranscript && !pendingOverride) {
         const reviewed = await reviewAnswer(transcript);
         if (reviewed === null) {
           if (rerecordRequestedRef.current) {
-            // The candidate said the text is not what they said. Nothing is sent; they answer the same question
-            // again. Recorded with what was heard, so a reviewer can see it was discarded and why that is plausible.
             rerecordRequestedRef.current = false;
             sendToInterview("proctoring-event", {
               type: "answer_rerecorded",
@@ -1105,10 +1287,9 @@ export function useVoiceInterview() {
             ]);
             setState("active");
           }
-          return; // otherwise this window was replaced, or the page closed, while it was showing
+          return;
         }
         if (reviewed.trim() !== transcript.trim()) {
-          // A correction is fine; typing a different answer is not. Recorded so a reviewer can compare them.
           sendToInterview("proctoring-event", {
             type: "transcript_edited",
             details: `Answer text edited before sending. Heard: "${transcript.trim().slice(0, 400)}" Sent: "${reviewed
@@ -1120,39 +1301,40 @@ export function useVoiceInterview() {
         setState("processing");
       }
 
-      // The answer is only sent if the connection is up. A send on a dead socket is dropped without a word, the
-      // page then sat in "processing" for the full timeout, and the candidate repeated an answer the server
-      // already had. The client reconnects on its own within a couple of seconds, so wait for it first.
+      const submittedCode = pendingOverride ? (pendingOverride.codeContent ?? "") : isCodingQuestion ? activeCodeContent : "";
+      const submittedLanguage = activeCodeLanguage;
+      const submittedOutput = pendingOverride ? (pendingOverride.codeOutput ?? "") : isCodingQuestion ? activeCodeOutput : "";
+      const clientTurnId = pendingOverride?.clientTurnId ?? newClientTurnId();
+
+      const pendingSnapshot: PendingAnswerPayload = {
+        clientTurnId,
+        transcript,
+        wordTimestamps: activeWordTimestamps,
+        codeContent: submittedCode || undefined,
+        codeLanguage: submittedCode ? submittedLanguage : undefined,
+        codeOutput: submittedCode && submittedOutput.trim() ? submittedOutput : undefined,
+        createdAtMs: pendingOverride?.createdAtMs ?? Date.now(),
+      };
+
+      // Persist before checking WS connection so a network drop never discards the captured answer
       if (!(await waitForConnection(12_000))) {
-        setConversation((prev) => [
-          ...prev,
-          {
-            role: "system",
-            content:
-              "The connection dropped before your answer was sent. It is reconnecting. Please check your internet, then press the mic and answer again.",
-            timestamp: new Date().toISOString(),
-          },
-        ]);
-        setError("Connection lost. Your answer was not sent.");
+        setPendingAnswer(pendingSnapshot);
+        saveRecoveryState(scheduleIdRef.current, { pendingAnswer: pendingSnapshot });
+        setError("Connection lost before your answer could be sent. Your answer is saved — tap Retry Send once connected.");
         setState("active");
         return;
       }
 
-      // Capture current code state before resetting
-      // Only a coding question takes code: on any other, the editor is not on screen, so whatever is
-      // left in it is not part of the answer.
-      const submittedCode = isCodingQuestion ? codeContent : "";
       if (submittedCode.trim()) lastSubmittedCodeRef.current = submittedCode;
-      const submittedLanguage = codeLanguage;
-      const submittedOutput = isCodingQuestion ? codeOutput : "";
 
-      // Add candidate answer to conversation
+      const preSendCandidateCount = conversationRef.current.filter((entry) => entry.role === "candidate").length;
+      saveRecoveryState(scheduleIdRef.current, { pendingAnswer: pendingSnapshot });
+      lastSentPendingRef.current = { snapshot: pendingSnapshot, preSendCandidateCount };
+
       setConversation((prev) => [
         ...prev,
         {
           role: "candidate",
-          // The bubble needs words. An empty string renders as a blank box,
-          // which reads as a failed submission rather than a code-only answer.
           content: transcript.trim() || "(Submitted code without a spoken explanation)",
           timestamp: new Date().toISOString(),
           codeContent: submittedCode || undefined,
@@ -1161,35 +1343,37 @@ export function useVoiceInterview() {
         },
       ]);
 
-      // Send via WebSocket — include code if present
+      // Send via WebSocket — include clientTurnId for server idempotency and code if present
       const payload: Record<string, unknown> = {
         transcript,
-        wordTimestamps: wordTimestampsRef.current,
+        wordTimestamps: activeWordTimestamps,
+        clientTurnId,
       };
       if (submittedCode) {
         payload.codeContent = submittedCode;
         payload.codeLanguage = submittedLanguage;
-        // Sent only when they actually ran it. The server reads an absent value
-        // as "never run" and tells the model so explicitly.
         if (submittedOutput.trim()) {
           payload.codeOutput = submittedOutput;
         }
       }
       sendToInterview("submit-answer", payload);
-      // The next question gets its own chance to record again.
+
+      // Hide pending banner while processing; localStorage keeps the snapshot until response-complete confirms delivery.
+      setPendingAnswer(null);
       rerecordUsedRef.current = false;
       setCanRerecord(true);
 
-      // What was said belongs to this answer only. The transcript used to be cleared only when the mic was next
-      // pressed, so a code answer sent from the notepad without speaking carried the previous spoken answer along
-      // with it, and the interviewer read the same old words attached to every new submission.
       transcriptRef.current = "";
       wordTimestampsRef.current = [];
       chunkTextsRef.current = new Map();
+      doneChunksRef.current = new Set();
+      failedChunksRef.current = new Set();
+      audioStreaming.resetChunkCounters();
       setCurrentTranscript("");
 
       audioArrivedRef.current = false;
       clearAwaitingAudio();
+      resetSpokenWordsRef.current();
       setError(null);
       setState("processing");
 
@@ -1200,16 +1384,16 @@ export function useVoiceInterview() {
         void recoverLostReply();
       }, APP_CONFIG.INTERVIEW_PROCESSING_TIMEOUT_MS);
     },
-    [audioStreaming, codeContent, codeLanguage, codeOutput, isCodingQuestion, sendToInterview, waitForConnection, recoverLostReply, reviewAnswer],
+    [audioStreaming, codeContent, codeLanguage, codeOutput, isCodingQuestion, sendToInterview, waitForConnection, recoverLostReply, reviewAnswer, clearAwaitingAudio],
   );
 
   const submitAnswer = useCallback(
-    async (manualTranscript?: string) => {
+    async (manualTranscript?: string, pendingOverride?: PendingAnswerPayload) => {
       if (submittingRef.current) return;
       submittingRef.current = true;
       setIsSubmitting(true);
       try {
-        await performSubmit(manualTranscript);
+        await performSubmit(manualTranscript, pendingOverride);
       } finally {
         submittingRef.current = false;
         setIsSubmitting(false);
@@ -1218,11 +1402,26 @@ export function useVoiceInterview() {
     [performSubmit],
   );
 
+  const retryPendingAnswer = useCallback(async () => {
+    const saved = pendingAnswer ?? loadRecoveryState(scheduleIdRef.current)?.pendingAnswer ?? null;
+    if (!saved) return;
+    await submitAnswer(undefined, saved);
+  }, [pendingAnswer, submitAnswer]);
+
+  const clearPendingAnswer = useCallback(() => {
+    lastSentPendingRef.current = null;
+    setPendingAnswer(null);
+    saveRecoveryState(scheduleIdRef.current, { pendingAnswer: null });
+  }, []);
+
   // Skip question — sends a skipped answer bypassing the empty-transcript guard
   const skipQuestion = useCallback(() => {
     setIsCodingQuestion(false);
     setCodeContent("");
     setCodeOutput("");
+    lastSentPendingRef.current = null;
+    setPendingAnswer(null);
+    saveRecoveryState(scheduleIdRef.current, { pendingAnswer: null });
 
     setConversation((prev) => [
       ...prev,
@@ -1233,15 +1432,17 @@ export function useVoiceInterview() {
       },
     ]);
 
-    // Send only the answer (empty) with skip flag
+    // Send only the answer (empty) with skip flag and clientTurnId for dedup
     sendToInterview("submit-answer", {
       transcript: "",
       wordTimestamps: [],
       skipped: true,
+      clientTurnId: newClientTurnId(),
     });
 
     audioArrivedRef.current = false;
     clearAwaitingAudio();
+    resetSpokenWordsRef.current();
     setState("processing");
 
     // Start safety timeout
@@ -1250,7 +1451,7 @@ export function useVoiceInterview() {
       processingTimeoutRef.current = null;
       void recoverLostReply();
     }, APP_CONFIG.INTERVIEW_PROCESSING_TIMEOUT_MS);
-  }, [sendToInterview, recoverLostReply]);
+  }, [sendToInterview, recoverLostReply, clearAwaitingAudio]);
 
   // Send proctoring event
   //
@@ -1289,34 +1490,54 @@ export function useVoiceInterview() {
     [flushProctoringEvents],
   );
 
-  // End interview
-  const endInterview = useCallback(async () => {
-    // The last answer's audio is flushed, but only for so long. The server is
-    // told the interview is over whether or not this finishes: an audio flush
-    // that hung used to hold back the one call that marks the interview
-    // complete, leaving it IN PROGRESS until the server's own timeout.
-    await Promise.race([
-      audioStreaming.stopRecording(),
-      new Promise((resolve) => setTimeout(resolve, 3000)),
-    ]);
-    audioPlayback.stopPlayback();
+  // End interview — returns structured outcome so offline failures can be safely retried without corrupting state
+  const endInterview = useCallback(
+    async (
+      reason: "CANDIDATE_ENDED" | "TIMEOUT" | "MAX_SKIPS" = "CANDIDATE_ENDED",
+    ): Promise<{ ok: boolean; error?: string; fatal?: boolean }> => {
+      const targetId = scheduleIdRef.current ?? scheduleId;
+      await Promise.race([
+        audioStreaming.stopRecording(),
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ]);
+      audioPlayback.stopPlayback();
 
-    if (scheduleId !== null) {
-      // Retried: this is the submission, and one dropped request must not
-      // leave a finished interview looking unfinished.
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          await aiService.endVoiceInterview(scheduleId);
-          break;
-        } catch (err) {
-          console.error(`Error ending interview (attempt ${attempt} of 3):`, err);
-          if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+      if (targetId !== null) {
+        let lastErr: unknown = null;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            await aiService.endVoiceInterview(targetId, reason);
+            clearRecoveryState(targetId);
+            setState("completed");
+            return { ok: true };
+          } catch (err) {
+            lastErr = err;
+            const parsed = extractApiError(err);
+            // Session already replaced / closed on another tab or already finalized server-side
+            if (parsed.status === 404 || parsed.status === 409 || parsed.status === 410) {
+              clearRecoveryState(targetId);
+              setState("completed");
+              return { ok: true };
+            }
+            console.error(`Error ending interview (attempt ${attempt} of 3):`, err);
+            if (attempt < 3) {
+              await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+            }
+          }
         }
+        const parsed = extractApiError(lastErr);
+        return {
+          ok: false,
+          error: parsed.message || "Unable to reach server to finalize your submission. Check your internet connection and retry.",
+          fatal: false,
+        };
       }
-    }
 
-    setState("completed");
-  }, [scheduleId, audioStreaming, audioPlayback]);
+      setState("completed");
+      return { ok: true };
+    },
+    [scheduleId, audioStreaming, audioPlayback],
+  );
 
   // Item 14: Repeat last question
   /**
@@ -1333,11 +1554,15 @@ export function useVoiceInterview() {
 
     const chunks = [...questionAudioRef.current.entries()]
       .sort(([a], [b]) => a - b)
-      .map(([, audio]) => audio);
+      .map(([, entry]) => entry);
 
     if (chunks.length > 0) {
-      chunks.forEach((audio, index) =>
-        enqueueAudioRef.current(audio, index === 0 ? lastQuestionText || "" : "", index === chunks.length - 1),
+      chunks.forEach(({ audio, text }, index) =>
+        enqueueAudioRef.current(
+          audio,
+          text || (index === 0 ? lastQuestionText || "" : ""),
+          index === chunks.length - 1,
+        ),
       );
       return;
     }
@@ -1370,6 +1595,9 @@ export function useVoiceInterview() {
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } catch (err: any) {
+        // The admin has not released this level's result: the interview is done, but
+        // there is nothing to show, so stop polling instead of reporting a timeout.
+        if (extractApiError(err).code === "RESULT_NOT_RELEASED") return null;
         if (err.response?.status !== 404) {
           console.error(
             "Error fetching evaluation (attempt " + (attempt + 1) + "):",
@@ -1422,11 +1650,18 @@ export function useVoiceInterview() {
     interviewerName,
     conversation,
     questionsAsked,
+    lastQuestionText,
     streamingText,
     isWsConnected,
     hasEverConnected,
     reconnectAttempts,
+    isOnline,
     error,
+    fatalError,
+    serverClockOffsetMs,
+    expiresAtIso,
+    startedAtIso,
+    pendingAnswer,
     evaluation,
     currentTranscript,
     transcriptionError,
@@ -1443,11 +1678,17 @@ export function useVoiceInterview() {
     // Audio state
     isRecording: audioStreaming.isRecording,
     isPlaying: audioPlayback.isPlaying,
+    awaitingInterviewerAudio,
+    awaitingMoreChunks: audioPlayback.awaitingMoreChunks,
+    spokenWordCount: audioPlayback.spokenWordCount,
     /** The interviewer is speaking, or is about to: its text is shown and its voice has not played yet. */
-    isInterviewerSpeaking: audioPlayback.isPlaying || awaitingInterviewerAudio,
+    isInterviewerSpeaking:
+      audioPlayback.isPlaying || audioPlayback.awaitingMoreChunks || awaitingInterviewerAudio,
     amplitude: audioPlayback.amplitude,
+    playbackTelemetryRef: audioPlayback.telemetryRef,
     audioLevel: audioStreaming.audioLevel,
     lowVoice: audioStreaming.lowVoice,
+    fillerCount,
     /**
      * The interviewer's spoken voice, for mixing into the screen recording so
      * a reviewer hears both halves of the conversation rather than a
@@ -1465,6 +1706,8 @@ export function useVoiceInterview() {
     startInterview,
     startAnswering,
     submitAnswer,
+    retryPendingAnswer,
+    clearPendingAnswer,
     isSubmitting,
     skipQuestion,
     endInterview,

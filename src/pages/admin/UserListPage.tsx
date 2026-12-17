@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Pagination } from '@/components/ui/Pagination';
 import { UserRoleBadges } from '@/components/admin/UserRoleBadges';
 import { CreateStaffModal } from '@/components/admin/CreateStaffModal';
+import { LearningAccessButton } from '@/components/admin/LearningAccessButton';
 import { userService } from '@/services/user.service';
 import { useToast } from '@/components/ui/Toast';
 import { MESSAGES } from '@/config/messages';
@@ -84,6 +85,9 @@ export function UserListPage() {
   const { can, hasAnyRole } = useRbac();
   const canCreateStaff = hasAnyRole(['ADMIN', 'SUPER_ADMIN']);
   const canChangeStatus = can(PERMISSIONS.USER_ACTIVATE) && can(PERMISSIONS.USER_DEACTIVATE);
+  const canManageLearning = can(PERMISSIONS.LEARNING_MANAGE);
+  /** Learning plans are for candidates; staff accounts get no learning control. */
+  const showLearning = (user: UsersDto) => canManageLearning && (user.roles ?? []).includes('USER');
 
   const [users, setUsers] = useState<UsersDto[]>([]);
   /** Totals come from the server now, not from counting a local array. */
@@ -304,6 +308,13 @@ export function UserListPage() {
                       className="w-full"
                     />
                   )}
+                  {showLearning(user) && (
+                    <LearningAccessButton
+                      candidateEmail={user.email}
+                      candidateName={`${user.firstName} ${user.lastName}`}
+                      className="w-full"
+                    />
+                  )}
                 </div>
               ))}
             </div>
@@ -314,12 +325,12 @@ export function UserListPage() {
               <Table className="table-fixed">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[20%]">Name</TableHead>
-                    <TableHead className="w-[26%]">Email</TableHead>
-                    <TableHead className="w-[14%]">Mobile</TableHead>
-                    <TableHead className="w-[14%]">Role</TableHead>
-                    <TableHead className="w-[11%]">Status</TableHead>
-                    <TableHead className="w-[15%]">Actions</TableHead>
+                    <TableHead className="w-[18%]">Name</TableHead>
+                    <TableHead className="w-[24%]">Email</TableHead>
+                    <TableHead className="w-[13%]">Mobile</TableHead>
+                    <TableHead className="w-[13%]">Role</TableHead>
+                    <TableHead className="w-[10%]">Status</TableHead>
+                    <TableHead className="w-[170px] min-w-[170px]">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -346,15 +357,27 @@ export function UserListPage() {
                           opens a confirmation, and it should not also swap the
                           details panel out from under it. */}
                       <TableCell className="align-top" onClick={(e) => e.stopPropagation()}>
-                        {canChangeStatus ? (
-                          <ToggleStatusButton
-                            user={user}
-                            isToggling={togglingEmail === user.email}
-                            onClick={() => setConfirmUser(user)}
-                          />
-                        ) : (
-                          <span className="text-sm text-[var(--textTertiary)]">View only</span>
-                        )}
+                        <div className="flex w-full flex-col items-stretch gap-2">
+                          {canChangeStatus ? (
+                            <ToggleStatusButton
+                              user={user}
+                              isToggling={togglingEmail === user.email}
+                              onClick={() => setConfirmUser(user)}
+                              className="w-full"
+                            />
+                          ) : (
+                            !showLearning(user) && (
+                              <span className="text-sm text-[var(--textTertiary)]">View only</span>
+                            )
+                          )}
+                          {showLearning(user) && (
+                            <LearningAccessButton
+                              candidateEmail={user.email}
+                              candidateName={`${user.firstName} ${user.lastName}`}
+                              className="w-full"
+                            />
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

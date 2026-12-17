@@ -2,7 +2,7 @@ import { STRINGS } from '@/constants/strings';
 import { CalendarClock, CheckCircle2, Clock, Loader2, PlayCircle, RotateCcw, TimerOff, Video } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
+import { INTERVIEW_ROUND_LABELS, INTERVIEW_ROUND_SHORT } from '@/types/interview.types';
 import type { InterviewRound } from '@/types/interview.types';
 import { formatDateTime } from '@/utils/format.utils';
 import { INTERVIEW_ROUNDS, roundAction } from '@/utils/interview-standing.utils';
@@ -114,7 +114,7 @@ function RoundTrack({
           leftIcon={action === 'reassign' ? <RotateCcw size={12} /> : <Video size={12} />}
           onClick={() => onAssign(round)}
         >
-          {ACTION_LABEL[action]} {round === 'L2_TECHNICAL' ? 'L2' : 'L3'}
+          {ACTION_LABEL[action]} {INTERVIEW_ROUND_SHORT[round]}
         </Button>
       )}
     </div>

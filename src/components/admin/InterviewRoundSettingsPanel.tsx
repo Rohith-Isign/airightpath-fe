@@ -16,7 +16,7 @@ import {
   type InterviewRound,
 } from '@/types/interview.types';
 
-const ROUNDS: InterviewRound[] = ['L2_TECHNICAL', 'L3_BEHAVIORAL'];
+const ROUNDS: InterviewRound[] = ['L2_TECHNICAL', 'L3_ADVANCED_TECHNICAL', 'L4_MANAGERIAL'];
 
 const DIFFICULTY_OPTIONS = (Object.keys(INTERVIEW_DIFFICULTY_LABELS) as InterviewDifficulty[]).map(
   (value) => ({ value, label: INTERVIEW_DIFFICULTY_LABELS[value] })

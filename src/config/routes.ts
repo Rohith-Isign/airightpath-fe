@@ -7,6 +7,9 @@ export const ROUTES = {
     RESET_PASSWORD: '/reset-password',
     ABOUT: '/about',
     CONTACT: '/contact',
+    PUBLIC_SHOWCASE: '/showcase',
+    PUBLIC_PROFILE: '/showcase/:slug',
+    publicProfile: (slug: string) => `/showcase/${encodeURIComponent(slug)}`,
   },
   ADMIN: {
     DASHBOARD: '/admin/dashboard',
@@ -65,9 +68,41 @@ export const ROUTES = {
     EXAM_CODING: '/candidate/exam/coding',
     INTERVIEWS: '/candidate/interviews',
     INTERVIEW: '/candidate/interview',
+    INTERVIEW_DEMO: '/candidate/interview/demo',
     INTERVIEW_SUMMARY: '/candidate/interview/summary',
     RESULTS: '/candidate/results',
     RESULT_DETAIL: '/candidate/results/:id',
+    SKILL_GAP: '/candidate/results/skill-gap',
+    /** Learn's hub: the two things it offers, and nothing else. */
+    LEARN: '/candidate/learn',
+    learnForJob: (jobPrefix: string) => `/candidate/learn/roadmap?jobPrefix=${encodeURIComponent(jobPrefix)}`,
+    /** Learn → My interview roadmap, a page of its own. */
+    LEARN_ROADMAP: '/candidate/learn/roadmap',
+    learnRoadmap: (jobPrefix?: string) =>
+      `/candidate/learn/roadmap${jobPrefix ? `?jobPrefix=${encodeURIComponent(jobPrefix)}` : ''}`,
+    /** Learn → Job-ready skills, a page of its own. */
+    LEARN_SKILLS: '/candidate/learn/skills',
+    GROW: '/candidate/grow',
+    growForJob: (jobPrefix: string) => `/candidate/grow?jobPrefix=${encodeURIComponent(jobPrefix)}`,
+    CAREER: '/candidate/career',
+    careerForJob: (jobPrefix: string) => `/candidate/career?jobPrefix=${encodeURIComponent(jobPrefix)}`,
+    /** Learn → Job-ready skills; optionally one skill and topic. */
+    /** Learn → Job-ready skills; optionally one skill and topic, and `back` (a /candidate/ URL) for the ← button. */
+    learnSkills: (subject?: string, topic?: string, back?: string) => {
+      const q = [
+        subject ? `subject=${encodeURIComponent(subject)}` : '',
+        topic ? `ptopic=${encodeURIComponent(topic)}` : '',
+        back ? `back=${encodeURIComponent(back)}` : '',
+      ].filter(Boolean);
+      return `/candidate/learn/skills${q.length ? `?${q.join('&')}` : ''}`;
+    },
+    /** Old address of Communication skills; it now lives in Grow as its own section. */
+    COMMUNICATION: '/candidate/learn/communication',
+    /** Grow → Communication section; optionally a tab (listening, speaking…) and an open exercise. */
+    communication: (tab?: string, attempt?: string) =>
+      `/candidate/grow?section=communication${tab ? `&tab=${encodeURIComponent(tab)}` : ''}${attempt ? `&attempt=${encodeURIComponent(attempt)}` : ''}`,
+    PRACTICE_ITEM: '/candidate/learn/practice/:itemId',
+    practiceItem: (itemId: string) => `/candidate/learn/practice/${encodeURIComponent(itemId)}`,
   },
   ERRORS: {
     UNAUTHORIZED: '/unauthorized',
@@ -111,10 +146,7 @@ const AUTH_ONLY_PATHS: readonly string[] = [
  * to login, or their role's dashboard. `from` is ignored when it points at an
  * auth page, which would otherwise bounce them straight back to login.
  */
-export function resolvePostLoginPath(
-  roles: readonly string[],
-  from?: string | null
-): string {
+export function resolvePostLoginPath(roles: readonly string[], from?: string | null): string {
   if (from && from.startsWith('/') && !from.startsWith('//') && !AUTH_ONLY_PATHS.includes(from.split('?')[0])) {
     // Only somewhere this user may go: an admin page for an admin, a candidate page for a candidate. A link meant for
     // the other side lands on their own dashboard rather than a "forbidden" page.

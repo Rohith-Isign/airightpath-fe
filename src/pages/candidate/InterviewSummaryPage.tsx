@@ -17,7 +17,11 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { EvaluationBreakdown } from '@/components/interview/EvaluationBreakdown';
+import { CandidateSkillGaps } from '@/components/interview/CandidateSkillGaps';
+import { useSkillGapAnalysis } from '@/hooks/useSkillGapAnalysis';
+import { useAuth } from '@/contexts/AuthContext';
 import { aiService } from '@/services/ai.service';
+import { extractApiError } from '@/services/api.service';
 import { ROUTES } from '@/config/routes';
 import type {
   InterviewSchedule,
@@ -45,13 +49,16 @@ export function InterviewSummaryPage() {
 
   const state = location.state as SummaryState | null;
   const interview = state?.interview;
-  const scheduleId = state?.scheduleId;
+  // Opened from the interview list there is no scheduleId or evaluation in the state, but the interview itself
+  // names both, so the results still load.
+  const scheduleId = state?.scheduleId ?? interview?.id;
   const conversation = state?.conversation ?? [];
   const summary = state?.summary;
   const [evaluation, setEvaluation] = useState<InterviewEvaluation | VoiceEvaluationResult | null>(
-    state?.evaluation ?? null
+    state?.evaluation ?? interview?.evaluation ?? null
   );
   const [loadingEval, setLoadingEval] = useState(false);
+  const [notReleased, setNotReleased] = useState(false);
 
   // If no evaluation yet and we have a scheduleId, poll with retry
   useEffect(() => {
@@ -74,8 +81,13 @@ export function InterviewSummaryPage() {
               if (!cancelled) setEvaluation(res.data);
               return;
             }
-          } catch {
-            // Continue polling
+          } catch (err) {
+            // Withheld by the admin (Manage Access): stop polling and say results come later.
+            if (extractApiError(err).code === 'RESULT_NOT_RELEASED') {
+              if (!cancelled) setNotReleased(true);
+              return;
+            }
+            // Otherwise it is still being generated: keep polling.
           }
 
           if (attempt < MAX_RETRIES - 1) {
@@ -90,6 +102,13 @@ export function InterviewSummaryPage() {
       return () => { cancelled = true; };
     }
   }, [evaluation, scheduleId]);
+
+  const { user } = useAuth();
+  const skillGaps = useSkillGapAnalysis({
+    email: user?.email,
+    current: interview,
+    currentEvaluation: evaluation && isVoiceEvaluation(evaluation) ? evaluation : null,
+  });
 
   if (!interview) {
     return (
@@ -137,6 +156,16 @@ export function InterviewSummaryPage() {
               <Loader2 className="w-5 h-5 animate-spin text-[var(--primary)]" />
               <span className="text-[var(--textSecondary)]">Generating evaluation...</span>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {notReleased && (
+        <Card>
+          <CardContent>
+            <p className="py-6 text-center text-[var(--textSecondary)]">
+              Your interview is complete. Your results will be shared with you once they are released.
+            </p>
           </CardContent>
         </Card>
       )}
@@ -306,6 +335,16 @@ export function InterviewSummaryPage() {
         </>
       )}
 
+      {/* Skill gaps from this interview and the candidate's past records, with where to learn next */}
+      {voiceEval && (
+        <CandidateSkillGaps
+          analysis={skillGaps.analysis}
+          loadingHistory={skillGaps.loading}
+          historyUnavailable={skillGaps.historyUnavailable}
+          jobPrefix={interview.jobPrefix}
+        />
+      )}
+
       {/* Legacy evaluation (non-voice) */}
       {evaluation && !isVoiceEvaluation(evaluation) && (
         <>
@@ -411,10 +450,16 @@ export function InterviewSummaryPage() {
       </Card>
 
       {/* Action Buttons */}
-      <div className="flex justify-center gap-4 pb-8">
+      <div className="flex flex-wrap justify-center gap-4 pb-8">
         <Button variant="outline" onClick={() => navigate(ROUTES.CANDIDATE.INTERVIEWS)}>
           View All Interviews
         </Button>
+        {/* Results → learning: the skill gaps from this interview become the candidate's plan (free). */}
+        {interview?.jobPrefix && (
+          <Button variant="outline" onClick={() => navigate(ROUTES.CANDIDATE.learnForJob(interview.jobPrefix))}>
+            See skill gaps &amp; learning plan
+          </Button>
+        )}
         <Button onClick={() => navigate(ROUTES.CANDIDATE.DASHBOARD)}>
           Back to Dashboard
         </Button>

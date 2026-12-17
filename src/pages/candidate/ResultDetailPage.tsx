@@ -7,6 +7,7 @@ import {
   XCircle,
   Loader2,
   BarChart3,
+  BookOpen,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
@@ -75,6 +76,42 @@ export function ResultDetailPage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
+      {/* Phase 3 Learning Recommendation CTA: bridges candidate result -> Learn Hub (Free now, Paid later). */}
+      <Card>
+        <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <BookOpen className="h-5 w-5 text-[var(--primary)]" />
+              <h3 className="text-base font-semibold text-[var(--text)]">
+                Recommended Learning Program
+              </h3>
+              <Badge variant="success" size="sm">Free Access (Beta)</Badge>
+            </div>
+            <p className="text-sm text-[var(--textSecondary)]">
+              Turn your assessment feedback into a personalized upskilling roadmap with an AI Tutor,
+              notes, and practice exercises. Currently free for candidates (paid plans in future).
+            </p>
+            <p className="text-xs text-[var(--textTertiary)]">
+              Your skill gap report and roadmap are free. Lessons, coding practice and the AI tutor come with your Learn plan. Learning improves
+              skill readiness and does not guarantee hiring.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+            <Button
+              onClick={() =>
+                navigate(
+                  result.jobPrefix
+                    ? ROUTES.CANDIDATE.learnForJob(result.jobPrefix)
+                    : ROUTES.CANDIDATE.LEARN,
+                )
+              }
+            >
+              Open Learning
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Back Button */}
       <Button
         variant="ghost"
@@ -260,6 +297,42 @@ export function ResultDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Phase 3 Learning Recommendation CTA: bridges candidate result -> Learn Hub (Free now, Paid later). */}
+      <Card>
+        <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <BookOpen className="h-5 w-5 text-[var(--primary)]" />
+              <h3 className="text-base font-semibold text-[var(--text)]">
+                Recommended Learning Program
+              </h3>
+              <Badge variant="success" size="sm">Free Access (Beta)</Badge>
+            </div>
+            <p className="text-sm text-[var(--textSecondary)]">
+              Turn your assessment feedback into a personalized upskilling roadmap with an AI Tutor,
+              notes, and practice exercises. Currently free for candidates (paid plans in future).
+            </p>
+            <p className="text-xs text-[var(--textTertiary)]">
+              Your skill gap report and roadmap are free. Lessons, coding practice and the AI tutor come with your Learn plan. Learning improves
+              skill readiness and does not guarantee hiring.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+            <Button
+              onClick={() =>
+                navigate(
+                  result.jobPrefix
+                    ? ROUTES.CANDIDATE.learnForJob(result.jobPrefix)
+                    : ROUTES.CANDIDATE.LEARN,
+                )
+              }
+            >
+              Open Learning
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Back Button */}
       <div className="flex justify-center pb-8">
