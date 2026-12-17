@@ -283,13 +283,21 @@ export function RoadmapPlan({
       ),
     [report, rows],
   );
+  const advancedTopics = rows
+    .filter((row) => !row.soft)
+    .flatMap((row) => {
+      const stage = row.stages.find((s) => s.meta.stage === 'ADVANCED');
+      if (!stage) return [];
+      const items = stageItems(row, stage, onOpenTopic, openTutorial);
+      return items.length > 0 ? [{ skill: row.name, items }] : [];
+    });
   const attempted = rounds.filter((r) => r.state === 'done');
   const nextRound = rounds.find((r) => r.state === 'next') ?? null;
 
   return (
     <div className="space-y-6">
       <PageTitle plan={plan} attempted={attempted} right={headerRight} />
-      {attempted.length > 0 && <RoundJourney rounds={rounds} />}
+      {attempted.length > 0 && <RoundJourney rounds={rounds} advancedTopics={advancedTopics} />}
       <NextStep
         plan={plan}
         rows={rows}
@@ -681,7 +689,14 @@ function Delta({ delta }: { delta: number }) {
  * Only released results appear, so the strip grows as each level is released: a
  * candidate who has done L1 sees one card filled, one marked next and the rest locked.
  */
-function RoundJourney({ rounds }: { rounds: Round[] }) {
+function RoundJourney({
+  rounds,
+  advancedTopics,
+}: {
+  rounds: Round[];
+  advancedTopics: { skill: string; items: StepItem[] }[];
+}) {
+  const [showAdvancedTopics, setShowAdvancedTopics] = useState(false);
   const latest = [...rounds].reverse().find((r) => r.state === 'done');
   return (
     <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
@@ -694,21 +709,11 @@ function RoundJourney({ rounds }: { rounds: Round[] }) {
           const meta = ROUND_META[round.key];
           const isLatest = latest?.key === round.key;
           const done = round.state === 'done';
-          return (
-            <li
-              key={round.key}
-              className={`rounded-xl p-4 ${
-                isLatest
-                  ? 'border-2 border-[var(--primary)] bg-[var(--surface)]'
-                  : done
-                    ? 'border border-[var(--primary)]/30 bg-[var(--primary)]/5'
-                    : round.state === 'next'
-                      ? 'border border-dashed border-[var(--border)] bg-[var(--surfaceHover)]/40'
-                      : 'border border-dashed border-[var(--border)] bg-[var(--surfaceHover)]/40 opacity-60'
-              }`}
-            >
-              <p
-                className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide ${
+          const isNextAdvanced = round.key === 'L3' && round.state === 'next';
+          const card = (
+            <>
+              <span
+                className={`block text-xs font-bold uppercase tracking-wide ${
                   done ? 'text-[var(--primary)]' : 'text-[var(--textSecondary)]'
                 }`}
               >
@@ -725,35 +730,122 @@ function RoundJourney({ rounds }: { rounds: Round[] }) {
                   'No result'
                 ) : (
                   <>
-                    <Lock size={11} /> Locked
+                    <Lock size={11} className="inline" /> Locked
                   </>
                 )}
-              </p>
-              <p className="mt-1 truncate text-sm font-semibold text-[var(--text)]" title={meta.name}>
+              </span>
+              <span className="mt-1 block truncate text-sm font-semibold text-[var(--text)]" title={meta.name}>
                 {meta.name}
-              </p>
+              </span>
               {done ? (
                 <>
-                  <p className="mt-2 flex items-baseline gap-2">
+                  <span className="mt-2 flex items-baseline gap-2">
                     <span className="text-2xl font-extrabold text-[var(--text)]">{round.score}%</span>
                     {round.delta != null && <Delta delta={round.delta} />}
-                  </p>
-                  <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
+                  </span>
+                  <span className="mt-0.5 block text-xs text-[var(--textSecondary)]">
                     {meta.what}
                     {roundDate(round.completedAt) ? ` · ${roundDate(round.completedAt)}` : ''}
-                  </p>
+                  </span>
                 </>
               ) : (
-                <p className="mt-2 text-xs text-[var(--textSecondary)]">
+                <span className="mt-2 block text-xs text-[var(--textSecondary)]">
                   {round.state === 'none'
                     ? 'Not attempted, or not released to you yet'
                     : `${meta.what}${round.state === 'next' ? ' · finish the steps below to be ready' : ''}`}
-                </p>
+                </span>
+              )}
+            </>
+          );
+          return (
+            <li
+              key={round.key}
+              className={`rounded-xl p-4 ${
+                isLatest
+                  ? 'border-2 border-[var(--primary)] bg-[var(--surface)]'
+                  : done
+                    ? 'border border-[var(--primary)]/30 bg-[var(--primary)]/5'
+                    : round.state === 'next'
+                      ? 'border border-dashed border-[var(--border)] bg-[var(--surfaceHover)]/40'
+                      : 'border border-dashed border-[var(--border)] bg-[var(--surfaceHover)]/40 opacity-60'
+              }`}
+            >
+              {isNextAdvanced ? (
+                <button
+                  type="button"
+                  aria-expanded={showAdvancedTopics}
+                  aria-controls="advanced-technical-topics"
+                  onClick={() => setShowAdvancedTopics((shown) => !shown)}
+                  className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+                >
+                  {card}
+                  <span className="mt-3 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--primary)]">
+                    {showAdvancedTopics ? 'Hide advanced topics' : 'View advanced topics'}
+                    <ChevronDown size={15} className={showAdvancedTopics ? 'rotate-180' : ''} />
+                  </span>
+                </button>
+              ) : (
+                card
               )}
             </li>
           );
         })}
       </ol>
+      {showAdvancedTopics && (
+        <div
+          id="advanced-technical-topics"
+          className="mt-4 rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/5 p-4"
+        >
+          <h4 className="text-sm font-bold text-[var(--text)]">Advanced technical topics for your next round</h4>
+          <p className="mt-1 text-xs text-[var(--textSecondary)]">
+            These Advanced-stage lessons are selected from your interview-based roadmap.
+          </p>
+          {advancedTopics.length > 0 ? (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {advancedTopics.map((group) => (
+                <section key={group.skill} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+                  <h5 className="text-xs font-bold capitalize text-[var(--text)]">{group.skill}</h5>
+                  <ul className="mt-2 space-y-1">
+                    {group.items.map((item) => (
+                      <li key={item.key}>
+                        <button
+                          type="button"
+                          onClick={item.open}
+                          className="group flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-[var(--primary)]/5"
+                        >
+                          {item.done ? (
+                            <CheckCircle2 size={14} className="shrink-0 text-[var(--primary)]" />
+                          ) : (
+                            <Circle size={14} className="shrink-0 text-[var(--textTertiary)]" />
+                          )}
+                          <span
+                            className={`min-w-0 flex-1 ${
+                              item.done
+                                ? 'text-[var(--textSecondary)] line-through'
+                                : 'text-[var(--text)] group-hover:text-[var(--primary)]'
+                            }`}
+                          >
+                            {item.title}
+                            {item.focus && !item.done && <FocusTag />}
+                          </span>
+                          <ArrowRight
+                            size={13}
+                            className="shrink-0 text-[var(--textTertiary)] opacity-0 transition group-hover:opacity-100"
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-[var(--textSecondary)]">
+              No Advanced-stage technical topics are available in your current roadmap yet.
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }
