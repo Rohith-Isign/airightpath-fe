@@ -7,7 +7,6 @@ import {
   Building2,
   Calendar,
   Code2,
-  ExternalLink,
   GraduationCap,
   Loader2,
   Lock,
@@ -366,21 +365,15 @@ export function PublicProfilePage() {
               {profile.projectsAndSocial.length > 0 ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {profile.projectsAndSocial.map((item, idx) => (
-                    <a
+                    <div
                       key={`${item.label}-${idx}`}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 transition hover:border-emerald-400 hover:bg-emerald-50/40"
+                      className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900 group-hover:text-emerald-700">
-                          {item.label || item.url}
-                        </p>
-                        <p className="truncate text-xs text-slate-500">{item.url}</p>
-                      </div>
-                      <ExternalLink className="h-4 w-4 flex-shrink-0 text-slate-400 group-hover:text-emerald-600" />
-                    </a>
+                      <span className="h-2 w-2 flex-shrink-0 rounded-full bg-emerald-500" />
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {item.label || item.url}
+                      </p>
+                    </div>
                   ))}
                 </div>
               ) : (
