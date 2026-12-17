@@ -28,7 +28,7 @@ interface UseMediaRecorderOptions {
    * background, then carry on recording on the same stream.
    */
   segmentMs?: number;
-  /**
+  /**WebM (video/webm
    * Keep every chunk in the browser's own store as it is recorded and upload
    * finished parts in the background, so the recording survives a closed tab
    * and the candidate never waits for it. The schedule is read lazily because
@@ -282,29 +282,29 @@ export function useMediaRecorder(options?: UseMediaRecorderOptions) {
    * few times with a growing pause, because a camera released by a sleeping system or a restarting driver is often
    * not ready at once. Says on the record what happened.
    */
-/**
- * Open the camera stream, falling back to video-only or plain `{ video: true }` if
- * audio or specific video dimensions fail so the face camera and face detection still work.
- */
-async function openCameraStream(requested: MediaStreamConstraints): Promise<MediaStream> {
-  const attempts: MediaStreamConstraints[] = [requested];
-  if (requested.audio && requested.video) {
-    attempts.push({ video: requested.video });
-  }
-  if (requested.video && requested.video !== true) {
-    attempts.push({ video: true });
-  }
-  let lastErr: unknown;
-  for (let i = 0; i < attempts.length; i += 1) {
-    try {
-      return await navigator.mediaDevices.getUserMedia(attempts[i]);
-    } catch (err) {
-      lastErr = err;
-      if (i > 0 && isPermissionError(err)) throw err;
+  /**
+   * Open the camera stream, falling back to video-only or plain `{ video: true }` if
+   * audio or specific video dimensions fail so the face camera and face detection still work.
+   */
+  async function openCameraStream(requested: MediaStreamConstraints): Promise<MediaStream> {
+    const attempts: MediaStreamConstraints[] = [requested];
+    if (requested.audio && requested.video) {
+      attempts.push({ video: requested.video });
     }
+    if (requested.video && requested.video !== true) {
+      attempts.push({ video: true });
+    }
+    let lastErr: unknown;
+    for (let i = 0; i < attempts.length; i += 1) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(attempts[i]);
+      } catch (err) {
+        lastErr = err;
+        if (i > 0 && isPermissionError(err)) throw err;
+      }
+    }
+    throw lastErr;
   }
-  throw lastErr;
-}
 
   const reconnect = useCallback(async (reason: string): Promise<boolean> => {
     if (stoppingRef.current || reconnectingRef.current) return false;
@@ -436,7 +436,7 @@ async function openCameraStream(requested: MediaStreamConstraints): Promise<Medi
       }
       if (video.paused) {
         video.muted = true;
-        void video.play().catch(() => {});
+        void video.play().catch(() => { });
         return;
       }
       const stalled = video.readyState < 2 || video.videoWidth === 0 || video.currentTime === lastTime;
