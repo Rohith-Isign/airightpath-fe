@@ -69,6 +69,8 @@ import MobileConnect from './pages/candidate/MobileConnect';
 import { HomePage } from '@/pages/public/HomePage';
 import { AboutPage } from '@/pages/public/AboutPage';
 import { ContactPage } from '@/pages/public/ContactPage';
+import { PublicProfilePage } from '@/pages/public/PublicProfilePage';
+import { PublicShowcaseListPage } from '@/pages/public/PublicShowcaseListPage';
 
 // Error pages
 import { NotFoundPage } from '@/pages/errors/NotFoundPage';
@@ -100,6 +102,8 @@ function App() {
       />
       <Route path={ROUTES.PUBLIC.ABOUT} element={<AboutPage />} />
       <Route path={ROUTES.PUBLIC.CONTACT} element={<ContactPage />} />
+      <Route path={ROUTES.PUBLIC.PUBLIC_SHOWCASE} element={<PublicShowcaseListPage />} />
+      <Route path={ROUTES.PUBLIC.PUBLIC_PROFILE} element={<PublicProfilePage />} />
       <Route path="/mobile-connect" element={<MobileConnect />} />
       {/* Auth routes (redirect if already authenticated) */}
       <Route
