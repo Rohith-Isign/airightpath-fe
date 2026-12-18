@@ -100,6 +100,7 @@ export function PendingInterviewsProvider({ children }: { children: ReactNode })
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function usePendingInterviews() {
   const context = useContext(PendingInterviewsContext);
   if (!context) {

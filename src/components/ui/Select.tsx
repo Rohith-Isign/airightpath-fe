@@ -107,7 +107,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
       const el = selectRef.current;
       if (!el || isControlled) return;
       if (el.value !== uncontrolledValue) setUncontrolledValue(el.value);
-    });
+    }, [isControlled, uncontrolledValue]);
 
     /** Write through the native select so React/RHF see a real change event. */
     const commit = (value: string) => {
