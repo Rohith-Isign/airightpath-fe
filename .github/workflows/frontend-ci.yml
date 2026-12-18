@@ -1,5 +1,5 @@
 
-name: RightPath Frontend Staging CI
+name: RightPath Frontend Staging CI-CD
 
 on:
   push:
@@ -11,24 +11,24 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
-  group: frontend-staging-ci
+  group: frontend-staging-cicd
   cancel-in-progress: true
 
 jobs:
   build:
     name: React Build and Validation
     runs-on: ubuntu-latest
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    timeout-minutes: 15
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
@@ -51,3 +51,80 @@ jobs:
           name: rightpath-frontend-staging
           path: dist/
           if-no-files-found: error
+
+  deploy-staging:
+    name: Build, Push and Deploy Frontend Staging
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and Push Docker Image
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          REPOSITORY: airightpath/frontend
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$REGISTRY/$REPOSITORY:$IMAGE_TAG" .
+          docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
+
+      - name: Deploy to Staging using SSM
+        id: deploy
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          COMMAND_ID=$(aws ssm send-command \
+            --region ap-south-1 \
+            --instance-ids i-00a63ee706df65104 \
+            --document-name RightPath-Staging-Frontend-Deploy \
+            --parameters "{\"ImageTag\":[\"$IMAGE_TAG\"]}" \
+            --comment "RightPath frontend staging deployment" \
+            --query 'Command.CommandId' \
+            --output text)
+
+          echo "SSM Command ID: $COMMAND_ID"
+          echo "command_id=$COMMAND_ID" >> "$GITHUB_OUTPUT"
+
+          aws ssm wait command-executed \
+            --region ap-south-1 \
+            --command-id "$COMMAND_ID" \
+            --instance-id i-00a63ee706df65104
+
+      - name: Verify SSM Deployment Result
+        env:
+          COMMAND_ID: ${{ steps.deploy.outputs.command_id }}
+        run: |
+          aws ssm get-command-invocation \
+            --region ap-south-1 \
+            --command-id "$COMMAND_ID" \
+            --instance-id i-00a63ee706df65104 \
+            --query '[Status,StandardOutputContent,StandardErrorContent]' \
+            --output json
+
+      - name: Verify Frontend Staging Health
+        run: |
+          for i in {1..12}; do
+            if curl -fsS --max-time 10 http://43.205.157.150:4001/ > /dev/null; then
+              echo "Frontend staging is responding successfully."
+              exit 0
+            fi
+            echo "Waiting for frontend staging..."
+            sleep 10
+          done
+
+          echo "Frontend staging health check failed."
+          exit 1
