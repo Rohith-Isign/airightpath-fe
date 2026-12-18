@@ -21,6 +21,7 @@ import { useToast } from '@/components/ui/Toast';
 import { ENDPOINTS } from '@/config/api.endpoints';
 import { ROUTES } from '@/config/routes';
 import { showcaseService } from '@/services/showcase.service';
+import { parseProjectPoints, serializeProjectPoints } from '@/utils/showcasePoints';
 import type {
   CustomShowcaseSection,
   ProjectSocialLink,
@@ -98,6 +99,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
   const [strengths, setStrengths] = useState<string[]>([]);
   const [strengthDraft, setStrengthDraft] = useState('');
   const [projects, setProjects] = useState<ProjectSocialLink[]>([]);
+  const [projectPointDrafts, setProjectPointDrafts] = useState<Record<number, string>>({});
   const [customSections, setCustomSections] = useState<CustomShowcaseSection[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -156,6 +158,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     setStrengths(data.strengths ?? []);
     setStrengthDraft('');
     setProjects(data.projectsAndSocial ?? []);
+    setProjectPointDrafts({});
     setCustomSections(data.customSections ?? []);
   }, []);
 
@@ -275,12 +278,17 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
         technicalSkills: combinedTechnicalSkills,
         strengths: finalStrengths,
         projectsAndSocial: projects
-          .filter((p) => p.label.trim())
-          .map((p) => ({
-            label: p.label.trim(),
-            url: '',
-            description: p.description?.trim() ?? '',
-          })),
+          .map((p, idx) => {
+            const pending = parseProjectPoints(projectPointDrafts[idx]);
+            const existing = parseProjectPoints(p.description);
+            const combined = [...existing, ...pending];
+            return {
+              label: p.label.trim(),
+              url: '',
+              description: combined.length > 0 ? serializeProjectPoints(combined) : '',
+            };
+          })
+          .filter((p) => p.label),
         customSections: customSections
           .map((sec) => ({
             title: sec.title.trim(),
@@ -788,49 +796,130 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
               Add Project
             </Button>
           </div>
-          {projects.map((proj, idx) => (
-            <div
-              key={idx}
-              className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-3.5"
-            >
-              <div className="flex items-center gap-2">
-                <div className="flex-1">
-                  <Input
-                    placeholder="Project Name (e.g. RightPath AI Assessment Platform)"
-                    value={proj.label}
-                    onChange={(e) =>
-                      setProjects((prev) =>
-                        prev.map((item, i) =>
-                          i === idx ? { ...item, label: e.target.value, url: '' } : item,
-                        ),
-                      )
-                    }
-                  />
+          {projects.map((proj, idx) => {
+            const points = parseProjectPoints(proj.description);
+            const updatePoints = (nextPoints: string[]) => {
+              setProjects((prev) =>
+                prev.map((item, i) =>
+                  i === idx ? { ...item, description: serializeProjectPoints(nextPoints) } : item,
+                ),
+              );
+            };
+            const addPointFromText = (rawText: string) => {
+              const newPoints = parseProjectPoints(rawText);
+              if (newPoints.length === 0) return;
+              updatePoints([...points, ...newPoints]);
+              setProjectPointDrafts((prev) => ({ ...prev, [idx]: '' }));
+            };
+
+            return (
+              <div
+                key={idx}
+                className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <Input
+                      placeholder="Project Name (e.g. RightPath AI Assessment Platform)"
+                      value={proj.label}
+                      onChange={(e) =>
+                        setProjects((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, label: e.target.value, url: '' } : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Remove project"
+                    onClick={() => {
+                      setProjects((prev) => prev.filter((_, i) => i !== idx));
+                      setProjectPointDrafts({});
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setProjects((prev) => prev.filter((_, i) => i !== idx))}
-                >
-                  <Trash2 className="h-4 w-4 text-[var(--error)]" />
-                </Button>
+
+                {/* Point-by-point list matching how it displays on the public showcase */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+                      Key Points ({points.length})
+                    </span>
+                    <span className="text-[11px] text-[var(--textTertiary)]">
+                      Each point displays as a bullet on the public showcase
+                    </span>
+                  </div>
+
+                  {points.length > 0 && (
+                    <ul className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5">
+                      {points.map((point, pIdx) => (
+                        <li key={pIdx} className="flex items-start gap-2">
+                          <span className="mt-2.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-[var(--primary)]" />
+                          <input
+                            type="text"
+                            value={point}
+                            onChange={(e) => {
+                              const next = [...points];
+                              next[pIdx] = e.target.value;
+                              updatePoints(next);
+                            }}
+                            className="flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm text-[var(--text)] hover:border-[var(--border)] focus:border-[var(--primary)] focus:bg-[var(--surface1)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Remove point"
+                            onClick={() => updatePoints(points.filter((_, i) => i !== pIdx))}
+                            className="mt-1.5 rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <Input
+                      placeholder="Add a point (or paste bullet/paragraph text to auto-split)..."
+                      value={projectPointDrafts[idx] ?? ''}
+                      onChange={(e) =>
+                        setProjectPointDrafts((prev) => ({ ...prev, [idx]: e.target.value }))
+                      }
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData('text');
+                        const split = parseProjectPoints(pasted);
+                        if (split.length > 1 || pasted.includes('\n')) {
+                          e.preventDefault();
+                          addPointFromText(pasted);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addPointFromText(projectPointDrafts[idx] ?? '');
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => addPointFromText(projectPointDrafts[idx] ?? '')}
+                      aria-label="Add project point"
+                      className="h-11 shrink-0 px-3.5"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
               </div>
-              <textarea
-                rows={4}
-                placeholder="Project Description — enter one point per line (each line renders as a bullet point)..."
-                value={proj.description ?? ''}
-                onChange={(e) =>
-                  setProjects((prev) =>
-                    prev.map((item, i) =>
-                      i === idx ? { ...item, description: e.target.value } : item,
-                    ),
-                  )
-                }
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:outline-none"
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Custom Sections */}

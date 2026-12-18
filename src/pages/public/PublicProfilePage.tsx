@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
 import { showcaseService } from '@/services/showcase.service';
+import { parseProjectPoints } from '@/utils/showcasePoints';
 import isigntechLogo from '@/assets/isigntech-logo.png';
 import type { ShowcaseProfile } from '@/types/showcase.types';
 
@@ -407,27 +408,17 @@ export function PublicProfilePage() {
                         </p>
                       </div>
                       {item.description && (() => {
-                        const lines = item.description
-                          .split(/\r?\n/)
-                          .map((line) => line.trim())
-                          .filter(Boolean);
-                        const hasExplicitBullet = lines.some((l) => /^[-•*]\s+/.test(l));
-                        if (lines.length > 1 || hasExplicitBullet) {
-                          return (
-                            <ul className="space-y-1.5 pl-4.5 text-xs leading-relaxed text-slate-600">
-                              {lines.map((line, lineIdx) => (
-                                <li key={lineIdx} className="flex items-start gap-2">
-                                  <span className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-slate-400" />
-                                  <span>{line.replace(/^[-•*]\s+/, '')}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          );
-                        }
+                        const points = parseProjectPoints(item.description);
+                        if (points.length === 0) return null;
                         return (
-                          <p className="pl-4.5 text-xs leading-relaxed text-slate-600 whitespace-pre-line">
-                            {item.description}
-                          </p>
+                          <ul className="space-y-1.5 pl-4.5 text-xs leading-relaxed text-slate-600">
+                            {points.map((point, lineIdx) => (
+                              <li key={lineIdx} className="flex items-start gap-2">
+                                <span className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-slate-400" />
+                                <span>{point}</span>
+                              </li>
+                            ))}
+                          </ul>
                         );
                       })()}
                     </div>
