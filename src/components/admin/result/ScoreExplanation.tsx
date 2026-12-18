@@ -26,7 +26,7 @@ function JdSkillExplanation({ evaluation }: Readonly<{ evaluation: VoiceEvaluati
     <div className="space-y-2 rounded-lg border border-[var(--border)] p-3">
       <h5 className="text-sm font-semibold text-[var(--text)]">How the {percent}% was worked out</h5>
       <p className="text-sm text-[var(--textSecondary)]">
-        The job needs {skills.length} skills and each counts equally. A skill scores the average of its answers; a skill
+        The job needs {skills.length} skills. Configured weights determine their contribution; otherwise they count equally. A skill scores the average of its answers; a skill
         that was never asked about counts 0.
       </p>
       <ul className="divide-y divide-[var(--border)] text-sm">
@@ -36,7 +36,7 @@ function JdSkillExplanation({ evaluation }: Readonly<{ evaluation: VoiceEvaluati
           return (
             <li key={s.skill} className="flex flex-wrap items-baseline justify-between gap-2 py-1.5">
               <span className="text-[var(--text)]">
-                {s.skill}
+                {s.skill}{s.weight != null && <span className="ml-2 text-xs text-[var(--textSecondary)]">({fmt(s.weight)}% weight)</span>}
                 {s.questionNumbers && s.questionNumbers.length > 0 && (
                   <span className="ml-1.5 text-xs text-[var(--textTertiary)]">
                     (Q{s.questionNumbers.join(', Q')})
@@ -67,6 +67,11 @@ function JdSkillExplanation({ evaluation }: Readonly<{ evaluation: VoiceEvaluati
  * from the notes on its answers, what was missing.</p>
  */
 export function ScoreExplanation({ evaluation }: Readonly<{ evaluation: VoiceEvaluationResult }>) {
+  if (evaluation.scoreBasis === 'WEIGHTED_CATEGORIES') return (
+    <div className="rounded-lg border border-[var(--border)] p-3 text-sm text-[var(--textSecondary)]">
+      Overall score uses this round's configured category weights. Each category contributes its score multiplied by its weight; untested categories contribute zero. See the category breakdown for scores and weights.
+    </div>
+  );
   if (evaluation.scoreBasis === 'JD_SKILLS') return <JdSkillExplanation evaluation={evaluation} />;
   const requirements = evaluation.expectedConcepts ?? [];
   if (requirements.length === 0) return null;

@@ -21,6 +21,7 @@ import { useToast } from '@/components/ui/Toast';
 import { ENDPOINTS } from '@/config/api.endpoints';
 import { ROUTES } from '@/config/routes';
 import { showcaseService } from '@/services/showcase.service';
+import { extractApiError } from '@/services/api.service';
 import { parseProjectPoints, serializeProjectPoints } from '@/utils/showcasePoints';
 import type {
   CustomShowcaseSection,

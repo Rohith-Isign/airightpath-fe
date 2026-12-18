@@ -31,6 +31,10 @@ import { ROUTES } from "@/config/routes";
 import { JOB_TYPES, canonicalJobType } from "@/utils/job.utils";
 import type { JobPostDTO } from "@/types/job.types";
 
+import { JobSkillWeights } from '@/components/admin/JobSkillWeights';
+import { emptySkillWeights, validateSkillWeights, SKILL_ROUNDS } from '@/utils/skill-weights';
+import { promptService } from '@/services/prompt.service';
+
 type JobPostFormData = z.infer<typeof jobPostSchema>;
 
 // Single source of truth — the same list the dashboard and filters group by.
@@ -111,6 +115,8 @@ export function JobPostFormPage() {
   // The same form, read-only: the whole job as it was filled in, with Edit one click away.
   const isView = isEdit && location.pathname.endsWith("/view");
 
+  const [skillWeights, setSkillWeights] = useState(emptySkillWeights);
+  const [pendingWeightsPrefix, setPendingWeightsPrefix] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Job prefix of the most recently created job — drives the share-link panel.
   const [createdPrefix, setCreatedPrefix] = useState<string | null>(null);
@@ -187,6 +193,18 @@ export function JobPostFormPage() {
 
   async function onSubmit(data: JobPostFormData) {
     if (submitting) return;
+    if (!isEdit) {
+      const weightError = validateSkillWeights(skillWeights);
+      if (weightError) { showToast(weightError, 'error'); return; }
+      const required = [...new Set(data.keySkills.split(/[,;\n\r|]+/).map(skill => skill.trim().toLowerCase()).filter(Boolean))];
+      for (const round of SKILL_ROUNDS.filter(round => round !== 'L4_MANAGERIAL')) {
+        const names = skillWeights[round].map(row => row.categoryName.trim().toLowerCase());
+        if (names.length && (names.length !== required.length || required.some(skill => !names.includes(skill)))) {
+          showToast('For L2 and L3, add every skill from the Skills field exactly once so all required skills receive a weight.', 'error');
+          return;
+        }
+      }
+    }
     // Defense in depth: never let a past deadline reach the backend, even if the
     // form's validity state slips (schema + min attribute already guard the UI).
     // On an edit, an untouched already-past deadline is allowed through.
@@ -223,15 +241,31 @@ export function JobPostFormPage() {
         return;
       }
 
-      const created = await jobService.createJob(data);
-      showToast(MESSAGES.admin.jobPost.posted, "success");
-      // The server's prefix, never the typed one: it upper-cases the input and
-      // appends the next id, so `data.jobPrefix` addresses no job that exists
-      // and the shareable link built from it 404s for every candidate sent it.
-      // Null when the response carries no prefix — the panel is then skipped
-      // rather than shown with a link we cannot vouch for.
-      setCreatedPrefix(createdJobPrefix(created.data));
+      const prefix = pendingWeightsPrefix ?? createdJobPrefix((await jobService.createJob(data)).data);
+      const configured = SKILL_ROUNDS.filter(round => skillWeights[round].length > 0);
+      if (!prefix && configured.length) {
+        showToast('Job created, but its identifier was missing. Configure weights from Manage AI Prompts for the created job.', 'warning');
+        reset();
+        setSkillWeights(emptySkillWeights());
+        return;
+      }
+      if (prefix) {
+        setPendingWeightsPrefix(prefix);
+        try {
+          for (const round of configured) {
+            await promptService.saveEvaluationCategories({ jobPrefix: prefix, round,
+              categories: skillWeights[round].map(row => ({ ...row, categoryName: row.categoryName.trim(), jobPrefix: prefix })) });
+          }
+        } catch {
+          showToast('Job created, but some weights could not be saved. Retry to finish setup without creating another job.', 'error');
+          return;
+        }
+      }
+      setPendingWeightsPrefix(null);
+      setCreatedPrefix(prefix);
+      showToast(MESSAGES.admin.jobPost.posted, 'success');
       reset();
+      setSkillWeights(emptySkillWeights());
     } catch (error) {
       if (isEdit) {
         // updateJob suppresses the auto-toast so a missing route reads as what
@@ -287,6 +321,9 @@ export function JobPostFormPage() {
         </p>
       </div>
 
+      {pendingWeightsPrefix && <div role="alert" className="rounded-lg border border-amber-400 p-4 text-sm">
+        Job {pendingWeightsPrefix} was created. Skill weights still need to be saved. Use "Retry saving skill weights" below to finish setup without creating another job.
+      </div>}
       {createdPrefix && (
         <Card>
           <CardContent>
@@ -333,7 +370,7 @@ export function JobPostFormPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
             {/* A disabled fieldset switches off every field inside it, so the view cannot drift from the form. */}
             <fieldset
-              disabled={isView}
+              disabled={isView || submitting || !!pendingWeightsPrefix}
               className="m-0 min-w-0 space-y-6 border-0 p-0"
             >
               {/* Row 1 */}
@@ -415,6 +452,8 @@ export function JobPostFormPage() {
                   }}
                 />
               </div>
+
+              {!isEdit && <JobSkillWeights value={skillWeights} onChange={setSkillWeights} />}
 
               {/* Row 4 */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -554,10 +593,10 @@ export function JobPostFormPage() {
                     type="button"
                     variant="outline"
                     onClick={() =>
-                      isEdit ? navigate(ROUTES.ADMIN.JOBS) : reset()
+                      isEdit ? navigate(ROUTES.ADMIN.JOBS) : (reset(), setSkillWeights(emptySkillWeights()))
                     }
                     className="w-full sm:w-auto"
-                    disabled={submitting}
+                    disabled={submitting || !!pendingWeightsPrefix}
                   >
                     {isEdit ? "Cancel" : "Reset"}
                   </Button>
@@ -589,7 +628,7 @@ export function JobPostFormPage() {
                       ) : undefined
                     }
                   >
-                    {isEdit ? "Save Changes" : "Post Job"}
+                    {isEdit ? "Save Changes" : pendingWeightsPrefix ? "Retry saving skill weights" : "Post Job"}
                   </Button>
                 </div>
               </div>
