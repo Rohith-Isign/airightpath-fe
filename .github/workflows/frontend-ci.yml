@@ -14,7 +14,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: frontend-staging-cicd
+  group: rightpath-frontend-staging-deploy
   cancel-in-progress: false
 
 jobs:
@@ -43,7 +43,7 @@ jobs:
         run: npm run typecheck --if-present
 
       - name: Build React Application
-        run: npm run build
+        run: npm run build -- --mode staging
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
@@ -128,9 +128,25 @@ jobs:
         env:
           COMMAND_ID: ${{ steps.deploy.outputs.command_id }}
         run: |
+          set -euo pipefail
+
+          STATUS=$(aws ssm get-command-invocation \
+            --region ap-south-1 \
+            --command-id "$COMMAND_ID" \
+            --instance-id i-00a63ee706df65104 \
+            --query 'Status' \
+            --output text)
+
           aws ssm get-command-invocation \
             --region ap-south-1 \
             --command-id "$COMMAND_ID" \
             --instance-id i-00a63ee706df65104 \
-            --query '[Status,StandardOutputContent,StandardErrorContent]' \
+            --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}' \
             --output json
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "ERROR: Frontend staging deployment failed."
+            exit 1
+          fi
+
+          echo "Frontend staging deployment completed successfully."
