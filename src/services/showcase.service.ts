@@ -31,6 +31,11 @@ export const showcaseService = {
     return data;
   },
 
+  async removeMyVideo(): Promise<ShowcaseProfile> {
+    const { data } = await api.delete<ShowcaseProfile>(ENDPOINTS.SHOWCASE.MY_VIDEO);
+    return data;
+  },
+
   async getAdminShowcase(email: string): Promise<ShowcaseProfile> {
     const { data } = await api.get<ShowcaseProfile>(ENDPOINTS.SHOWCASE.ADMIN_USER(email));
     return data;
@@ -55,6 +60,11 @@ export const showcaseService = {
         timeout: 300_000,
       },
     );
+    return data;
+  },
+
+  async removeAdminVideo(email: string): Promise<ShowcaseProfile> {
+    const { data } = await api.delete<ShowcaseProfile>(ENDPOINTS.SHOWCASE.ADMIN_USER_VIDEO(email));
     return data;
   },
 

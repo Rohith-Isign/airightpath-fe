@@ -25,18 +25,23 @@ import type { ShowcaseProfile } from '@/types/showcase.types';
 export function PublicShowcaseListPage() {
   const [profiles, setProfiles] = useState<ShowcaseProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadError(false);
     showcaseService
       .listPublicShowcases()
       .then((list) => {
         if (!cancelled) setProfiles(list);
       })
       .catch(() => {
-        if (!cancelled) setProfiles([]);
+        if (!cancelled) {
+          setProfiles([]);
+          setLoadError(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -102,6 +107,16 @@ export function PublicShowcaseListPage() {
         {loading ? (
           <div className="flex min-h-[260px] items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
+          </div>
+        ) : loadError ? (
+          <div className="rounded-2xl border border-red-200 bg-white p-12 text-center shadow-sm">
+            <p className="text-base font-semibold text-slate-800">
+              Unable to Load Public Profiles
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              The Showcase API could not be reached on this environment. Please verify the backend
+              is deployed and up to date.
+            </p>
           </div>
         ) : filtered.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm">

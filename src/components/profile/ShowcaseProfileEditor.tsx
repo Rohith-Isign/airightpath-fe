@@ -85,8 +85,10 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
   const videoInputRef = useRef<HTMLInputElement>(null);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [removingVideo, setRemovingVideo] = useState(false);
   const [togglingPublish, setTogglingPublish] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
@@ -104,7 +106,11 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const hydrateForm = useCallback((data: ShowcaseProfile) => {
-    setProfile(data);
+    const legacy = data as ShowcaseProfile & { public?: boolean };
+    setProfile({
+      ...data,
+      isPublic: Boolean(legacy.isPublic ?? legacy.public),
+    });
     setHeadline(data.headline ?? '');
     setHighestEducation(data.highestEducation ?? '');
     setCity(data.city ?? '');
@@ -165,6 +171,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadError(null);
 
     const request =
       mode === 'admin' && targetEmail
@@ -175,8 +182,15 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
       .then((data) => {
         if (!cancelled) hydrateForm(data);
       })
-      .catch(() => {
-        if (!cancelled) showToast('Could not load public showcase details.', 'error');
+      .catch((err) => {
+        if (cancelled) return;
+        const apiErr = extractApiError(err);
+        const msg =
+          apiErr.status === 404
+            ? 'Showcase API (/api/showcase/**) is not deployed on this backend server yet (404). Deploy the updated backend or use staging/local API.'
+            : apiErr.message || 'Could not load public showcase details.';
+        setLoadError(msg);
+        showToast(msg, 'error');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -336,6 +350,24 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     }
   };
 
+  const handleRemoveVideo = async () => {
+    if (!profile?.hasVideo || removingVideo) return;
+    setRemovingVideo(true);
+    try {
+      const updated =
+        mode === 'admin' && targetEmail
+          ? await showcaseService.removeAdminVideo(targetEmail)
+          : await showcaseService.removeMyVideo();
+      hydrateForm(updated);
+      showToast('Intro video removed.', 'success');
+    } catch (err) {
+      const apiErr = extractApiError(err);
+      showToast(apiErr.message || 'Failed to remove intro video.', 'error');
+    } finally {
+      setRemovingVideo(false);
+    }
+  };
+
   const handleTogglePublish = async () => {
     if (mode !== 'admin' || !targetEmail || !profile) return;
     setTogglingPublish(true);
@@ -388,6 +420,21 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     );
   }
 
+  if (loadError) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Public Showcase Profile, Skills &amp; Intro Video</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-xl border border-[var(--error)]/40 bg-[var(--surface1)] p-4 text-sm text-[var(--textSecondary)]">
+            {loadError}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -424,7 +471,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                   {togglingPublish
                     ? 'Updating...'
                     : profile.isPublic
-                      ? 'Unpublish Profile'
+                      ? 'Make Private'
                       : 'Make Public & Publish'}
                 </Button>
               )}
@@ -482,7 +529,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
       </CardHeader>
 
       <CardContent className="space-y-6">
-        {/* Core Showcase Info */}
+        {/* Core Showcase Info with Clear buttons */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Input
             label="Headline / Role Title"
@@ -490,6 +537,18 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
             placeholder="e.g. Full-Stack Java & React Developer"
             value={headline}
             error={fieldErrors.headline}
+            rightIcon={
+              headline ? (
+                <button
+                  type="button"
+                  aria-label="Clear Headline"
+                  onClick={() => setHeadline('')}
+                  className="rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : undefined
+            }
             onChange={(e) => {
               setHeadline(e.target.value);
               if (fieldErrors.headline) setFieldErrors((prev) => ({ ...prev, headline: '' }));
@@ -501,6 +560,18 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
             placeholder="e.g. Bachelors of Engineering"
             value={highestEducation}
             error={fieldErrors.highestEducation}
+            rightIcon={
+              highestEducation ? (
+                <button
+                  type="button"
+                  aria-label="Clear Highest Education"
+                  onClick={() => setHighestEducation('')}
+                  className="rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : undefined
+            }
             onChange={(e) => {
               setHighestEducation(e.target.value);
               if (fieldErrors.highestEducation) {
@@ -514,6 +585,18 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
             placeholder="e.g. Hyderabad"
             value={city}
             error={fieldErrors.city}
+            rightIcon={
+              city ? (
+                <button
+                  type="button"
+                  aria-label="Clear City"
+                  onClick={() => setCity('')}
+                  className="rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : undefined
+            }
             onChange={(e) => {
               setCity(e.target.value);
               if (fieldErrors.city) setFieldErrors((prev) => ({ ...prev, city: '' }));
@@ -527,9 +610,25 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
             <span className="text-sm font-semibold text-[var(--text)]">
               Technical Skills<span className="text-[var(--error)] ml-0.5">*</span>
             </span>
-            <span className="text-xs text-[var(--textSecondary)]">
-              Add one skill at a time with + or add more categories below
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-[var(--textSecondary)]">
+                Add one skill at a time with + or add more categories below
+              </span>
+              {skillGroups.some((g) => g.skills.length > 0 || g.draft.trim()) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setSkillGroups((prev) =>
+                      prev.map((g) => ({ ...g, skills: [], draft: '' })),
+                    )
+                  }
+                >
+                  Clear All
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -670,9 +769,24 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
 
         {/* Strengths with + Add Button */}
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-[var(--text)]">
-            Strengths<span className="text-[var(--error)] ml-0.5">*</span>
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="block text-sm font-medium text-[var(--text)]">
+              Strengths<span className="text-[var(--error)] ml-0.5">*</span>
+            </label>
+            {(strengths.length > 0 || strengthDraft.trim()) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setStrengths([]);
+                  setStrengthDraft('');
+                }}
+              >
+                Clear All
+              </Button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <Input
               placeholder="e.g. Problem Solving"
@@ -733,7 +847,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                 Self-Introduction Video (Myself)<span className="text-[var(--error)] ml-0.5">*</span>
               </span>
             </div>
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={videoInputRef}
                 type="file"
@@ -745,7 +859,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={uploadingVideo}
+                disabled={uploadingVideo || removingVideo}
                 onClick={() => videoInputRef.current?.click()}
               >
                 {uploadingVideo ? (
@@ -760,6 +874,18 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                   </>
                 )}
               </Button>
+              {profile?.hasVideo && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  disabled={uploadingVideo || removingVideo}
+                  onClick={handleRemoveVideo}
+                >
+                  <Trash2 className="mr-1.5 h-4 w-4" />
+                  {removingVideo ? 'Removing...' : 'Remove Video'}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -780,21 +906,36 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
 
         {/* Projects (Project Name + Description) */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-[var(--text)]">
               Projects
             </h3>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                setProjects((prev) => [...prev, { label: '', url: '', description: '' }])
-              }
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              Add Project
-            </Button>
+            <div className="flex items-center gap-2">
+              {projects.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setProjects([]);
+                    setProjectPointDrafts({});
+                  }}
+                >
+                  Clear All
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setProjects((prev) => [...prev, { label: '', url: '', description: '' }])
+                }
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Add Project
+              </Button>
+            </div>
           </div>
           {projects.map((proj, idx) => {
             const points = parseProjectPoints(proj.description);
