@@ -32,7 +32,7 @@ import { JOB_TYPES, canonicalJobType } from "@/utils/job.utils";
 import type { JobPostDTO } from "@/types/job.types";
 
 import { JobSkillWeights } from '@/components/admin/JobSkillWeights';
-import { emptySkillWeights, validateSkillWeights, SKILL_ROUNDS } from '@/utils/skill-weights';
+import { emptySkillWeights, validateSkillWeights } from '@/utils/skill-weights';
 import { promptService } from '@/services/prompt.service';
 
 type JobPostFormData = z.infer<typeof jobPostSchema>;
@@ -197,12 +197,10 @@ export function JobPostFormPage() {
       const weightError = validateSkillWeights(skillWeights);
       if (weightError) { showToast(weightError, 'error'); return; }
       const required = [...new Set(data.keySkills.split(/[,;\n\r|]+/).map(skill => skill.trim().toLowerCase()).filter(Boolean))];
-      for (const round of SKILL_ROUNDS.filter(round => round !== 'L4_MANAGERIAL')) {
-        const names = skillWeights[round].map(row => row.categoryName.trim().toLowerCase());
-        if (names.length && (names.length !== required.length || required.some(skill => !names.includes(skill)))) {
-          showToast('For L2 and L3, add every skill from the Skills field exactly once so all required skills receive a weight.', 'error');
-          return;
-        }
+      const names = skillWeights.map(row => row.categoryName.trim().toLowerCase());
+      if (names.length && (names.length !== required.length || required.some(skill => !names.includes(skill)))) {
+        showToast('Add every skill from the Skills field exactly once so all required skills receive a weight.', 'error');
+        return;
       }
     }
     // Defense in depth: never let a past deadline reach the backend, even if the
@@ -242,7 +240,7 @@ export function JobPostFormPage() {
       }
 
       const prefix = pendingWeightsPrefix ?? createdJobPrefix((await jobService.createJob(data)).data);
-      const configured = SKILL_ROUNDS.filter(round => skillWeights[round].length > 0);
+      const configured = skillWeights;
       if (!prefix && configured.length) {
         showToast('Job created, but its identifier was missing. Configure weights from Manage AI Prompts for the created job.', 'warning');
         reset();
@@ -252,9 +250,9 @@ export function JobPostFormPage() {
       if (prefix) {
         setPendingWeightsPrefix(prefix);
         try {
-          for (const round of configured) {
-            await promptService.saveEvaluationCategories({ jobPrefix: prefix, round,
-              categories: skillWeights[round].map(row => ({ ...row, categoryName: row.categoryName.trim(), jobPrefix: prefix })) });
+          if (configured.length) {
+            await promptService.saveEvaluationCategories({ jobPrefix: prefix,
+              categories: skillWeights.map(row => ({ ...row, categoryName: row.categoryName.trim(), jobPrefix: prefix })) });
           }
         } catch {
           showToast('Job created, but some weights could not be saved. Retry to finish setup without creating another job.', 'error');
@@ -617,7 +615,7 @@ export function JobPostFormPage() {
                     type="submit"
                     className="w-full sm:w-auto"
                     isLoading={submitting}
-                    disabled={!isValid || submitting || (isEdit && !isDirty)}
+                    disabled={!isValid || submitting || (isEdit && !isDirty) || (!isEdit && !!validateSkillWeights(skillWeights))}
                     leftIcon={
                       !submitting ? (
                         isEdit ? (

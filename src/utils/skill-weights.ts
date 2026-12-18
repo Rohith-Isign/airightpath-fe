@@ -1,19 +1,14 @@
-import { INTERVIEW_ROUND_LABELS, type InterviewRound } from '@/types/interview.types';
+﻿export type SkillWeights = { categoryName: string; weight: number; description: string }[];
+export const emptySkillWeights = (): SkillWeights => [];
 
-export const SKILL_ROUNDS: InterviewRound[] = ['L2_TECHNICAL', 'L3_ADVANCED_TECHNICAL', 'L4_MANAGERIAL'];
-export type SkillWeights = Record<InterviewRound, { categoryName: string; weight: number; description: string }[]>;
-export const emptySkillWeights = (): SkillWeights => ({ L2_TECHNICAL: [], L3_ADVANCED_TECHNICAL: [], L4_MANAGERIAL: [] });
-export function validateSkillWeights(value: SkillWeights): string | null {
-  for (const round of SKILL_ROUNDS) {
-    const rows = value[round];
-    if (!rows.length) continue;
-    if (rows.some(row => !row.categoryName.trim() || !Number.isFinite(row.weight) || row.weight <= 0 || row.weight > 100))
-      return `${INTERVIEW_ROUND_LABELS[round]}: enter a skill and a weight greater than 0 and at most 100.`;
-    if (new Set(rows.map(row => row.categoryName.trim().toLowerCase())).size !== rows.length)
-      return `${INTERVIEW_ROUND_LABELS[round]}: each skill must be unique.`;
-    if (Math.abs(rows.reduce((sum, row) => sum + row.weight, 0) - 100) > 0.001)
-      return `${INTERVIEW_ROUND_LABELS[round]}: weights must total 100%.`;
-  }
+export function validateSkillWeights(rows: SkillWeights): string | null {
+  if (!rows.length) return null;
+  if (rows.some(row => !row.categoryName.trim())) return 'Enter a name for every skill.';
+  if (rows.some(row => !Number.isFinite(row.weight) || row.weight < 0 || row.weight > 100))
+    return 'Each weight must be between 0 and 100.';
+  if (new Set(rows.map(row => row.categoryName.trim().toLowerCase())).size !== rows.length)
+    return 'Each skill must be unique.';
+  if (Math.abs(rows.reduce((sum, row) => sum + row.weight, 0) - 100) > 0.001)
+    return 'Skill weights must total 100%.';
   return null;
 }
-
