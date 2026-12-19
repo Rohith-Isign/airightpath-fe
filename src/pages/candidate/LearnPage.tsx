@@ -8,6 +8,7 @@ import {
   BookMarked,
   Map as MapIcon,
   MessageCircle,
+  Mic,
   RefreshCw,
   Sparkles,
   Target,
@@ -30,6 +31,7 @@ import { StarterRoadmap } from '@/components/learning/StarterRoadmap';
 import { MenuLink, SkillTutorial } from '@/components/learning/SkillTutorial';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
+import { SpeakWithAIPanel } from '@/components/learning/SpeakWithAIPanel';
 import { CareerPlanPanel } from '@/components/learning/CareerPlanPanel';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
@@ -296,11 +298,17 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
           onJob={(prefix) => setSearchParams(new URLSearchParams({ jobPrefix: prefix }))}
           job={job}
           onGenerate={generate}
-          growSection={searchParams.get('section') === 'communication' ? 'communication' : 'professor'}
+          growSection={
+            searchParams.get('section') === 'communication'
+              ? 'communication'
+              : searchParams.get('section') === 'speak-ai'
+                ? 'speak-ai'
+                : 'professor'
+          }
           onGrowSection={(section) => {
             const next = new URLSearchParams();
             if (jobPrefix) next.set('jobPrefix', jobPrefix);
-            if (section === 'communication') next.set('section', 'communication');
+            if (section !== 'professor') next.set('section', section);
             setSearchParams(next);
           }}
         />
@@ -405,6 +413,8 @@ function PlanModule({
         <GrowTabs section={growSection} onChange={onGrowSection} />
         {growSection === 'communication' ? (
           <CommunicationPage embedded />
+        ) : growSection === 'speak-ai' ? (
+          <SpeakWithAIPanel />
         ) : (
           <PlanModuleBody
             module={module}
@@ -432,17 +442,22 @@ function PlanModule({
   );
 }
 
-type GrowSection = 'professor' | 'communication';
+type GrowSection = 'professor' | 'communication' | 'speak-ai';
 
-/** Grow's two sections: the AI Professor (needs released results) and Communication skills (open to all). */
+/** Grow's sections: AI Professor, Communication skills, and Speak with AI. */
 function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: GrowSection) => void }) {
-  const tabs: { key: GrowSection; label: string; hint: string; icon: ReactElement }[] = [
+  const tabs: { key: GrowSection; label: string; hint?: string; icon: ReactElement }[] = [
     { key: 'professor', label: 'AI Professor', hint: 'Coaching on your roadmap topics', icon: <Sparkles size={16} /> },
     {
       key: 'communication',
       label: 'Communication skills',
       hint: 'Listening, speaking, reading, writing',
       icon: <MessageCircle size={16} />,
+    },
+    {
+      key: 'speak-ai',
+      label: 'Speak with AI',
+      icon: <Mic size={16} />,
     },
   ];
   return (
@@ -469,7 +484,9 @@ function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: G
             {t.icon}
             <span>
               <span className="block text-sm font-semibold">{t.label}</span>
-              <span className="hidden text-xs font-normal text-[var(--textSecondary)] sm:block">{t.hint}</span>
+              {t.hint && (
+                <span className="hidden text-xs font-normal text-[var(--textSecondary)] sm:block">{t.hint}</span>
+              )}
             </span>
           </button>
         );
