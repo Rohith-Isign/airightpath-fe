@@ -60,15 +60,21 @@ export function RadialScore({
           style={{ filter: `drop-shadow(0 0 4px ${color})` }}
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
+      <div
+        className="absolute inset-0 flex flex-col items-center justify-center text-center"
+        style={{ padding: stroke + 4 }}
+      >
         <span
-          className="font-bold text-[var(--text)] leading-none"
+          className="font-bold text-[var(--text)] leading-none tabular-nums"
           style={{ fontSize: Math.max(13, size * 0.22) }}
         >
           {score}%
         </span>
         {label && (
-          <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--textTertiary)] mt-1">
+          <span
+            className="mt-1 max-w-full font-semibold uppercase leading-[1.1] tracking-wide text-[var(--textTertiary)]"
+            style={{ fontSize: size < 100 ? 8 : 9 }}
+          >
             {label}
           </span>
         )}
