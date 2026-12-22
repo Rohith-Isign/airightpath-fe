@@ -18,3 +18,23 @@ If you want to learn more about creating good readme files then refer the follow
 - [ASP.NET Core](https://github.com/aspnet/Home)
 - [Visual Studio Code](https://github.com/Microsoft/vscode)
 - [Chakra Core](https://github.com/Microsoft/ChakraCore)
+
+## Node.js and Docker
+
+Requires Node.js >=24.22.2. Local version managers and CI use `.nvmrc` (24.22.2); npm enforces the minimum via `.npmrc`.
+
+```sh
+npm ci
+npm run build
+
+docker build -t airightpath-fe .
+docker run --rm -p 8080:80 airightpath-fe
+```
+
+Open http://localhost:8080. The Docker build uses Node.js 24.22.2 and serves the compiled frontend with Nginx. For staging:
+
+```sh
+docker build --build-arg VITE_BUILD_MODE=staging -t airightpath-fe:staging .
+```
+
+Vite reads the selected mode environment file at build time. Local environment overrides are excluded from the Docker context.
