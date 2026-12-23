@@ -566,6 +566,10 @@ export function useVoiceInterview() {
             }
 
             englishRetriesRef.current = 0;
+            // A new turn from the interviewer: "Record again" is open once more. It stayed off for the rest of the
+            // interview after it was used on a question that was then skipped, retried or replaced.
+            rerecordUsedRef.current = false;
+            setCanRerecord(true);
             // 2. The interviewer's turn.
             //
             // Whether the interview is over is decided by msg.isComplete
@@ -1440,6 +1444,8 @@ export function useVoiceInterview() {
       clientTurnId: newClientTurnId(),
     });
 
+    rerecordUsedRef.current = false;
+    setCanRerecord(true);
     audioArrivedRef.current = false;
     clearAwaitingAudio();
     resetSpokenWordsRef.current();

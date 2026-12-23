@@ -1780,23 +1780,24 @@ function TranscriptTurn({
           <AnswerReviewControl scheduleId={scheduleId} entry={entry} onReviewed={onReviewed} />
         )}
         {/* Why the answer scored what it did: what was right, and what the missing marks were for. */}
-        {isCandidate && note && (note.gotRight || note.missed) && (
+        {/* Also when the answer lost marks and no note came back for it: the reviewer is told that, not shown nothing. */}
+        {isCandidate && ((note && (note.gotRight || note.missed)) || (entry.answerScore != null && entry.answerScore < 10)) && (
           <div className="mt-2 space-y-1 rounded-lg bg-white/90 p-2.5 text-xs text-[var(--text)]">
             {entry.answerScore != null && (
               <p className="font-semibold">Why {scorePercent(entry.answerScore)}</p>
             )}
-            {note.gotRight && (
+            {note?.gotRight && (
               <p>
                 <span className="font-semibold text-[var(--success)]">✓ What was right: </span>
                 {note.gotRight}
               </p>
             )}
-            {missedReason(note.missed) ? (
+            {missedReason(note?.missed) ? (
               <p>
                 <span className="font-semibold text-[var(--error)]">
                   ✗ What was wrong or missing{entry.answerScore != null && entry.answerScore < 10 ? ` (−${(10 - entry.answerScore) * 10}%)` : ''}:{' '}
                 </span>
-                {missedReason(note.missed)}
+                {missedReason(note?.missed)}
               </p>
             ) : (
               entry.answerScore != null && entry.answerScore < 10 && (
