@@ -814,6 +814,7 @@ export const STRINGS = {
   /** Candidate → the live interview screen. */
   candidateInterview: {
     lowVoice: 'Your voice is coming through very low. Please speak a little louder and clearly, or move closer to the microphone.',
+    micSilent: "We can't hear anything from your microphone. Check that it is not muted, that the right microphone is selected in your browser, and that it is plugged in. Then speak, or press the mic again.",
     noInterviewData: 'No interview data found.',
     backToInterviews: 'Back to Interviews',
     backToMyInterviews: 'Back to my interviews',

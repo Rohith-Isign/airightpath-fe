@@ -1694,6 +1694,7 @@ export function useVoiceInterview() {
     playbackTelemetryRef: audioPlayback.telemetryRef,
     audioLevel: audioStreaming.audioLevel,
     lowVoice: audioStreaming.lowVoice,
+    micSilent: audioStreaming.micSilent,
     fillerCount,
     /**
      * The interviewer's spoken voice, for mixing into the screen recording so
