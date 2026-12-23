@@ -498,12 +498,13 @@ export function useVoiceInterview() {
           const language = msg.language
             ? msg.language.charAt(0).toUpperCase() + msg.language.slice(1)
             : undefined;
+          // A live hint with no language named is the unconfirmed "a word of another language" check, which fires on
+          // accented English: it is not shown, or an English answer read correctly on screen came with a warning.
+          if (msg.live && !language) return;
           setLanguageAlert({ language, live: !!msg.live });
-          // Heard while they are still answering: the banner is enough, and they can switch now.
-          if (msg.live) {
-            foreignHeardRef.current = true;
-            return;
-          }
+          // Heard while they are still answering: the banner is enough, and they can switch now. The answer is not
+          // held back here; the server decides from the whole answer whether it was really in another language.
+          if (msg.live) return;
           languageNoteShownRef.current = true;
           setConversation((prev) => [
             ...prev,
