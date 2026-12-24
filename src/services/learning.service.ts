@@ -29,11 +29,15 @@ import type {
   ModuleEntitlement,
   PracticeQuestion,
   PracticeSubmissionResult,
+  GrowTtsResponse,
   ProfessorSession,
   ReassessmentAttempt,
   ReassessmentGenerated,
   RoleReadinessProfile,
   SkillGapReport,
+  SpeakProfessorResponse,
+  SpeakTranscribeChunkResponse,
+  SpeakTurn,
   SupportCategory,
   SupportRequestUpdate,
   TopicNote,
@@ -262,6 +266,58 @@ export const learningService = {
   getGrowSessions: () => call(() => api.get<ProfessorSession[]>(R.GROW_SESSIONS, QUIET)),
 
   getGrowSession: (sessionId: string) => call(() => api.get<ProfessorSession>(R.GROW_SESSION(sessionId), QUIET)),
+
+  speakWithProfessorVoice: (audioBlob: Blob, history?: SpeakTurn[]) => {
+    const form = new FormData();
+    const ext = audioBlob.type.includes('mp4')
+      ? 'mp4'
+      : audioBlob.type.includes('ogg')
+        ? 'ogg'
+        : 'webm';
+    form.append('audio', audioBlob, `speak-with-ai.${ext}`);
+    if (history?.length) {
+      form.append('historyJson', JSON.stringify(history.slice(-10)));
+    }
+    return call(() =>
+      api.post<SpeakProfessorResponse>(R.GROW_SPEAK_VOICE, form, {
+        ...QUIET,
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 120_000,
+      }),
+    );
+  },
+
+  transcribeSpeakChunk: (audioBlob: Blob) => {
+    const form = new FormData();
+    const ext = audioBlob.type.includes('mp4')
+      ? 'mp4'
+      : audioBlob.type.includes('ogg')
+        ? 'ogg'
+        : 'webm';
+    form.append('audio', audioBlob, `speak-chunk.${ext}`);
+    return call(() =>
+      api.post<SpeakTranscribeChunkResponse>(R.GROW_SPEAK_TRANSCRIBE_CHUNK, form, {
+        ...QUIET,
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 60_000,
+      }),
+    );
+  },
+
+  speakWithProfessorAsk: (question: string, history?: SpeakTurn[]) =>
+    call(() =>
+      api.post<SpeakProfessorResponse>(
+        R.GROW_SPEAK_ASK,
+        {
+          question: question.trim(),
+          history: history?.slice(-10),
+        },
+        { ...QUIET, timeout: 120_000 },
+      ),
+    ),
+
+  growTts: (text: string) =>
+    call(() => api.post<GrowTtsResponse>(R.GROW_TTS, { text }, { ...QUIET, timeout: 60_000 })),
 
   // ── Career (CAREER tier) ───────────────────────────────────────────────
   getCareerReadiness: (jobPrefix: string) =>

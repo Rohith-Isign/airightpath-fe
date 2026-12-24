@@ -103,6 +103,13 @@ export interface DemoTranscribeResponse {
  * Suppresses the interceptor's error toast, so a caller that renders its own
  * failure state is not shouted over by a generic one.
  */
+/**
+ * How long a move to StrengthOut may take before the page gives up. The server tries a sync up to three times with
+ * waits in between, and each try can be slow (the payload carries a transcript and a resume), so the usual 30
+ * seconds would report a failure while the move was still going on.
+ */
+const MOVE_TIMEOUT_MS = 180_000;
+
 interface SilentOpts {
   silent?: boolean;
 }
@@ -366,7 +373,7 @@ export const interviewService = {
       strengthOutCandidateId?: string;
       movedToStrengthOutAt?: string;
       message: string;
-    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATE_TO_STRENGHTOUT, payload);
+    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATE_TO_STRENGHTOUT, payload, { timeout: MOVE_TIMEOUT_MS });
   },
 
   moveBatchToStrengthOut(payload: {
@@ -388,7 +395,7 @@ export const interviewService = {
         movedToStrengthOutAt?: string;
         message?: string;
       }>;
-    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATES_TO_STRENGHTOUT, payload);
+    }>(ENDPOINTS.INTEGRATIONS.MOVE_CANDIDATES_TO_STRENGHTOUT, payload, { timeout: MOVE_TIMEOUT_MS });
   },
 
   getDemoScript(round?: InterviewRound) {

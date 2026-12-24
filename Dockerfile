@@ -1,19 +1,20 @@
 # ---------- Stage 1: Build ----------
-FROM node:22-bullseye-slim AS build
+FROM node:24.22.2-bookworm-slim AS build
 
 WORKDIR /app
 
 # Copy package files
-COPY package*.json ./
+COPY package.json package-lock.json .npmrc ./
 
 # Install dependencies
-RUN npm ci --no-audit --silent && npm cache clean --force
+RUN npm ci --include=dev --no-audit && npm cache clean --force
 
 # Copy source code
 COPY . .
 
-# Build the app (Vite → dist folder)
-RUN npm run build
+# Build the app (Vite → dist folder). Staging passes --build-arg VITE_BUILD_MODE=staging.
+ARG VITE_BUILD_MODE=production
+RUN npm run build -- --mode ${VITE_BUILD_MODE}
 
 
 # ---------- Stage 2: Nginx ----------

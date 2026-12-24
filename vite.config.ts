@@ -3,7 +3,26 @@ import react from "@vitejs/plugin-react";
 import path from "path";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      // Zod 4.6.7 mentions a purity marker in prose. Rollup mistakes that
+      // documentation for an annotation; preserve the real call annotations.
+      name: "normalize-zod-comment",
+      enforce: "pre",
+      transform(code, id) {
+        if (!id.replace(/\\/g, "/").endsWith("/zod/v4/core/regexes.js")) return;
+        const normalized = code.replace(/`@__PURE__`/g, "`PURE`");
+        if (normalized !== code) return { code: normalized, map: null };
+      },
+    },
+  ],
+  build: {
+    // Routes are lazy-loaded. ExcelJS ships an indivisible ~937 kB browser
+    // bundle, and face detection is ~589 kB; both load only when requested.
+    // Keep a 1 MB ceiling for these optional libraries, not the entry bundle.
+    chunkSizeWarningLimit: 1000,
+  },
   define: {
     global: "globalThis",
   },

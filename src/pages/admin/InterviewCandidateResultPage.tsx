@@ -576,10 +576,11 @@ function RoundSummaryCard({
 }: Readonly<{ attempt: RoundAttempt; onOpen: () => void }>) {
   const { schedule, evaluation, attemptNumber, attemptCount } = attempt;
   const stored = evaluation ?? schedule.evaluation ?? null;
-  const resolved = stored ? withRecordedLevelEvidence(stored, questionRows(attempt.transcript), schedule.round) : null;
+  const rows = questionRows(attempt.transcript);
+  const resolved = stored ? withRecordedLevelEvidence(stored, rows, schedule.round) : null;
   const score = resolved ? earnedInterviewScore(resolved) ?? undefined : undefined;
   const recommendation = resolved?.recommendation;
-  const counts = transcriptCounts(attempt.transcript);
+  const counts = transcriptCounts(rows);
 
   return (
     <Card>
@@ -604,6 +605,7 @@ function RoundSummaryCard({
           {/* The dial is on a 0-100 track and interview scores are 0-10. */}
           <RadialScore
             score={score != null ? score * 10 : 0}
+            size={96}
             label={resolved?.evidenceLevel === 'INSUFFICIENT' ? 'Partial score' : STRINGS.candidateResult.score}
             status={schedule.interviewResult}
           />
@@ -734,18 +736,17 @@ function RoundSummaryCard({
  * the right number for enforcing a budget and the wrong one for telling a
  * reviewer how much ground was covered.</p>
  */
-function transcriptCounts(transcript: VoiceConversationEntryDTO[]) {
-  const SKIPPED = '[NO RESPONSE - SKIPPED]';
-  const asked = transcript.filter((e) => e.role === 'INTERVIEWER').length;
-  const candidateTurns = transcript.filter((e) => e.role === 'CANDIDATE');
-  const skipped = candidateTurns.filter((e) => e.content?.trim() === SKIPPED).length;
-  const scores = candidateTurns
-    .map((e) => e.answerScore)
+function transcriptCounts(rows: ReturnType<typeof questionRows>) {
+  const asked = rows.length;
+  const answered = rows.filter((row) => row.answered).length;
+  const skipped = rows.filter((row) => row.skipped).length;
+  const scores = rows
+    .map((row) => row.score)
     .filter((score): score is number => score != null);
 
   return {
     asked,
-    answered: candidateTurns.length - skipped,
+    answered,
     skipped,
     averageScore: scores.length
       ? scores.reduce((sum, score) => sum + score, 0) / scores.length
@@ -1780,23 +1781,24 @@ function TranscriptTurn({
           <AnswerReviewControl scheduleId={scheduleId} entry={entry} onReviewed={onReviewed} />
         )}
         {/* Why the answer scored what it did: what was right, and what the missing marks were for. */}
-        {isCandidate && note && (note.gotRight || note.missed) && (
+        {/* Also when the answer lost marks and no note came back for it: the reviewer is told that, not shown nothing. */}
+        {isCandidate && ((note && (note.gotRight || note.missed)) || (entry.answerScore != null && entry.answerScore < 10)) && (
           <div className="mt-2 space-y-1 rounded-lg bg-white/90 p-2.5 text-xs text-[var(--text)]">
             {entry.answerScore != null && (
               <p className="font-semibold">Why {scorePercent(entry.answerScore)}</p>
             )}
-            {note.gotRight && (
+            {note?.gotRight && (
               <p>
                 <span className="font-semibold text-[var(--success)]">✓ What was right: </span>
                 {note.gotRight}
               </p>
             )}
-            {missedReason(note.missed) ? (
+            {missedReason(note?.missed) ? (
               <p>
                 <span className="font-semibold text-[var(--error)]">
                   ✗ What was wrong or missing{entry.answerScore != null && entry.answerScore < 10 ? ` (−${(10 - entry.answerScore) * 10}%)` : ''}:{' '}
                 </span>
-                {missedReason(note.missed)}
+                {missedReason(note?.missed)}
               </p>
             ) : (
               entry.answerScore != null && entry.answerScore < 10 && (

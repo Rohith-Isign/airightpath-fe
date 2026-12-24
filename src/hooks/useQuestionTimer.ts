@@ -57,6 +57,8 @@ export function useQuestionTimer({
   scheduleIdRef.current = scheduleId ?? null;
   const questionKeyRef = useRef(questionKey);
   questionKeyRef.current = questionKey;
+  /** The question this page last started the timer for. */
+  const startedKeyRef = useRef<string | null>(null);
 
   const startTimer = useCallback((seconds?: number) => {
     clearTimer();
@@ -67,7 +69,14 @@ export function useQuestionTimer({
     const activeScheduleId = scheduleIdRef.current;
 
     let deadlineMs = Date.now() + (seconds ?? defaultTimeout) * 1000;
-    if (seconds === undefined && activeScheduleId && keyStr !== null) {
+    // The saved deadline is for a page reloaded mid-question. When this page already ran the question and is back on it
+    // (an answer that failed, was sent back, or had to be given again), that deadline has usually passed, and using it
+    // skipped the question the moment the candidate was allowed to answer it. They get the question's time afresh.
+    const resumedInThisPage = keyStr !== null && startedKeyRef.current === keyStr;
+    if (keyStr !== null) startedKeyRef.current = keyStr;
+    if (seconds === undefined && activeScheduleId && keyStr !== null && resumedInThisPage) {
+      saveRecoveryState(activeScheduleId, { questionTimer: { key: keyStr, deadlineMs } });
+    } else if (seconds === undefined && activeScheduleId && keyStr !== null) {
       const saved = loadRecoveryState(activeScheduleId)?.questionTimer;
       if (saved && saved.key === keyStr && saved.deadlineMs > 0) {
         deadlineMs = saved.deadlineMs;

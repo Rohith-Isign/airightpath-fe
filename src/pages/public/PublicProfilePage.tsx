@@ -5,7 +5,6 @@ import {
   Award,
   Briefcase,
   Building2,
-  Calendar,
   Code2,
   GraduationCap,
   Loader2,
@@ -19,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
 import { showcaseService } from '@/services/showcase.service';
+import { parseProjectPoints } from '@/utils/showcasePoints';
 import isigntechLogo from '@/assets/isigntech-logo.png';
 import type { ShowcaseProfile } from '@/types/showcase.types';
 
@@ -205,18 +205,6 @@ export function PublicProfilePage() {
                     </div>
                   )}
 
-                  {profile.dateOfBirth && (
-                    <div className="flex items-start gap-3">
-                      <Calendar className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-600" />
-                      <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                          Date of Birth
-                        </dt>
-                        <dd className="font-medium text-slate-900">{profile.dateOfBirth}</dd>
-                      </div>
-                    </div>
-                  )}
-
                   <div className="flex items-start gap-3">
                     <Building2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-600" />
                     <div>
@@ -304,27 +292,38 @@ export function PublicProfilePage() {
                 {profile.technicalSkills.length > 0 ? (
                   <div className="space-y-3.5">
                     {(() => {
-                      const frontend: string[] = [];
-                      const backend: string[] = [];
-                      const database: string[] = [];
-                      const other: string[] = [];
-                      for (const raw of profile.technicalSkills) {
-                        if (/^frontend\s*:/i.test(raw)) {
-                          frontend.push(raw.replace(/^frontend\s*:\s*/i, ''));
-                        } else if (/^backend\s*:/i.test(raw)) {
-                          backend.push(raw.replace(/^backend\s*:\s*/i, ''));
-                        } else if (/^database\s*:/i.test(raw)) {
-                          database.push(raw.replace(/^database\s*:\s*/i, ''));
-                        } else {
-                          other.push(raw);
+                      const grouped = new Map<string, string[]>();
+                      const addToGroup = (category: string, skill: string) => {
+                        const existingKey = Array.from(grouped.keys()).find(
+                          (k) => k.toLowerCase() === category.toLowerCase(),
+                        );
+                        const key = existingKey ?? category;
+                        const list = grouped.get(key) ?? [];
+                        if (!list.some((item) => item.toLowerCase() === skill.toLowerCase())) {
+                          list.push(skill);
                         }
+                        grouped.set(key, list);
+                      };
+
+                      for (const raw of profile.technicalSkills) {
+                        const trimmed = raw.trim();
+                        if (!trimmed) continue;
+                        const colonIdx = trimmed.indexOf(':');
+                        if (colonIdx > 0 && colonIdx <= 40) {
+                          const category = trimmed.slice(0, colonIdx).trim();
+                          const skill = trimmed.slice(colonIdx + 1).trim();
+                          if (category && skill) {
+                            addToGroup(category, skill);
+                            continue;
+                          }
+                        }
+                        addToGroup('Other', trimmed);
                       }
-                      const groups = [
-                        { title: 'Frontend', items: frontend },
-                        { title: 'Backend', items: backend },
-                        { title: 'Database', items: database },
-                        { title: 'Other', items: other },
-                      ].filter((g) => g.items.length > 0);
+
+                      const groups = Array.from(grouped.entries()).map(([title, items]) => ({
+                        title,
+                        items,
+                      }));
 
                       return groups.map((group) => (
                         <div key={group.title} className="space-y-1.5">
@@ -408,11 +407,20 @@ export function PublicProfilePage() {
                           {item.label || item.url}
                         </p>
                       </div>
-                      {item.description && (
-                        <p className="pl-4.5 text-xs leading-relaxed text-slate-600">
-                          {item.description}
-                        </p>
-                      )}
+                      {item.description && (() => {
+                        const points = parseProjectPoints(item.description);
+                        if (points.length === 0) return null;
+                        return (
+                          <ul className="space-y-1.5 pl-4.5 text-xs leading-relaxed text-slate-600">
+                            {points.map((point, lineIdx) => (
+                              <li key={lineIdx} className="flex items-start gap-2">
+                                <span className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-slate-400" />
+                                <span>{point}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

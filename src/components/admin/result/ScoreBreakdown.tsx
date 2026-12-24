@@ -174,7 +174,7 @@ export function ScoreBreakdown({
           <p className="mt-1.5 text-xs text-[var(--textTertiary)]">
             {/* The overall is the scope score when the grader listed the expected concepts, and the weighted
                 area score otherwise; the note has to describe the one actually used. */}
-            {evaluation.scopeScore != null
+            {evaluation.scoreBasis === 'WEIGHTED_CATEGORIES' ? STRINGS.scoreBreakdown.formulaNote : evaluation.scopeScore != null
               ? evaluation.scoreBasis === 'JD_SKILLS'
                 ? STRINGS.technicalReport.jdScoreNote
                 : STRINGS.technicalReport.scopeFormulaNote

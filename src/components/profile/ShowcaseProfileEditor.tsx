@@ -21,11 +21,52 @@ import { useToast } from '@/components/ui/Toast';
 import { ENDPOINTS } from '@/config/api.endpoints';
 import { ROUTES } from '@/config/routes';
 import { showcaseService } from '@/services/showcase.service';
+import { extractApiError } from '@/services/api.service';
+import { parseProjectPoints, serializeProjectPoints } from '@/utils/showcasePoints';
 import type {
   CustomShowcaseSection,
   ProjectSocialLink,
   ShowcaseProfile,
 } from '@/types/showcase.types';
+
+interface SkillCategoryGroup {
+  category: string;
+  skills: string[];
+  draft: string;
+}
+
+const CORE_SKILL_CATEGORIES = ['Frontend', 'Backend', 'Database'] as const;
+
+const SUGGESTED_SKILL_CATEGORIES = [
+  'Languages',
+  'Cloud & DevOps',
+  'AI & Integrations',
+  'ERP / Low-Code',
+  'Core CS',
+  'Testing',
+  'Other',
+] as const;
+
+const SKILL_PLACEHOLDERS: Record<string, string> = {
+  Frontend: 'e.g. React JS, Angular',
+  Backend: 'e.g. Spring Boot, Microservices',
+  Database: 'e.g. MySQL, Oracle SQL',
+  Languages: 'e.g. Java, TypeScript, SQL',
+  'Cloud & DevOps': 'e.g. AWS, Docker, CI/CD, Git',
+  'AI & Integrations': 'e.g. OpenAI GPT API, Twilio API',
+  'ERP / Low-Code': 'e.g. Zoho Creator (Deluge)',
+  'Core CS': 'e.g. OOP, Data Structures',
+  Testing: 'e.g. JUnit, Playwright',
+  Other: 'e.g. System Design, Agile',
+};
+
+function createDefaultSkillGroups(): SkillCategoryGroup[] {
+  return CORE_SKILL_CATEGORIES.map((category) => ({
+    category,
+    skills: [],
+    draft: '',
+  }));
+}
 
 interface ShowcaseProfileEditorProps {
   mode: 'candidate' | 'admin';
@@ -45,72 +86,93 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
   const videoInputRef = useRef<HTMLInputElement>(null);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [removingVideo, setRemovingVideo] = useState(false);
   const [togglingPublish, setTogglingPublish] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const [profile, setProfile] = useState<ShowcaseProfile | null>(null);
   const [headline, setHeadline] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('');
   const [highestEducation, setHighestEducation] = useState('');
   const [city, setCity] = useState('');
-  const [frontendSkills, setFrontendSkills] = useState<string[]>([]);
-  const [frontendDraft, setFrontendDraft] = useState('');
-  const [backendSkills, setBackendSkills] = useState<string[]>([]);
-  const [backendDraft, setBackendDraft] = useState('');
-  const [databaseSkills, setDatabaseSkills] = useState<string[]>([]);
-  const [databaseDraft, setDatabaseDraft] = useState('');
+  const [skillGroups, setSkillGroups] = useState<SkillCategoryGroup[]>(createDefaultSkillGroups);
+  const [customCategoryDraft, setCustomCategoryDraft] = useState('');
   const [strengths, setStrengths] = useState<string[]>([]);
   const [strengthDraft, setStrengthDraft] = useState('');
   const [projects, setProjects] = useState<ProjectSocialLink[]>([]);
+  const [projectPointDrafts, setProjectPointDrafts] = useState<Record<number, string>>({});
   const [customSections, setCustomSections] = useState<CustomShowcaseSection[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const hydrateForm = useCallback((data: ShowcaseProfile) => {
-    setProfile(data);
+    const legacy = data as ShowcaseProfile & { public?: boolean };
+    setProfile({
+      ...data,
+      isPublic: Boolean(legacy.isPublic ?? legacy.public),
+    });
     setHeadline(data.headline ?? '');
-    setDateOfBirth(data.dateOfBirth ?? '');
     setHighestEducation(data.highestEducation ?? '');
     setCity(data.city ?? '');
-    const nextFrontend: string[] = [];
-    const nextBackend: string[] = [];
-    const nextDatabase: string[] = [];
+    const grouped = new Map<string, string[]>();
+    for (const core of CORE_SKILL_CATEGORIES) {
+      grouped.set(core, []);
+    }
+
+    const addUniqueSkill = (categoryName: string, skill: string) => {
+      const existingKey = Array.from(grouped.keys()).find(
+        (k) => k.toLowerCase() === categoryName.toLowerCase(),
+      );
+      const targetKey = existingKey ?? categoryName;
+      const list = grouped.get(targetKey) ?? [];
+      if (!list.some((item) => item.toLowerCase() === skill.toLowerCase())) {
+        list.push(skill);
+      }
+      grouped.set(targetKey, list);
+    };
+
     for (const raw of data.technicalSkills ?? []) {
       const trimmed = raw.trim();
       if (!trimmed) continue;
-      if (/^frontend\s*:/i.test(trimmed)) {
-        nextFrontend.push(trimmed.replace(/^frontend\s*:\s*/i, ''));
-      } else if (/^backend\s*:/i.test(trimmed)) {
-        nextBackend.push(trimmed.replace(/^backend\s*:\s*/i, ''));
-      } else if (/^database\s*:/i.test(trimmed)) {
-        nextDatabase.push(trimmed.replace(/^database\s*:\s*/i, ''));
-      } else {
-        // Legacy uncategorized skill defaults into Frontend or Backend based on common keywords
-        if (/^(java|spring|node|python|django|express|c#|go|php)/i.test(trimmed)) {
-          nextBackend.push(trimmed);
-        } else if (/^(mysql|postgres|sql|mongo|redis|oracle|sqlite|mariadb)/i.test(trimmed)) {
-          nextDatabase.push(trimmed);
-        } else {
-          nextFrontend.push(trimmed);
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx > 0 && colonIdx <= 40) {
+        const category = trimmed.slice(0, colonIdx).trim();
+        const skill = trimmed.slice(colonIdx + 1).trim();
+        if (category && skill) {
+          addUniqueSkill(category, skill);
+          continue;
         }
       }
+      // Legacy uncategorized skill defaults based on common keywords
+      if (/^(java|spring|node|python|django|express|c#|go|php)/i.test(trimmed)) {
+        addUniqueSkill('Backend', trimmed);
+      } else if (/^(mysql|postgres|sql|mongo|redis|oracle|sqlite|mariadb)/i.test(trimmed)) {
+        addUniqueSkill('Database', trimmed);
+      } else {
+        addUniqueSkill('Other', trimmed);
+      }
     }
-    setFrontendSkills(nextFrontend);
-    setBackendSkills(nextBackend);
-    setDatabaseSkills(nextDatabase);
-    setFrontendDraft('');
-    setBackendDraft('');
-    setDatabaseDraft('');
+
+    setSkillGroups(
+      Array.from(grouped.entries()).map(([category, skills]) => ({
+        category,
+        skills,
+        draft: '',
+      })),
+    );
+    setCustomCategoryDraft('');
     setStrengths(data.strengths ?? []);
     setStrengthDraft('');
     setProjects(data.projectsAndSocial ?? []);
+    setProjectPointDrafts({});
     setCustomSections(data.customSections ?? []);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadError(null);
 
     const request =
       mode === 'admin' && targetEmail
@@ -121,8 +183,15 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
       .then((data) => {
         if (!cancelled) hydrateForm(data);
       })
-      .catch(() => {
-        if (!cancelled) showToast('Could not load public showcase details.', 'error');
+      .catch((err) => {
+        if (cancelled) return;
+        const apiErr = extractApiError(err);
+        const msg =
+          apiErr.status === 404
+            ? 'Showcase API (/api/showcase/**) is not deployed on this backend server yet (404). Deploy the updated backend or use staging/local API.'
+            : apiErr.message || 'Could not load public showcase details.';
+        setLoadError(msg);
+        showToast(msg, 'error');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -151,23 +220,49 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     }
   };
 
+  const addSkillToGroup = (category: string) => {
+    setSkillGroups((prev) =>
+      prev.map((group) => {
+        if (group.category !== category) return group;
+        const val = group.draft.trim();
+        if (!val) return group;
+        const exists = group.skills.some((item) => item.toLowerCase() === val.toLowerCase());
+        return {
+          ...group,
+          skills: exists ? group.skills : [...group.skills, val],
+          draft: '',
+        };
+      }),
+    );
+    if (fieldErrors.skills) {
+      setFieldErrors((prev) => ({ ...prev, skills: '' }));
+    }
+  };
+
+  const addSkillCategory = (rawCategory: string) => {
+    const category = rawCategory.trim().replace(/:/g, '');
+    if (!category) return;
+    setSkillGroups((prev) => {
+      if (prev.some((g) => g.category.toLowerCase() === category.toLowerCase())) {
+        return prev;
+      }
+      return [...prev, { category, skills: [], draft: '' }];
+    });
+    setCustomCategoryDraft('');
+  };
+
+  const removeSkillCategory = (category: string) => {
+    setSkillGroups((prev) => prev.filter((g) => g.category !== category));
+  };
+
   const handleSave = async () => {
     // Include any pending text typed into inputs even if + wasn't clicked yet
-    const finalFrontend = frontendDraft.trim()
-      ? Array.from(new Set([...frontendSkills, frontendDraft.trim()]))
-      : frontendSkills;
-    const finalBackend = backendDraft.trim()
-      ? Array.from(new Set([...backendSkills, backendDraft.trim()]))
-      : backendSkills;
-    const finalDatabase = databaseDraft.trim()
-      ? Array.from(new Set([...databaseSkills, databaseDraft.trim()]))
-      : databaseSkills;
-
-    const combinedTechnicalSkills = [
-      ...finalFrontend.map((s) => `Frontend: ${s}`),
-      ...finalBackend.map((s) => `Backend: ${s}`),
-      ...finalDatabase.map((s) => `Database: ${s}`),
-    ];
+    const combinedTechnicalSkills = skillGroups.flatMap((group) => {
+      const finalSkills = group.draft.trim()
+        ? Array.from(new Set([...group.skills, group.draft.trim()]))
+        : group.skills;
+      return finalSkills.map((s) => `${group.category}: ${s}`);
+    });
 
     const finalStrengths = strengthDraft.trim()
       ? Array.from(new Set([...strengths, strengthDraft.trim()]))
@@ -178,9 +273,8 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     if (!headline.trim()) errors.headline = 'Headline / Role Title is required.';
     if (!highestEducation.trim()) errors.highestEducation = 'Highest Education is required.';
     if (!city.trim()) errors.city = 'City is required.';
-    if (!dateOfBirth.trim()) errors.dateOfBirth = 'Date of Birth is required.';
     if (combinedTechnicalSkills.length === 0) {
-      errors.skills = 'Please add at least one skill (Frontend, Backend, or Database).';
+      errors.skills = 'Please add at least one skill (Frontend, Backend, Database, or Other).';
     }
     if (finalStrengths.length === 0) errors.strengths = 'Please add at least one strength.';
 
@@ -194,18 +288,22 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     try {
       const payload = {
         headline: headline.trim(),
-        dateOfBirth: dateOfBirth.trim(),
         highestEducation: highestEducation.trim(),
         city: city.trim(),
         technicalSkills: combinedTechnicalSkills,
         strengths: finalStrengths,
         projectsAndSocial: projects
-          .filter((p) => p.label.trim())
-          .map((p) => ({
-            label: p.label.trim(),
-            url: '',
-            description: p.description?.trim() ?? '',
-          })),
+          .map((p, idx) => {
+            const pending = parseProjectPoints(projectPointDrafts[idx]);
+            const existing = parseProjectPoints(p.description);
+            const combined = [...existing, ...pending];
+            return {
+              label: p.label.trim(),
+              url: '',
+              description: combined.length > 0 ? serializeProjectPoints(combined) : '',
+            };
+          })
+          .filter((p) => p.label),
         customSections: customSections
           .map((sec) => ({
             title: sec.title.trim(),
@@ -250,6 +348,24 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     } finally {
       setUploadingVideo(false);
       if (videoInputRef.current) videoInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveVideo = async () => {
+    if (!profile?.hasVideo || removingVideo) return;
+    setRemovingVideo(true);
+    try {
+      const updated =
+        mode === 'admin' && targetEmail
+          ? await showcaseService.removeAdminVideo(targetEmail)
+          : await showcaseService.removeMyVideo();
+      hydrateForm(updated);
+      showToast('Intro video removed.', 'success');
+    } catch (err) {
+      const apiErr = extractApiError(err);
+      showToast(apiErr.message || 'Failed to remove intro video.', 'error');
+    } finally {
+      setRemovingVideo(false);
     }
   };
 
@@ -305,6 +421,21 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
     );
   }
 
+  if (loadError) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Public Showcase Profile, Skills &amp; Intro Video</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-xl border border-[var(--error)]/40 bg-[var(--surface1)] p-4 text-sm text-[var(--textSecondary)]">
+            {loadError}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardHeader>
@@ -341,7 +472,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                   {togglingPublish
                     ? 'Updating...'
                     : profile.isPublic
-                      ? 'Unpublish Profile'
+                      ? 'Make Private'
                       : 'Make Public & Publish'}
                 </Button>
               )}
@@ -399,7 +530,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
       </CardHeader>
 
       <CardContent className="space-y-6">
-        {/* Core Showcase Info */}
+        {/* Core Showcase Info with Clear buttons */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Input
             label="Headline / Role Title"
@@ -407,6 +538,18 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
             placeholder="e.g. Full-Stack Java & React Developer"
             value={headline}
             error={fieldErrors.headline}
+            rightIcon={
+              headline ? (
+                <button
+                  type="button"
+                  aria-label="Clear Headline"
+                  onClick={() => setHeadline('')}
+                  className="rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : undefined
+            }
             onChange={(e) => {
               setHeadline(e.target.value);
               if (fieldErrors.headline) setFieldErrors((prev) => ({ ...prev, headline: '' }));
@@ -418,6 +561,18 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
             placeholder="e.g. Bachelors of Engineering"
             value={highestEducation}
             error={fieldErrors.highestEducation}
+            rightIcon={
+              highestEducation ? (
+                <button
+                  type="button"
+                  aria-label="Clear Highest Education"
+                  onClick={() => setHighestEducation('')}
+                  className="rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : undefined
+            }
             onChange={(e) => {
               setHighestEducation(e.target.value);
               if (fieldErrors.highestEducation) {
@@ -431,116 +586,181 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
             placeholder="e.g. Hyderabad"
             value={city}
             error={fieldErrors.city}
+            rightIcon={
+              city ? (
+                <button
+                  type="button"
+                  aria-label="Clear City"
+                  onClick={() => setCity('')}
+                  className="rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : undefined
+            }
             onChange={(e) => {
               setCity(e.target.value);
               if (fieldErrors.city) setFieldErrors((prev) => ({ ...prev, city: '' }));
             }}
           />
-          <Input
-            label="Date of Birth"
-            required
-            type="date"
-            value={dateOfBirth}
-            error={fieldErrors.dateOfBirth}
-            onChange={(e) => {
-              setDateOfBirth(e.target.value);
-              if (fieldErrors.dateOfBirth) {
-                setFieldErrors((prev) => ({ ...prev, dateOfBirth: '' }));
-              }
-            }}
-          />
         </div>
 
-        {/* Categorized Technical Skills (Frontend, Backend, Database) with + Add Buttons */}
-        <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4">
-          <div className="flex items-center justify-between">
+        {/* Categorized Technical Skills (Core + Custom Categories) */}
+        <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-semibold text-[var(--text)]">
               Technical Skills<span className="text-[var(--error)] ml-0.5">*</span>
             </span>
-            <span className="text-xs text-[var(--textSecondary)]">
-              Add one skill at a time with +
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-[var(--textSecondary)]">
+                Add one skill at a time with + or add more categories below
+              </span>
+              {skillGroups.some((g) => g.skills.length > 0 || g.draft.trim()) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    setSkillGroups((prev) =>
+                      prev.map((g) => ({ ...g, skills: [], draft: '' })),
+                    )
+                  }
+                >
+                  Clear All
+                </Button>
+              )}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {[
-              {
-                label: 'Frontend',
-                placeholder: 'e.g. React JS',
-                draft: frontendDraft,
-                setDraft: setFrontendDraft,
-                list: frontendSkills,
-                setList: setFrontendSkills,
-              },
-              {
-                label: 'Backend',
-                placeholder: 'e.g. Spring Boot',
-                draft: backendDraft,
-                setDraft: setBackendDraft,
-                list: backendSkills,
-                setList: setBackendSkills,
-              },
-              {
-                label: 'Database',
-                placeholder: 'e.g. MySQL',
-                draft: databaseDraft,
-                setDraft: setDatabaseDraft,
-                list: databaseSkills,
-                setList: setDatabaseSkills,
-              },
-            ].map((group) => (
-              <div key={group.label} className="space-y-2">
-                <label className="block text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
-                  {group.label}
-                </label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    placeholder={group.placeholder}
-                    value={group.draft}
-                    onChange={(e) => group.setDraft(e.target.value.replace(/,/g, ''))}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addToList(group.draft, group.setDraft, group.list, group.setList, 'skills');
-                      }
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() =>
-                      addToList(group.draft, group.setDraft, group.list, group.setList, 'skills')
-                    }
-                    aria-label={`Add ${group.label} skill`}
-                    className="h-11 px-3.5"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-                {group.list.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {group.list.map((skill, idx) => (
-                      <span
-                        key={`${skill}-${idx}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {skillGroups.map((group) => {
+              const isCore = (CORE_SKILL_CATEGORIES as readonly string[]).includes(group.category);
+              return (
+                <div
+                  key={group.category}
+                  className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+                      {group.category}
+                    </label>
+                    {!isCore && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${group.category} category`}
+                        onClick={() => removeSkillCategory(group.category)}
+                        className="text-xs text-[var(--textTertiary)] hover:text-[var(--error)]"
                       >
-                        <span>{skill}</span>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${skill}`}
-                          onClick={() =>
-                            group.setList((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="text-[var(--textTertiary)] hover:text-[var(--error)]"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
-                    ))}
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                )}
-              </div>
-            ))}
+                  <div className="flex items-center gap-2">
+                    <Input
+                      placeholder={SKILL_PLACEHOLDERS[group.category] ?? `e.g. ${group.category} skill`}
+                      value={group.draft}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSkillGroups((prev) =>
+                          prev.map((g) =>
+                            g.category === group.category ? { ...g, draft: val } : g,
+                          ),
+                        );
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addSkillToGroup(group.category);
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => addSkillToGroup(group.category)}
+                      aria-label={`Add ${group.category} skill`}
+                      className="h-11 px-3.5"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  {group.skills.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {group.skills.map((skill, idx) => (
+                        <span
+                          key={`${group.category}-${skill}-${idx}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface1)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                        >
+                          <span>{skill}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${skill}`}
+                            onClick={() =>
+                              setSkillGroups((prev) =>
+                                prev.map((g) =>
+                                  g.category === group.category
+                                    ? { ...g, skills: g.skills.filter((_, i) => i !== idx) }
+                                    : g,
+                                ),
+                              )
+                            }
+                            className="text-[var(--textTertiary)] hover:text-[var(--error)]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Add more skill categories (quick-pick presets + custom category) */}
+          <div className="space-y-2.5 border-t border-[var(--border)] pt-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-medium text-[var(--textSecondary)]">
+                Add category:
+              </span>
+              {SUGGESTED_SKILL_CATEGORIES.filter(
+                (preset) =>
+                  !skillGroups.some((g) => g.category.toLowerCase() === preset.toLowerCase()),
+              ).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => addSkillCategory(preset)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                >
+                  <Plus className="h-3 w-3" />
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <div className="flex max-w-sm items-center gap-2">
+              <Input
+                placeholder="Or custom category (e.g. Mobile, Security)"
+                value={customCategoryDraft}
+                onChange={(e) => setCustomCategoryDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addSkillCategory(customCategoryDraft);
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => addSkillCategory(customCategoryDraft)}
+                className="h-11 shrink-0 px-3"
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Category
+              </Button>
+            </div>
           </div>
 
           {fieldErrors.skills && (
@@ -550,9 +770,24 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
 
         {/* Strengths with + Add Button */}
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-[var(--text)]">
-            Strengths<span className="text-[var(--error)] ml-0.5">*</span>
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="block text-sm font-medium text-[var(--text)]">
+              Strengths<span className="text-[var(--error)] ml-0.5">*</span>
+            </label>
+            {(strengths.length > 0 || strengthDraft.trim()) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setStrengths([]);
+                  setStrengthDraft('');
+                }}
+              >
+                Clear All
+              </Button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <Input
               placeholder="e.g. Problem Solving"
@@ -613,7 +848,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                 Self-Introduction Video (Myself)<span className="text-[var(--error)] ml-0.5">*</span>
               </span>
             </div>
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={videoInputRef}
                 type="file"
@@ -625,7 +860,7 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={uploadingVideo}
+                disabled={uploadingVideo || removingVideo}
                 onClick={() => videoInputRef.current?.click()}
               >
                 {uploadingVideo ? (
@@ -640,6 +875,18 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
                   </>
                 )}
               </Button>
+              {profile?.hasVideo && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  disabled={uploadingVideo || removingVideo}
+                  onClick={handleRemoveVideo}
+                >
+                  <Trash2 className="mr-1.5 h-4 w-4" />
+                  {removingVideo ? 'Removing...' : 'Remove Video'}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -660,65 +907,161 @@ export function ShowcaseProfileEditor({ mode, targetEmail }: ShowcaseProfileEdit
 
         {/* Projects (Project Name + Description) */}
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-[var(--text)]">
               Projects
             </h3>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                setProjects((prev) => [...prev, { label: '', url: '', description: '' }])
-              }
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              Add Project
-            </Button>
-          </div>
-          {projects.map((proj, idx) => (
-            <div
-              key={idx}
-              className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-3.5"
-            >
-              <div className="flex items-center gap-2">
-                <div className="flex-1">
-                  <Input
-                    placeholder="Project Name (e.g. RightPath AI Assessment Platform)"
-                    value={proj.label}
-                    onChange={(e) =>
-                      setProjects((prev) =>
-                        prev.map((item, i) =>
-                          i === idx ? { ...item, label: e.target.value, url: '' } : item,
-                        ),
-                      )
-                    }
-                  />
-                </div>
+            <div className="flex items-center gap-2">
+              {projects.length > 0 && (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() => setProjects((prev) => prev.filter((_, i) => i !== idx))}
+                  onClick={() => {
+                    setProjects([]);
+                    setProjectPointDrafts({});
+                  }}
                 >
-                  <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                  Clear All
                 </Button>
-              </div>
-              <textarea
-                rows={2}
-                placeholder="Project Description (what you built, tech stack, and key impact)..."
-                value={proj.description ?? ''}
-                onChange={(e) =>
-                  setProjects((prev) =>
-                    prev.map((item, i) =>
-                      i === idx ? { ...item, description: e.target.value } : item,
-                    ),
-                  )
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  setProjects((prev) => [...prev, { label: '', url: '', description: '' }])
                 }
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:outline-none"
-              />
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Add Project
+              </Button>
             </div>
-          ))}
+          </div>
+          {projects.map((proj, idx) => {
+            const points = parseProjectPoints(proj.description);
+            const updatePoints = (nextPoints: string[]) => {
+              setProjects((prev) =>
+                prev.map((item, i) =>
+                  i === idx ? { ...item, description: serializeProjectPoints(nextPoints) } : item,
+                ),
+              );
+            };
+            const addPointFromText = (rawText: string) => {
+              const newPoints = parseProjectPoints(rawText);
+              if (newPoints.length === 0) return;
+              updatePoints([...points, ...newPoints]);
+              setProjectPointDrafts((prev) => ({ ...prev, [idx]: '' }));
+            };
+
+            return (
+              <div
+                key={idx}
+                className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface1)] p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <Input
+                      placeholder="Project Name (e.g. RightPath AI Assessment Platform)"
+                      value={proj.label}
+                      onChange={(e) =>
+                        setProjects((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, label: e.target.value, url: '' } : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Remove project"
+                    onClick={() => {
+                      setProjects((prev) => prev.filter((_, i) => i !== idx));
+                      setProjectPointDrafts({});
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                  </Button>
+                </div>
+
+                {/* Point-by-point list matching how it displays on the public showcase */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+                      Key Points ({points.length})
+                    </span>
+                    <span className="text-[11px] text-[var(--textTertiary)]">
+                      Each point displays as a bullet on the public showcase
+                    </span>
+                  </div>
+
+                  {points.length > 0 && (
+                    <ul className="space-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5">
+                      {points.map((point, pIdx) => (
+                        <li key={pIdx} className="flex items-start gap-2">
+                          <span className="mt-2.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-[var(--primary)]" />
+                          <input
+                            type="text"
+                            value={point}
+                            onChange={(e) => {
+                              const next = [...points];
+                              next[pIdx] = e.target.value;
+                              updatePoints(next);
+                            }}
+                            className="flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm text-[var(--text)] hover:border-[var(--border)] focus:border-[var(--primary)] focus:bg-[var(--surface1)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Remove point"
+                            onClick={() => updatePoints(points.filter((_, i) => i !== pIdx))}
+                            className="mt-1.5 rounded p-0.5 text-[var(--textTertiary)] hover:text-[var(--error)]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <Input
+                      placeholder="Add a point (or paste bullet/paragraph text to auto-split)..."
+                      value={projectPointDrafts[idx] ?? ''}
+                      onChange={(e) =>
+                        setProjectPointDrafts((prev) => ({ ...prev, [idx]: e.target.value }))
+                      }
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData('text');
+                        const split = parseProjectPoints(pasted);
+                        if (split.length > 1 || pasted.includes('\n')) {
+                          e.preventDefault();
+                          addPointFromText(pasted);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addPointFromText(projectPointDrafts[idx] ?? '');
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => addPointFromText(projectPointDrafts[idx] ?? '')}
+                      aria-label="Add project point"
+                      className="h-11 shrink-0 px-3.5"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* Custom Sections */}

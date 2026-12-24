@@ -525,8 +525,8 @@ export const STRINGS = {
     overall: 'Overall score',
     overallL2: 'Overall L2 score',
     overallL2Hint: 'Score against everything the role needed: every concept a complete interview should have tested. A concept never asked earns nothing, so a candidate who covered half the job scores about half, however well they answered.',
-    jdScoreHint: 'Share of the skills this job needs that the candidate showed. Each required skill counts equally; one never asked about counts 0.',
-    jdScoreNote: 'Overall = the average across every skill the job needs. A skill scores the average of its answers; one never asked about counts 0.',
+    jdScoreHint: 'Share of the skills this job needs that the candidate showed. Configured skill weights apply; otherwise skills count equally. A skill never asked about counts 0.',
+    jdScoreNote: 'Overall = the weighted average across every skill the job needs (equal weights when none are configured). A skill scores the average of its answers; one never asked about counts 0.',
     technicalScore: 'Score on tested skills',
     technicalScoreHint: 'How well the candidate did on the areas that were actually tested. Equal to the overall score when every area was tested.',
     belowBands: 'Below Good',
@@ -814,6 +814,7 @@ export const STRINGS = {
   /** Candidate → the live interview screen. */
   candidateInterview: {
     lowVoice: 'Your voice is coming through very low. Please speak a little louder and clearly, or move closer to the microphone.',
+    micSilent: "We can't hear anything from your microphone. Check that it is not muted, that the right microphone is selected in your browser, and that it is plugged in. Then speak, or press the mic again.",
     noInterviewData: 'No interview data found.',
     backToInterviews: 'Back to Interviews',
     backToMyInterviews: 'Back to my interviews',

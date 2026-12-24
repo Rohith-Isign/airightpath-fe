@@ -1,4 +1,3 @@
-
 name: RightPath Frontend Staging CD
 
 on:
@@ -21,49 +20,81 @@ env:
 jobs:
   deploy:
     name: Build and Deploy Frontend Staging
+    if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
-      - name: Checkout source
+      - name: Checkout Staging Source
         uses: actions/checkout@v4
+        with:
+          ref: staging
 
-      - name: Configure AWS credentials
+      - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
 
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build and push frontend image
+      - name: Build and Push Frontend Staging Image
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
+          set -euo pipefail
+
+          docker build \
+            --build-arg VITE_BUILD_MODE=staging \
+            -t "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
+
           docker push "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-      - name: Deploy frontend through SSM
+      - name: Deploy Frontend Through SSM
         env:
           IMAGE_TAG: ${{ github.sha }}
         run: |
+          set -euo pipefail
+
           COMMAND_ID=$(aws ssm send-command \
+            --region "$AWS_REGION" \
             --document-name "$SSM_DOCUMENT" \
             --instance-ids "$EC2_INSTANCE_ID" \
             --parameters "ImageTag=$IMAGE_TAG" \
+            --comment "RightPath frontend staging manual deployment" \
             --query 'Command.CommandId' \
             --output text)
 
           echo "SSM Command ID: $COMMAND_ID"
 
           aws ssm wait command-executed \
+            --region "$AWS_REGION" \
             --command-id "$COMMAND_ID" \
             --instance-id "$EC2_INSTANCE_ID"
 
-          aws ssm get-command-invocation \
+          STATUS=$(aws ssm get-command-invocation \
+            --region "$AWS_REGION" \
             --command-id "$COMMAND_ID" \
             --instance-id "$EC2_INSTANCE_ID" \
-            --query '{Status:Status,Output:StandardOutputContent}' \
+            --query 'Status' \
+            --output text)
+
+          aws ssm get-command-invocation \
+            --region "$AWS_REGION" \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$EC2_INSTANCE_ID" \
+            --query '{Status:Status,Output:StandardOutputContent,Error:StandardErrorContent}' \
             --output json
+
+          if [ "$STATUS" != "Success" ]; then
+            echo "ERROR: Frontend staging deployment failed."
+            exit 1
+          fi
+
+          echo "SUCCESS: Frontend staging deployment completed."

@@ -78,6 +78,7 @@ export function ProfileImageProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useProfileImage() {
   const context = useContext(ProfileImageContext);
   if (!context) {

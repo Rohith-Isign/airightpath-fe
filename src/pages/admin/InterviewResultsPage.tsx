@@ -21,7 +21,6 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { RecordingPlayerButton } from '@/components/admin/RecordingPlayerButton';
 import { MoveToStrengthOutButton } from '@/components/admin/MoveToStrengthOutButton';
 import {
   InterviewRemovalNotice,
@@ -288,36 +287,6 @@ function InterviewActions({
       >
         {STRINGS.interviewResults.view}
       </Button>
-      {/* Was window.open on the stored s3:// reference, which no browser can
-          open — the same blank tab the result page had. Both now use the one
-          player, so a recording behaves the same from either place. */}
-      {interview.recordReferences && (
-        <RecordingPlayerButton
-          scheduleId={interview.id}
-          kind="camera"
-          label={STRINGS.interviewResults.recording.camera}
-          scheduleStartedAt={interview.startedAt}
-          endedAt={interview.endedAt}
-        />
-      )}
-      {interview.screenRecordReferences && (
-        <RecordingPlayerButton
-          scheduleId={interview.id}
-          kind="screen"
-          label={STRINGS.interviewResults.recording.screen}
-          scheduleStartedAt={interview.startedAt}
-          endedAt={interview.endedAt}
-        />
-      )}
-      {interview.mobileRecordReferences && (
-        <RecordingPlayerButton
-          scheduleId={interview.id}
-          kind="mobile"
-          label={STRINGS.interviewResults.recording.phone}
-          scheduleStartedAt={interview.startedAt}
-          endedAt={interview.endedAt}
-        />
-      )}
       <MoveToStrengthOutButton interview={interview} onMoved={onChanged} />
       {/* Removal is soft and reversible, so both directions live here rather
           than behind separate screens. A removed row is only on this list at

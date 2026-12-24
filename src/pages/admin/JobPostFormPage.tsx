@@ -31,6 +31,10 @@ import { ROUTES } from "@/config/routes";
 import { JOB_TYPES, canonicalJobType } from "@/utils/job.utils";
 import type { JobPostDTO } from "@/types/job.types";
 
+import { JobSkillWeights } from '@/components/admin/JobSkillWeights';
+import { emptySkillWeights, validateSkillWeights } from '@/utils/skill-weights';
+import { promptService } from '@/services/prompt.service';
+
 type JobPostFormData = z.infer<typeof jobPostSchema>;
 
 // Single source of truth — the same list the dashboard and filters group by.
@@ -111,6 +115,11 @@ export function JobPostFormPage() {
   // The same form, read-only: the whole job as it was filled in, with Edit one click away.
   const isView = isEdit && location.pathname.endsWith("/view");
 
+  const [skillWeights, setSkillWeights] = useState(emptySkillWeights);
+  const [pendingWeightsPrefix, setPendingWeightsPrefix] = useState<string | null>(null);
+  /** The weightage as it was loaded on an edit, so a change to it alone still enables saving. */
+  const [loadedWeights, setLoadedWeights] = useState<string>('[]');
+  const weightsChanged = isEdit && JSON.stringify(skillWeights.map(row => [row.categoryName.trim(), row.weight])) !== loadedWeights;
   const [submitting, setSubmitting] = useState(false);
   // Job prefix of the most recently created job — drives the share-link panel.
   const [createdPrefix, setCreatedPrefix] = useState<string | null>(null);
@@ -185,8 +194,43 @@ export function JobPostFormPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEdit, editPrefix]);
 
+  // An edited job shows the weightage it already has. Only a list that names the job's own skills is shown as one: the
+  // broad scoring categories older jobs carry ("Technical Skills") are not skill weights and are left alone.
+  useEffect(() => {
+    if (!isEdit || !job?.jobPrefix) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await promptService.getEvaluationCategories(job.jobPrefix, undefined, { silent: true });
+        const rows = (res.data ?? []).filter(c => c.categoryName);
+        const skills = new Set((job.keySkills ?? '').split(/[,;\n\r|]+/).map(skill => skill.trim().toLowerCase()).filter(Boolean));
+        if (cancelled || !rows.length || !rows.every(c => skills.has(c.categoryName.trim().toLowerCase()))) return;
+        const loaded = rows.map(c => ({ categoryName: c.categoryName, weight: c.weight, description: c.description ?? '' }));
+        setSkillWeights(loaded);
+        setLoadedWeights(JSON.stringify(loaded.map(row => [row.categoryName.trim(), row.weight])));
+      } catch {
+        // Best effort: the form still saves the job without it.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isEdit, job?.jobPrefix, job?.keySkills]);
+
   async function onSubmit(data: JobPostFormData) {
     if (submitting) return;
+    if (!isEdit || weightsChanged || skillWeights.length > 0) {
+      const weightError = validateSkillWeights(skillWeights);
+      if (weightError) { showToast(weightError, 'error'); return; }
+      const required = [...new Set(data.keySkills.split(/[,;\n\r|]+/).map(skill => skill.trim().toLowerCase()).filter(Boolean))];
+      const names = skillWeights.map(row => row.categoryName.trim().toLowerCase());
+      if (isEdit && loadedWeights !== '[]' && names.length === 0) {
+        showToast('Skill weights cannot be removed here. Adjust them so they total 100%.', 'error');
+        return;
+      }
+      if (names.length && (names.length !== required.length || required.some(skill => !names.includes(skill)))) {
+        showToast('Add every skill from the Skills field exactly once so all required skills receive a weight.', 'error');
+        return;
+      }
+    }
     // Defense in depth: never let a past deadline reach the backend, even if the
     // form's validity state slips (schema + min attribute already guard the UI).
     // On an edit, an untouched already-past deadline is allowed through.
@@ -218,20 +262,45 @@ export function JobPostFormPage() {
           ...data,
           jobPrefix: job.jobPrefix,
         });
+        if (weightsChanged && skillWeights.length) {
+          try {
+            await promptService.saveEvaluationCategories({ jobPrefix: job.jobPrefix,
+              categories: skillWeights.map(row => ({ ...row, categoryName: row.categoryName.trim(), jobPrefix: job.jobPrefix })) });
+          } catch {
+            showToast('The job was updated, but its skill weights could not be saved. Open it again and retry.', 'error');
+            return;
+          }
+        }
         showToast(MESSAGES.admin.jobPost.updated, "success");
         navigate(ROUTES.ADMIN.JOBS);
         return;
       }
 
-      const created = await jobService.createJob(data);
-      showToast(MESSAGES.admin.jobPost.posted, "success");
-      // The server's prefix, never the typed one: it upper-cases the input and
-      // appends the next id, so `data.jobPrefix` addresses no job that exists
-      // and the shareable link built from it 404s for every candidate sent it.
-      // Null when the response carries no prefix — the panel is then skipped
-      // rather than shown with a link we cannot vouch for.
-      setCreatedPrefix(createdJobPrefix(created.data));
+      const prefix = pendingWeightsPrefix ?? createdJobPrefix((await jobService.createJob(data)).data);
+      const configured = skillWeights;
+      if (!prefix && configured.length) {
+        showToast('Job created, but its identifier was missing. Configure weights from Manage AI Prompts for the created job.', 'warning');
+        reset();
+        setSkillWeights(emptySkillWeights());
+        return;
+      }
+      if (prefix) {
+        setPendingWeightsPrefix(prefix);
+        try {
+          if (configured.length) {
+            await promptService.saveEvaluationCategories({ jobPrefix: prefix,
+              categories: skillWeights.map(row => ({ ...row, categoryName: row.categoryName.trim(), jobPrefix: prefix })) });
+          }
+        } catch {
+          showToast('Job created, but some weights could not be saved. Retry to finish setup without creating another job.', 'error');
+          return;
+        }
+      }
+      setPendingWeightsPrefix(null);
+      setCreatedPrefix(prefix);
+      showToast(MESSAGES.admin.jobPost.posted, 'success');
       reset();
+      setSkillWeights(emptySkillWeights());
     } catch (error) {
       if (isEdit) {
         // updateJob suppresses the auto-toast so a missing route reads as what
@@ -287,6 +356,9 @@ export function JobPostFormPage() {
         </p>
       </div>
 
+      {pendingWeightsPrefix && <div role="alert" className="rounded-lg border border-amber-400 p-4 text-sm">
+        Job {pendingWeightsPrefix} was created. Skill weights still need to be saved. Use "Retry saving skill weights" below to finish setup without creating another job.
+      </div>}
       {createdPrefix && (
         <Card>
           <CardContent>
@@ -333,7 +405,7 @@ export function JobPostFormPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
             {/* A disabled fieldset switches off every field inside it, so the view cannot drift from the form. */}
             <fieldset
-              disabled={isView}
+              disabled={isView || submitting || !!pendingWeightsPrefix}
               className="m-0 min-w-0 space-y-6 border-0 p-0"
             >
               {/* Row 1 */}
@@ -415,6 +487,8 @@ export function JobPostFormPage() {
                   }}
                 />
               </div>
+
+              <JobSkillWeights value={skillWeights} onChange={setSkillWeights} />
 
               {/* Row 4 */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -542,7 +616,7 @@ export function JobPostFormPage() {
                     {isEdit ? "saving" : "posting"}.
                   </p>
                 )}
-                {isEdit && isValid && !isDirty && (
+                {isEdit && isValid && !isDirty && !weightsChanged && (
                   <p className="text-sm text-[var(--textSecondary)]">
                     Change a field to enable saving.
                   </p>
@@ -554,10 +628,10 @@ export function JobPostFormPage() {
                     type="button"
                     variant="outline"
                     onClick={() =>
-                      isEdit ? navigate(ROUTES.ADMIN.JOBS) : reset()
+                      isEdit ? navigate(ROUTES.ADMIN.JOBS) : (reset(), setSkillWeights(emptySkillWeights()))
                     }
                     className="w-full sm:w-auto"
-                    disabled={submitting}
+                    disabled={submitting || !!pendingWeightsPrefix}
                   >
                     {isEdit ? "Cancel" : "Reset"}
                   </Button>
@@ -578,7 +652,7 @@ export function JobPostFormPage() {
                     type="submit"
                     className="w-full sm:w-auto"
                     isLoading={submitting}
-                    disabled={!isValid || submitting || (isEdit && !isDirty)}
+                    disabled={!isValid || submitting || (isEdit && !isDirty && !weightsChanged) || !!validateSkillWeights(skillWeights)}
                     leftIcon={
                       !submitting ? (
                         isEdit ? (
@@ -589,7 +663,7 @@ export function JobPostFormPage() {
                       ) : undefined
                     }
                   >
-                    {isEdit ? "Save Changes" : "Post Job"}
+                    {isEdit ? "Save Changes" : pendingWeightsPrefix ? "Retry saving skill weights" : "Post Job"}
                   </Button>
                 </div>
               </div>

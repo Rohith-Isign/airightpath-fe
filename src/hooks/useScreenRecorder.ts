@@ -328,7 +328,7 @@ export function useScreenRecorder(options?: UseScreenRecorderOptions) {
       }, segmentMs);
     }
     return combinedStream;
-  }, [options?.timeslice, finishSegment, releaseCapture]);
+  }, [options?.timeslice, options?.persist, options?.segmentMs, finishSegment, releaseCapture]);
 
   const start = useCallback(async (): Promise<MediaStream> => {
     segmentsRef.current = [];

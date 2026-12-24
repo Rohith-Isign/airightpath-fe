@@ -26,7 +26,13 @@ export const showcaseService = {
     formData.append('video', video);
     const { data } = await api.post<ShowcaseProfile>(ENDPOINTS.SHOWCASE.MY_VIDEO, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300_000,
     });
+    return data;
+  },
+
+  async removeMyVideo(): Promise<ShowcaseProfile> {
+    const { data } = await api.delete<ShowcaseProfile>(ENDPOINTS.SHOWCASE.MY_VIDEO);
     return data;
   },
 
@@ -49,8 +55,16 @@ export const showcaseService = {
     const { data } = await api.post<ShowcaseProfile>(
       ENDPOINTS.SHOWCASE.ADMIN_USER_VIDEO(email),
       formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } },
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 300_000,
+      },
     );
+    return data;
+  },
+
+  async removeAdminVideo(email: string): Promise<ShowcaseProfile> {
+    const { data } = await api.delete<ShowcaseProfile>(ENDPOINTS.SHOWCASE.ADMIN_USER_VIDEO(email));
     return data;
   },
 
