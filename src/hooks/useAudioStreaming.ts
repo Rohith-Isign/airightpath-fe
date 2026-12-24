@@ -44,6 +44,8 @@ const LOW_VOICE_LEVEL = parseFloat(import.meta.env.VITE_LOW_VOICE_LEVEL ?? '') |
 /** How long a stretch the level is judged over, and how many low stretches in a row raise the hint. */
 const LOW_VOICE_WINDOW_MS = 2500;
 const LOW_VOICE_WINDOWS = 2;
+/** Recording this long with no sound at all means the microphone is not delivering anything. */
+const NO_SOUND_HINT_MS = 6000;
 
 /**
  * How many readings in a chunk must be above the floor.
@@ -78,6 +80,17 @@ export function useAudioStreaming(
   const [audioLevel, setAudioLevel] = useState(0);
   /** True while the candidate's voice is coming through too low to transcribe well. */
   const [lowVoice, setLowVoice] = useState(false);
+  /**
+   * True while the mic shows "listening" but nothing is coming through: no sound at all for several seconds, or the
+   * browser reports the microphone muted or unplugged. Said while the candidate is still answering, so they can fix it
+   * then, instead of finding out after submitting that nothing was heard.
+   */
+  const [micSilent, setMicSilent] = useState(false);
+  const recordingStartedAtRef = useRef(0);
+  const anySoundRef = useRef(false);
+  const trackFaultRef = useRef(false);
+  /** Readings with any sound at all (half the floor): what a quiet speaker still clears. */
+  const soundReadingsRef = useRef(0);
   const voiceWindowRef = useRef({ startedAt: 0, peak: 0, lowRuns: 0 });
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -157,9 +170,19 @@ export function useAudioStreaming(
       // its own window rather than inheriting this one's peak.
       const peak = peakSinceChunkRef.current;
       const loudReadings = loudReadingsRef.current;
+      const soundReadings = soundReadingsRef.current;
       peakSinceChunkRef.current = 0;
       loudReadingsRef.current = 0;
-      if (levelObservedRef.current && (peak < SILENCE_FLOOR || loudReadings < MIN_SPEECH_READINGS)) {
+      soundReadingsRef.current = 0;
+      // A quiet speaker's whole answer used to be thrown away here, and the page then said the microphone heard
+      // nothing. While no chunk of this answer has been sent, a sustained quieter sound (half the floor) is enough:
+      // the speech service decides, and the backend discards what is not speech.
+      const quietButPresent = sentCountRef.current === 0 && soundReadings >= MIN_SPEECH_READINGS * 2;
+      if (
+        levelObservedRef.current &&
+        !quietButPresent &&
+        (peak < SILENCE_FLOOR || loudReadings < MIN_SPEECH_READINGS)
+      ) {
         // At info, not debug: when a candidate says their voice was not picked up, this is the evidence.
         console.info(
           `Skipping audio chunk with no sustained speech (speech-band peak ${peak}, ${loudReadings} readings above ${SILENCE_FLOOR}; needs ${MIN_SPEECH_READINGS})`,
@@ -275,6 +298,8 @@ export function useAudioStreaming(
   const startLevelMonitoring = useCallback((stream: MediaStream) => {
     try {
       const ctx = new AudioContext();
+      // Made after the microphone prompt, with no click to start it: it can begin suspended.
+      void ctx.resume().catch(() => {});
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       const source = ctx.createMediaStreamSource(stream);
@@ -307,9 +332,12 @@ export function useAudioStreaming(
 
         // Only a context that is actually running can say anything about silence. A suspended one reports
         // zero for everything, and treating that as a measurement dropped every chunk of every answer.
+        // Updated every frame, both ways: a context that is (or goes) suspended reads zero for everything, and a
+        // flag left over from an earlier answer made every chunk of the next one look silent and get dropped.
         if (ctx.state === "running") {
           levelObservedRef.current = true;
         } else {
+          levelObservedRef.current = false;
           void ctx.resume().catch(() => {});
         }
         if (speechLevel > peakSinceChunkRef.current) {
@@ -333,6 +361,18 @@ export function useAudioStreaming(
           }
           win.startedAt = nowMs;
           win.peak = 0;
+        }
+        if (speechLevel >= SILENCE_FLOOR / 2) {
+          soundReadingsRef.current += 1;
+          anySoundRef.current = true;
+        }
+        if (levelObservedRef.current && !isStoppingRef.current) {
+          const silentFor = nowMs - recordingStartedAtRef.current;
+          if (anySoundRef.current && !trackFaultRef.current) {
+            setMicSilent(false);
+          } else if (trackFaultRef.current || silentFor >= NO_SOUND_HINT_MS) {
+            setMicSilent(true);
+          }
         }
         if (speechLevel >= SILENCE_FLOOR) {
           loudReadingsRef.current += 1;
@@ -386,6 +426,7 @@ export function useAudioStreaming(
     setAudioLevel(0);
     setLowVoice(false);
     voiceWindowRef.current = { startedAt: 0, peak: 0, lowRuns: 0 };
+    setMicSilent(false);
   }, []);
 
   const startRecording = useCallback(async () => {
@@ -422,6 +463,31 @@ export function useAudioStreaming(
 
       streamRef.current = stream;
       isStoppingRef.current = false;
+
+      // Each answer measures itself. Whether the level meter had worked, and how loud the last answer was, say
+      // nothing about this one.
+      levelObservedRef.current = false;
+      peakSinceChunkRef.current = 0;
+      loudReadingsRef.current = 0;
+      soundReadingsRef.current = 0;
+      anySoundRef.current = false;
+      trackFaultRef.current = false;
+      recordingStartedAtRef.current = performance.now();
+      setMicSilent(false);
+      stream.getAudioTracks().forEach((track) => {
+        if (track.muted || track.readyState === "ended") trackFaultRef.current = true;
+        // Only on a track this hook opened: the phone's belongs to the WebRTC connection, which has its own handlers.
+        if (!ownsStreamRef.current) return;
+        track.onmute = () => {
+          trackFaultRef.current = true;
+        };
+        track.onunmute = () => {
+          trackFaultRef.current = false;
+        };
+        track.onended = () => {
+          trackFaultRef.current = true;
+        };
+      });
 
       mimeTypeRef.current = MediaRecorder.isTypeSupported(
         APP_CONFIG.AUDIO_CHUNK_MIME_TYPE,
@@ -529,6 +595,7 @@ export function useAudioStreaming(
     isRecording,
     audioLevel,
     lowVoice,
+    micSilent,
     startRecording,
     stopRecording,
     getAudioStream,

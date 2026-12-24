@@ -2508,6 +2508,11 @@ export function InterviewPage() {
                 </div>
               )}
               {/* Fixed at the microphone, where it can be: a voice this low is what the speech service mishears. */}
+              {voiceInterview.isRecording && voiceInterview.micSilent && (
+                <p role="alert" className="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-700 dark:bg-red-900/20 dark:text-red-200">
+                  {STRINGS.candidateInterview.micSilent}
+                </p>
+              )}
               {voiceInterview.isRecording && voiceInterview.lowVoice && (
                 <p role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
                   {STRINGS.candidateInterview.lowVoice}

@@ -322,6 +322,27 @@ export interface ProfessorSession {
   endedAt?: string | null;
 }
 
+export interface SpeakTurn {
+  role: 'candidate' | 'professor';
+  content: string;
+}
+
+export interface SpeakTranscribeChunkResponse {
+  empty: boolean;
+  transcript: string;
+}
+
+export interface SpeakProfessorResponse {
+  empty: boolean;
+  transcript: string;
+  replyText: string;
+  audioBase64?: string | null;
+}
+
+export interface GrowTtsResponse {
+  audioBase64?: string | null;
+}
+
 // ── Career ──────────────────────────────────────────────────────────────────
 
 export interface SkillProgress {

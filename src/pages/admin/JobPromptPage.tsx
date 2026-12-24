@@ -1045,7 +1045,7 @@ export function JobPromptPage() {
       {/* Budget, pitch and per-round scoring. Below the prompts because it is
           the less-often-changed half: a recruiter iterates on wording far more
           than on how many questions the interview asks. */}
-      {selectedPrefix && <InterviewRoundSettingsPanel jobPrefix={selectedPrefix} />}
+      {selectedPrefix && <InterviewRoundSettingsPanel jobPrefix={selectedPrefix} jobSkills={jobs.find((j) => j.jobPrefix === selectedPrefix)?.keySkills} />}
       </>
       )}
     </div>

@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useCallback, useRef, useState, useEffect } from 'react';
 import { ChevronsUpDown, FileText, Maximize2, Minimize2, Send } from 'lucide-react';
+import { isOwnNotepadText } from './notepad-clipboard';
 
 interface CodingEditorProps {
   code: string;
@@ -157,8 +158,10 @@ export function CodingEditor({
         value={code}
         onChange={(e) => onCodeChange(e.target.value)}
         onKeyDown={onKeyDown}
-        // The answer is typed here. Pasting in code written elsewhere, by an AI tool for instance, is refused.
+        // The answer is typed here. Pasting in code written elsewhere, by an AI tool for instance, is refused; text the
+        // candidate copied or cut from this notepad is their own, and goes back in.
         onPaste={(e) => {
+          if (isOwnNotepadText(e.clipboardData.getData('text'))) return;
           e.preventDefault();
           onPasteBlocked?.();
         }}

@@ -39,7 +39,7 @@ type DraftCategory = Pick<EvaluationCategory, 'categoryName' | 'weight' | 'descr
  * a recruiter is configuring one interview at a time, and showing both invites
  * editing the wrong one.</p>
  */
-export function InterviewRoundSettingsPanel({ jobPrefix }: Readonly<{ jobPrefix: string }>) {
+export function InterviewRoundSettingsPanel({ jobPrefix, jobSkills }: Readonly<{ jobPrefix: string; jobSkills?: string | null }>) {
   const { showToast } = useToast();
 
   const [round, setRound] = useState<InterviewRound>('L2_TECHNICAL');
@@ -104,6 +104,16 @@ export function InterviewRoundSettingsPanel({ jobPrefix }: Readonly<{ jobPrefix:
   useEffect(() => {
     load();
   }, [load]);
+
+  // For a technical round whose list is the job's skill weightage, a round may change the weights only: which skills
+  // are asked belongs to the job (its Skills field), and the server refuses a round list that adds or drops one.
+  const skillNames = new Set(
+    (jobSkills ?? '').split(/[,;\n\r|]+/).map((skill) => skill.trim().toLowerCase()).filter(Boolean),
+  );
+  const skillBased =
+    round !== 'L4_MANAGERIAL' &&
+    skillNames.size > 0 &&
+    (override ?? effective).some((c) => skillNames.has(c.categoryName.trim().toLowerCase()));
 
   const dirty = snapshotOf(minQuestions, maxQuestions, difficulty, adaptive, override) !== savedSnapshot;
 
@@ -337,6 +347,7 @@ export function InterviewRoundSettingsPanel({ jobPrefix }: Readonly<{ jobPrefix:
                         <Input
                           label=""
                           value={cat.categoryName}
+                          disabled={skillBased}
                           placeholder="Category"
                           onChange={(e) => updateCategory(index, { categoryName: e.target.value })}
                         />
@@ -361,7 +372,7 @@ export function InterviewRoundSettingsPanel({ jobPrefix }: Readonly<{ jobPrefix:
                           onChange={(e) => updateCategory(index, { description: e.target.value })}
                         />
                       </div>
-                      <button
+                      {!skillBased && <button
                         type="button"
                         title="Remove category"
                         onClick={() =>
@@ -370,11 +381,16 @@ export function InterviewRoundSettingsPanel({ jobPrefix }: Readonly<{ jobPrefix:
                         className="mt-1 rounded-lg p-2 text-[var(--textTertiary)] transition-colors hover:bg-[var(--surface2)] hover:text-[var(--error)]"
                       >
                         <Trash2 size={15} />
-                      </button>
+                      </button>}
                     </div>
                   ))}
                   <div className="flex flex-wrap gap-2">
-                    <Button
+                    {skillBased ? (
+                      <p className="text-xs text-[var(--textSecondary)]">
+                        These are the job’s skills: change the weights for this round here, and the skills in the
+                        job’s Skills field.
+                      </p>
+                    ) : <Button
                       variant="ghost"
                       size="sm"
                       leftIcon={<Plus size={14} />}
@@ -386,7 +402,7 @@ export function InterviewRoundSettingsPanel({ jobPrefix }: Readonly<{ jobPrefix:
                       }
                     >
                       Add category
-                    </Button>
+                    </Button>}
                     <Button variant="ghost" size="sm" onClick={() => setOverride(null)}>
                       Go back to the shared list
                     </Button>

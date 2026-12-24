@@ -117,6 +117,9 @@ export function JobPostFormPage() {
 
   const [skillWeights, setSkillWeights] = useState(emptySkillWeights);
   const [pendingWeightsPrefix, setPendingWeightsPrefix] = useState<string | null>(null);
+  /** The weightage as it was loaded on an edit, so a change to it alone still enables saving. */
+  const [loadedWeights, setLoadedWeights] = useState<string>('[]');
+  const weightsChanged = isEdit && JSON.stringify(skillWeights.map(row => [row.categoryName.trim(), row.weight])) !== loadedWeights;
   const [submitting, setSubmitting] = useState(false);
   // Job prefix of the most recently created job — drives the share-link panel.
   const [createdPrefix, setCreatedPrefix] = useState<string | null>(null);
@@ -191,13 +194,38 @@ export function JobPostFormPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEdit, editPrefix]);
 
+  // An edited job shows the weightage it already has. Only a list that names the job's own skills is shown as one: the
+  // broad scoring categories older jobs carry ("Technical Skills") are not skill weights and are left alone.
+  useEffect(() => {
+    if (!isEdit || !job?.jobPrefix) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await promptService.getEvaluationCategories(job.jobPrefix, undefined, { silent: true });
+        const rows = (res.data ?? []).filter(c => c.categoryName);
+        const skills = new Set((job.keySkills ?? '').split(/[,;\n\r|]+/).map(skill => skill.trim().toLowerCase()).filter(Boolean));
+        if (cancelled || !rows.length || !rows.every(c => skills.has(c.categoryName.trim().toLowerCase()))) return;
+        const loaded = rows.map(c => ({ categoryName: c.categoryName, weight: c.weight, description: c.description ?? '' }));
+        setSkillWeights(loaded);
+        setLoadedWeights(JSON.stringify(loaded.map(row => [row.categoryName.trim(), row.weight])));
+      } catch {
+        // Best effort: the form still saves the job without it.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isEdit, job?.jobPrefix, job?.keySkills]);
+
   async function onSubmit(data: JobPostFormData) {
     if (submitting) return;
-    if (!isEdit) {
+    if (!isEdit || weightsChanged || skillWeights.length > 0) {
       const weightError = validateSkillWeights(skillWeights);
       if (weightError) { showToast(weightError, 'error'); return; }
       const required = [...new Set(data.keySkills.split(/[,;\n\r|]+/).map(skill => skill.trim().toLowerCase()).filter(Boolean))];
       const names = skillWeights.map(row => row.categoryName.trim().toLowerCase());
+      if (isEdit && loadedWeights !== '[]' && names.length === 0) {
+        showToast('Skill weights cannot be removed here. Adjust them so they total 100%.', 'error');
+        return;
+      }
       if (names.length && (names.length !== required.length || required.some(skill => !names.includes(skill)))) {
         showToast('Add every skill from the Skills field exactly once so all required skills receive a weight.', 'error');
         return;
@@ -234,6 +262,15 @@ export function JobPostFormPage() {
           ...data,
           jobPrefix: job.jobPrefix,
         });
+        if (weightsChanged && skillWeights.length) {
+          try {
+            await promptService.saveEvaluationCategories({ jobPrefix: job.jobPrefix,
+              categories: skillWeights.map(row => ({ ...row, categoryName: row.categoryName.trim(), jobPrefix: job.jobPrefix })) });
+          } catch {
+            showToast('The job was updated, but its skill weights could not be saved. Open it again and retry.', 'error');
+            return;
+          }
+        }
         showToast(MESSAGES.admin.jobPost.updated, "success");
         navigate(ROUTES.ADMIN.JOBS);
         return;
@@ -451,7 +488,7 @@ export function JobPostFormPage() {
                 />
               </div>
 
-              {!isEdit && <JobSkillWeights value={skillWeights} onChange={setSkillWeights} />}
+              <JobSkillWeights value={skillWeights} onChange={setSkillWeights} />
 
               {/* Row 4 */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -579,7 +616,7 @@ export function JobPostFormPage() {
                     {isEdit ? "saving" : "posting"}.
                   </p>
                 )}
-                {isEdit && isValid && !isDirty && (
+                {isEdit && isValid && !isDirty && !weightsChanged && (
                   <p className="text-sm text-[var(--textSecondary)]">
                     Change a field to enable saving.
                   </p>
@@ -615,7 +652,7 @@ export function JobPostFormPage() {
                     type="submit"
                     className="w-full sm:w-auto"
                     isLoading={submitting}
-                    disabled={!isValid || submitting || (isEdit && !isDirty) || (!isEdit && !!validateSkillWeights(skillWeights))}
+                    disabled={!isValid || submitting || (isEdit && !isDirty && !weightsChanged) || !!validateSkillWeights(skillWeights)}
                     leftIcon={
                       !submitting ? (
                         isEdit ? (

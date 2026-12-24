@@ -8,6 +8,7 @@ import {
   BookMarked,
   Map as MapIcon,
   MessageCircle,
+  Mic,
   RefreshCw,
   Sparkles,
   Target,
@@ -31,6 +32,7 @@ import { StarterRoadmap } from '@/components/learning/StarterRoadmap';
 import { MenuLink, SkillTutorial } from '@/components/learning/SkillTutorial';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
+import { SpeakWithAIPanel } from '@/components/learning/SpeakWithAIPanel';
 import { CareerPlanPanel } from '@/components/learning/CareerPlanPanel';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
@@ -445,7 +447,7 @@ type GrowSection = 'professor' | 'communication' | 'grammar';
 
 /** Grow's three sections: AI Professor (needs released results), Communication skills, and Grammar. */
 function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: GrowSection) => void }) {
-  const tabs: { key: GrowSection; label: string; hint: string; icon: ReactElement }[] = [
+  const tabs: { key: GrowSection; label: string; hint?: string; icon: ReactElement }[] = [
     { key: 'professor', label: 'AI Professor', hint: 'Coaching on your roadmap topics', icon: <Sparkles size={16} /> },
     {
       key: 'communication',
@@ -484,7 +486,9 @@ function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: G
             {t.icon}
             <span>
               <span className="block text-sm font-semibold">{t.label}</span>
-              <span className="hidden text-xs font-normal text-[var(--textSecondary)] sm:block">{t.hint}</span>
+              {t.hint && (
+                <span className="hidden text-xs font-normal text-[var(--textSecondary)] sm:block">{t.hint}</span>
+              )}
             </span>
           </button>
         );

@@ -498,12 +498,13 @@ export function useVoiceInterview() {
           const language = msg.language
             ? msg.language.charAt(0).toUpperCase() + msg.language.slice(1)
             : undefined;
+          // A live hint with no language named is the unconfirmed "a word of another language" check, which fires on
+          // accented English: it is not shown, or an English answer read correctly on screen came with a warning.
+          if (msg.live && !language) return;
           setLanguageAlert({ language, live: !!msg.live });
-          // Heard while they are still answering: the banner is enough, and they can switch now.
-          if (msg.live) {
-            foreignHeardRef.current = true;
-            return;
-          }
+          // Heard while they are still answering: the banner is enough, and they can switch now. The answer is not
+          // held back here; the server decides from the whole answer whether it was really in another language.
+          if (msg.live) return;
           languageNoteShownRef.current = true;
           setConversation((prev) => [
             ...prev,
@@ -566,6 +567,10 @@ export function useVoiceInterview() {
             }
 
             englishRetriesRef.current = 0;
+            // A new turn from the interviewer: "Record again" is open once more. It stayed off for the rest of the
+            // interview after it was used on a question that was then skipped, retried or replaced.
+            rerecordUsedRef.current = false;
+            setCanRerecord(true);
             // 2. The interviewer's turn.
             //
             // Whether the interview is over is decided by msg.isComplete
@@ -1440,6 +1445,8 @@ export function useVoiceInterview() {
       clientTurnId: newClientTurnId(),
     });
 
+    rerecordUsedRef.current = false;
+    setCanRerecord(true);
     audioArrivedRef.current = false;
     clearAwaitingAudio();
     resetSpokenWordsRef.current();
@@ -1688,6 +1695,7 @@ export function useVoiceInterview() {
     playbackTelemetryRef: audioPlayback.telemetryRef,
     audioLevel: audioStreaming.audioLevel,
     lowVoice: audioStreaming.lowVoice,
+    micSilent: audioStreaming.micSilent,
     fillerCount,
     /**
      * The interviewer's spoken voice, for mixing into the screen recording so
