@@ -20,6 +20,7 @@ import { ROUTES } from '@/config/routes';
 import { SkillGapOverview } from '@/components/learning/SkillGapOverview';
 import { JobReadySkills } from '@/components/learning/JobReadySkills';
 import { CommunicationPage } from '@/pages/candidate/CommunicationPage';
+import { GrammarPanel } from '@/components/communication/GrammarPanel';
 import { LessonViewer } from '@/components/learning/LessonViewer';
 import { LearningChatbot } from '@/components/learning/TutorChat';
 import { FinalTestPanel } from '@/components/learning/FinalTestPanel';
@@ -296,11 +297,17 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
           onJob={(prefix) => setSearchParams(new URLSearchParams({ jobPrefix: prefix }))}
           job={job}
           onGenerate={generate}
-          growSection={searchParams.get('section') === 'communication' ? 'communication' : 'professor'}
+          growSection={
+            searchParams.get('section') === 'communication'
+              ? 'communication'
+              : searchParams.get('section') === 'grammar'
+                ? 'grammar'
+                : 'professor'
+          }
           onGrowSection={(section) => {
             const next = new URLSearchParams();
             if (jobPrefix) next.set('jobPrefix', jobPrefix);
-            if (section === 'communication') next.set('section', 'communication');
+            if (section !== 'professor') next.set('section', section);
             setSearchParams(next);
           }}
         />
@@ -405,6 +412,8 @@ function PlanModule({
         <GrowTabs section={growSection} onChange={onGrowSection} />
         {growSection === 'communication' ? (
           <CommunicationPage embedded />
+        ) : growSection === 'grammar' ? (
+          <GrammarPanel />
         ) : (
           <PlanModuleBody
             module={module}
@@ -432,17 +441,23 @@ function PlanModule({
   );
 }
 
-type GrowSection = 'professor' | 'communication';
+type GrowSection = 'professor' | 'communication' | 'grammar';
 
-/** Grow's two sections: the AI Professor (needs released results) and Communication skills (open to all). */
+/** Grow's three sections: AI Professor (needs released results), Communication skills, and Grammar. */
 function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: GrowSection) => void }) {
   const tabs: { key: GrowSection; label: string; hint: string; icon: ReactElement }[] = [
     { key: 'professor', label: 'AI Professor', hint: 'Coaching on your roadmap topics', icon: <Sparkles size={16} /> },
     {
       key: 'communication',
       label: 'Communication skills',
-      hint: 'Listening, speaking, reading, writing',
+      hint: 'Speaking and listening',
       icon: <MessageCircle size={16} />,
+    },
+    {
+      key: 'grammar',
+      label: 'Grammar',
+      hint: 'Learn rules & take topic tests',
+      icon: <BookOpen size={16} />,
     },
   ];
   return (
@@ -1044,10 +1059,10 @@ function SkillView({
           <MessageCircle className="text-[var(--primary)]" />
           <span className="min-w-0 flex-1">
             <span className="block font-semibold text-[var(--text)]">
-              Practise speaking, listening, reading and writing
+              Practise speaking and listening
             </span>
             <span className="block text-sm text-[var(--textSecondary)]">
-              In Grow → Communication skills, AI gives feedback on your spoken and written answers.
+              In Grow → Communication skills, AI gives feedback on your spoken and listening practice.
             </span>
           </span>
           <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--primary)]">

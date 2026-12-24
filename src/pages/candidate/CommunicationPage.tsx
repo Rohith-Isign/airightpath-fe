@@ -5,17 +5,24 @@ import {
   ArrowRight,
   BookOpen,
   CalendarCheck,
+  CheckCircle2,
   ClipboardCheck,
+  Flame,
   GraduationCap,
   Headphones,
   Loader2,
   Mic,
-  PenLine,
+  Sparkles,
   Target,
   TrendingUp,
+  Trophy,
 } from 'lucide-react';
 import { BackBar } from '@/components/learning/BackBar';
 import { ExerciseResult, ExerciseRunner } from '@/components/communication/CommExercise';
+import { ListeningGamePanel } from '@/components/communication/ListeningGamePanel';
+import { SpeakingGamePanel } from '@/components/communication/SpeakingGamePanel';
+import { SPEAKING_PROMPTS } from '@/components/communication/speakingGameData';
+import { GRAMMAR_TOPICS } from '@/components/communication/grammarData';
 import { scoreTone } from '@/utils/comm-score';
 import { Button } from '@/components/ui/Button';
 import { ROUTES } from '@/config/routes';
@@ -26,13 +33,12 @@ import type {
   CommAttemptSummary,
   CommLevel,
   CommSkill,
-  CommSkillProgress,
   CommSubmit,
   CommunicationHome,
 } from '@/types/communication.types';
 import { COMM_LEVEL_LABEL } from '@/types/communication.types';
 
-type TabKey = 'progress' | 'listening' | 'speaking' | 'reading' | 'writing' | 'assessments' | 'exams';
+type TabKey = 'progress' | 'listening' | 'speaking' | 'assessments' | 'exams';
 
 interface TabDef {
   key: TabKey;
@@ -55,15 +61,6 @@ const TABS: TabDef[] = [
     blurb: 'Your level in every skill and what to practise next.',
   },
   {
-    key: 'listening',
-    label: 'Listening',
-    skill: 'LISTENING',
-    icon: <Headphones size={18} />,
-    accent: 'text-[var(--primary)] border-[var(--primary)]',
-    hero: 'from-emerald-500 to-emerald-700',
-    blurb: 'Hear real conversations — stand-ups, calls, interviews — and answer questions about them.',
-  },
-  {
     key: 'speaking',
     label: 'Speaking',
     skill: 'SPEAKING',
@@ -71,25 +68,17 @@ const TABS: TabDef[] = [
     accent: 'text-[var(--primary)] border-[var(--primary)]',
     hero: 'from-emerald-500 to-emerald-700',
     blurb:
-      'Answer out loud. Get scored on fluency, grammar, vocabulary and pace, with a better version of your answer.',
+      'Read displayed sentences aloud and summarize given topics in your own words with pace, filler, and voice replay feedback.',
   },
   {
-    key: 'reading',
-    label: 'Reading',
-    skill: 'READING',
-    icon: <BookOpen size={18} />,
+    key: 'listening',
+    label: 'Listening',
+    skill: 'LISTENING',
+    icon: <Headphones size={18} />,
     accent: 'text-[var(--primary)] border-[var(--primary)]',
     hero: 'from-emerald-500 to-emerald-700',
-    blurb: 'Read emails, notices and articles; check understanding and your reading speed.',
-  },
-  {
-    key: 'writing',
-    label: 'Writing',
-    skill: 'WRITING',
-    icon: <PenLine size={18} />,
-    accent: 'text-[var(--primary)] border-[var(--primary)]',
-    hero: 'from-emerald-500 to-emerald-700',
-    blurb: 'Write professional emails and answers; get corrections for grammar, tone and structure.',
+    blurb:
+      'Listen to fresh, unpredictable 1.5–3 minute audio clips and test comprehension with True/False and MCQ questions.',
   },
   {
     key: 'assessments',
@@ -111,11 +100,11 @@ const TABS: TabDef[] = [
   },
 ];
 
-const SKILL_TAB: Record<CommSkill, TabKey> = {
+const HIDDEN_SKILLS: ReadonlySet<CommSkill> = new Set(['READING', 'WRITING']);
+
+const SKILL_TAB: Partial<Record<CommSkill, TabKey>> = {
   LISTENING: 'listening',
   SPEAKING: 'speaking',
-  READING: 'reading',
-  WRITING: 'writing',
   ASSESSMENT: 'assessments',
   EXAM: 'exams',
 };
@@ -135,8 +124,8 @@ function errorText(e: unknown) {
 }
 
 /**
- * Learn → Communication skills: a separate module with Progress, Listening,
- * Speaking, Reading, Writing, Assessments and Exams. Every exercise is freshly
+ * Learn → Communication skills: a separate module with Progress, Speaking,
+ * Listening, Assessments and Exams. Every exercise is freshly
  * written by the AI at the chosen level and graded on the CEFR scale.
  */
 export function CommunicationPage({ embedded = false }: { embedded?: boolean }) {
@@ -175,57 +164,80 @@ export function CommunicationPage({ embedded = false }: { embedded?: boolean }) 
       )}
 
       <header className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 pt-5">
-          <div>
-            <h1 className="text-xl font-extrabold tracking-[0.18em] text-[var(--text)]">COMMUNICATION SKILLS</h1>
-            <p className="text-sm text-[var(--textSecondary)]">
-              Listening · Speaking · Reading · Writing — for interviews and work
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-5">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold tracking-tight text-[var(--text)]">Communication Skills</h1>
+            <p className="mt-0.5 text-sm text-[var(--textSecondary)]">
+              Practice Speaking &amp; Listening with AI feedback for interviews and work.
             </p>
           </div>
           {home && (
-            <div className="flex items-center gap-4 text-sm">
-              <div className="text-right">
-                <p className="text-[var(--textSecondary)]">Overall level</p>
-                <p className="text-lg font-bold text-[var(--text)]">{home.overallCefr ?? '—'}</p>
+            <div className="flex flex-wrap items-center gap-2.5 text-sm">
+              <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2">
+                <Trophy size={15} className="text-amber-500" />
+                <div>
+                  <span className="block text-[10px] font-semibold uppercase tracking-wide text-[var(--textTertiary)]">
+                    CEFR Level
+                  </span>
+                  <span className="text-sm font-bold leading-none text-[var(--text)]">
+                    {home.overallCefr ?? 'Not rated'}
+                  </span>
+                </div>
               </div>
-              <div className="text-right">
-                <p className="text-[var(--textSecondary)]">Today</p>
-                <p className="text-lg font-bold text-[var(--text)]">
-                  {home.todayCount}/{home.dailyLimit}
-                </p>
+              <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2">
+                <Flame size={15} className="text-orange-500" />
+                <div>
+                  <span className="block text-[10px] font-semibold uppercase tracking-wide text-[var(--textTertiary)]">
+                    Active Days
+                  </span>
+                  <span className="text-sm font-bold leading-none text-[var(--text)]">
+                    {home.practiceDays} / 7 days
+                  </span>
+                </div>
+              </div>
+              <div className="flex min-w-[144px] flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold uppercase tracking-wide text-[var(--textTertiary)]">Today</span>
+                  <span className="font-bold text-[var(--text)]">
+                    {home.todayCount}/{home.dailyLimit}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--primary)] transition-all"
+                    style={{
+                      width: `${Math.min(100, home.dailyLimit ? (home.todayCount / home.dailyLimit) * 100 : 0)}%`,
+                    }}
+                  />
+                </div>
               </div>
             </div>
           )}
         </div>
         <nav
-          className="mt-4 flex overflow-x-auto border-t border-[var(--border)] px-2"
+          className="flex items-center gap-0.5 overflow-x-auto border-t border-[var(--border)] bg-[var(--background)]/40 px-3"
           aria-label="Communication sections"
         >
           {TABS.map((t) => {
             const active = t.key === tabKey;
-            const lsrw = ['listening', 'speaking', 'reading', 'writing'].includes(t.key);
+            const showDivider = t.key === 'assessments';
             return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => openTab(t.key)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex shrink-0 items-center gap-2 border-b-[3px] px-4 py-3 text-sm font-semibold transition ${
-                  active ? t.accent : 'border-transparent text-[var(--textSecondary)] hover:text-[var(--text)]'
-                }`}
-              >
-                {lsrw ? (
-                  <span className="text-base">
-                    <span className={`text-lg font-black ${active ? '' : 'text-[var(--text)]'}`}>{t.label[0]}</span>
-                    {t.label.slice(1)}
-                  </span>
-                ) : (
-                  <>
-                    {t.icon}
-                    {t.label}
-                  </>
-                )}
-              </button>
+              <div key={t.key} className="flex shrink-0 items-center">
+                {showDivider && <span className="mx-1.5 h-5 w-px bg-[var(--border)]" aria-hidden />}
+                <button
+                  type="button"
+                  onClick={() => openTab(t.key)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex shrink-0 items-center gap-2 border-b-2 px-3.5 py-3 text-sm font-semibold transition ${
+                    active
+                      ? 'border-[var(--primary)] text-[var(--primary)]'
+                      : 'border-transparent text-[var(--textSecondary)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  <span className={active ? 'text-[var(--primary)]' : 'opacity-75'}>{t.icon}</span>
+                  <span>{t.label}</span>
+                </button>
+              </div>
             );
           })}
         </nav>
@@ -250,7 +262,20 @@ export function CommunicationPage({ embedded = false }: { embedded?: boolean }) 
         (attemptId ? (
           <AttemptView id={attemptId} tab={tab} onAnother={() => openTab(tabKey)} onChanged={() => void reload()} />
         ) : tabKey === 'progress' ? (
-          <ProgressTab home={home} onOpenTab={openTab} onOpenAttempt={(a) => openAttempt(a.id, SKILL_TAB[a.skill])} />
+          <ProgressTab
+            home={home}
+            onOpenTab={openTab}
+            onOpenGrammar={() => setParams(embedded ? { section: 'grammar' } : { section: 'grammar' })}
+            onOpenAttempt={(a) => openAttempt(a.id, SKILL_TAB[a.skill] ?? 'progress')}
+          />
+        ) : tabKey === 'speaking' ? (
+          <SpeakingGamePanel initialLevel={levelFor(home.skills.find((s) => s.skill === 'SPEAKING')?.cefr)} />
+        ) : tabKey === 'listening' ? (
+          <ListeningGamePanel
+            home={home}
+            initialLevel={levelFor(home.skills.find((s) => s.skill === 'LISTENING')?.cefr)}
+            onChanged={() => void reload()}
+          />
         ) : (
           <SkillTab
             key={tab.key}
@@ -278,113 +303,486 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
+function readLocalCounts() {
+  if (typeof window === 'undefined') {
+    return { speakingCleared: 0, speakingPoints: 0, speakingStreak: 0, grammarMastered: 0, grammarPoints: 0 };
+  }
+  try {
+    const rawSpeak = window.localStorage.getItem('rightpath:speaking-game:v2');
+    const speak = rawSpeak
+      ? (JSON.parse(rawSpeak) as { points?: number; streak?: number; completedPromptIds?: string[] })
+      : {};
+    const rawGram = window.localStorage.getItem('rightpath:grammar-studio:v1');
+    const gram = rawGram
+      ? (JSON.parse(rawGram) as { points?: number; masteredTopicIds?: string[] })
+      : {};
+    return {
+      speakingCleared: Array.isArray(speak.completedPromptIds) ? speak.completedPromptIds.length : 0,
+      speakingPoints: typeof speak.points === 'number' ? speak.points : 0,
+      speakingStreak: typeof speak.streak === 'number' ? speak.streak : 0,
+      grammarMastered: Array.isArray(gram.masteredTopicIds) ? gram.masteredTopicIds.length : 0,
+      grammarPoints: typeof gram.points === 'number' ? gram.points : 0,
+    };
+  } catch {
+    return { speakingCleared: 0, speakingPoints: 0, speakingStreak: 0, grammarMastered: 0, grammarPoints: 0 };
+  }
+}
+
 function ProgressTab({
   home,
   onOpenTab,
+  onOpenGrammar,
   onOpenAttempt,
 }: {
   home: CommunicationHome;
   onOpenTab: (k: TabKey) => void;
+  onOpenGrammar: () => void;
   onOpenAttempt: (a: CommAttemptSummary) => void;
 }) {
-  const focusTab = TABS.find((t) => t.key === SKILL_TAB[home.focusSkill])!;
+  const local = readLocalCounts();
+  const focusTab =
+    TABS.find((t) => t.key === SKILL_TAB[home.focusSkill]) ?? TABS.find((t) => t.key === 'speaking')!;
+  const focusIsHidden = HIDDEN_SKILLS.has(home.focusSkill);
+  const speakingTotal = SPEAKING_PROMPTS.length;
+  const grammarTotal = GRAMMAR_TOPICS.length;
+  const speakingProgress = home.skills.find((s) => s.skill === 'SPEAKING');
+  const listeningProgress = home.skills.find((s) => s.skill === 'LISTENING');
+  const visibleRecent = home.recent.filter((a) => !HIDDEN_SKILLS.has(a.skill) && Boolean(SKILL_TAB[a.skill]));
+  const checkTabs = TABS.filter((t) => t.key === 'assessments' || t.key === 'exams');
+  const taskCountFor = (skill?: CommSkill) =>
+    skill ? home.catalog.filter((c) => c.skill === skill).length : 0;
+
+  const speakingPct = speakingTotal ? Math.round((local.speakingCleared / speakingTotal) * 100) : 0;
+  const grammarPct = grammarTotal ? Math.round((local.grammarMastered / grammarTotal) * 100) : 0;
+  const listeningPct =
+    listeningProgress?.averageScore != null ? Math.min(100, Math.max(0, listeningProgress.averageScore)) : 0;
+
+  const cefrBandKey = home.overallCefr
+    ? home.overallCefr.startsWith('C')
+      ? 'C'
+      : home.overallCefr.startsWith('B')
+        ? 'B'
+        : 'A'
+    : null;
+
   return (
     <div className="space-y-6">
-      <section
-        className={`rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] text-[var(--text)] dark:border-[var(--border)] dark:from-emerald-950/30 p-6 shadow-sm`}
-      >
-        <div className="flex flex-wrap items-center gap-6">
-          <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-[var(--primary)]/10 ring-4 ring-[var(--primary)]/20">
-            <span className="text-3xl font-black">{home.overallCefr ?? 'New'}</span>
-            <span className="text-[11px] uppercase tracking-wide opacity-80">
-              {home.overallScore != null ? `${home.overallScore}/100` : 'start below'}
+      {/* Recommended Next Step Hero */}
+      <section className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] p-5 text-[var(--text)] shadow-sm dark:border-[var(--border)] dark:from-emerald-950/30 sm:p-6">
+        <div className="flex flex-wrap items-center gap-5">
+          <div className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-2xl bg-[var(--primary)]/10 ring-4 ring-[var(--primary)]/15">
+            <span className="text-2xl font-black text-[var(--primary)]">{home.overallCefr ?? 'Start'}</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+              {home.overallScore != null ? `${home.overallScore}/100` : 'Level 1'}
             </span>
           </div>
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 text-sm font-medium uppercase tracking-wide opacity-80">
-              <Target size={15} /> Your next step
+            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--primary)]">
+              <Target size={14} /> Recommended Next Step
             </p>
-            <p className="mt-1 text-lg font-semibold">{home.focusMessage}</p>
-            <p className="mt-1 flex items-center gap-1.5 text-sm opacity-80">
-              <CalendarCheck size={15} /> Practised on {home.practiceDays} of the last 7 days
+            <p className="mt-1 text-lg font-bold leading-snug text-[var(--text)]">
+              {focusIsHidden ? focusTab.blurb : home.focusMessage}
             </p>
+            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[var(--textSecondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarCheck size={14} className="text-[var(--primary)]" />
+                Active {home.practiceDays} of last 7 days
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Trophy size={14} className="text-amber-500" />
+                {local.speakingPoints + local.grammarPoints} studio points earned
+              </span>
+            </div>
           </div>
-          <Button
-            variant="secondary"
-            className=""
-            rightIcon={<ArrowRight size={16} />}
-            onClick={() => onOpenTab(focusTab.key)}
-          >
-            Practise {focusTab.label}
+          <Button size="md" rightIcon={<ArrowRight size={16} />} onClick={() => onOpenTab(focusTab.key)}>
+            Start {focusTab.label}
           </Button>
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {home.skills.map((s) => (
-          <SkillCard key={s.skill} progress={s} onOpen={() => onOpenTab(SKILL_TAB[s.skill])} />
-        ))}
+      {/* At-a-glance 3-pillar summary strip */}
+      <section className="grid gap-3 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => onOpenTab('speaking')}
+          className="flex items-center gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm transition hover:border-[var(--primary)]/50 hover:shadow-md"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <Mic size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--textTertiary)]">Speaking</p>
+            <p className="text-lg font-black text-[var(--text)]">
+              {local.speakingCleared} <span className="text-xs font-medium text-[var(--textSecondary)]">/ {speakingTotal} prompts</span>
+            </p>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]/70">
+              <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${speakingPct}%` }} />
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenTab('listening')}
+          className="flex items-center gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm transition hover:border-[var(--primary)]/50 hover:shadow-md"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <Headphones size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--textTertiary)]">Listening</p>
+            <p className="text-lg font-black text-[var(--text)]">
+              {listeningProgress?.attempts ?? 0}{' '}
+              <span className="text-xs font-medium text-[var(--textSecondary)]">
+                clips{listeningProgress?.cefr ? ` · ${listeningProgress.cefr}` : ' done'}
+              </span>
+            </p>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]/70">
+              <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${listeningPct}%` }} />
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenGrammar}
+          className="flex items-center gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm transition hover:border-[var(--primary)]/50 hover:shadow-md"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+            <BookOpen size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--textTertiary)]">Grammar</p>
+            <p className="text-lg font-black text-[var(--text)]">
+              {local.grammarMastered}{' '}
+              <span className="text-xs font-medium text-[var(--textSecondary)]">/ {grammarTotal} mastered</span>
+            </p>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]/70">
+              <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${grammarPct}%` }} />
+            </div>
+          </div>
+        </button>
       </section>
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
-        <h2 className="mb-3 font-semibold text-[var(--text)]">Recent practice</h2>
-        {home.recent.length === 0 ? (
-          <p className="text-sm text-[var(--textSecondary)]">
-            Nothing yet. Start with a Speaking or Listening exercise — each takes 5–10 minutes.
-          </p>
-        ) : (
-          <AttemptList attempts={home.recent} onOpen={onOpenAttempt} showSkill />
-        )}
-      </section>
+      {/* Core Skills Practice Cards */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+            Core Skills Practice
+          </h2>
+          <span className="text-xs text-[var(--textTertiary)]">Interactive studios with instant feedback</span>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {/* Speaking Studio Card */}
+          <button
+            type="button"
+            onClick={() => onOpenTab('speaking')}
+            className={`group flex h-full flex-col rounded-2xl border bg-[var(--surface)] p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+              home.focusSkill === 'SPEAKING'
+                ? 'border-[var(--primary)]/70 ring-1 ring-[var(--primary)]/15'
+                : 'border-[var(--border)] hover:border-[var(--primary)]/40'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
+                  <Mic size={20} />
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-base font-bold text-[var(--text)]">Speaking Studio</p>
+                    {home.focusSkill === 'SPEAKING' && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)]">
+                        <Sparkles size={11} /> Next
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--textTertiary)]">
+                    {local.speakingCleared > 0
+                      ? `${local.speakingCleared}/${speakingTotal} cleared · ${local.speakingPoints} pts · ${local.speakingStreak} streak`
+                      : `${speakingTotal} prompts across Basic, Intermediate & Advanced`}
+                  </p>
+                </div>
+              </div>
+              <span className={`text-xl font-black ${scoreTone(speakingProgress?.averageScore ?? null)}`}>
+                {speakingProgress?.cefr ?? `${speakingPct}%`}
+              </span>
+            </div>
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-5 text-sm text-[var(--textSecondary)]">
-        <p className="mb-2 font-semibold text-[var(--text)]">What the levels mean (CEFR)</p>
-        <div className="grid gap-2 sm:grid-cols-3">
-          <p>
-            <b className="text-[var(--text)]">A1–A2 · Basic</b> — simple everyday sentences.
-          </p>
-          <p>
-            <b className="text-[var(--text)]">B1–B2 · Independent</b> — clear answers in meetings and interviews. Most
-            IT jobs expect B2.
-          </p>
-          <p>
-            <b className="text-[var(--text)]">C1–C2 · Proficient</b> — fluent, precise and persuasive.
-          </p>
+            <p className="mt-3 text-xs leading-relaxed text-[var(--textSecondary)]">
+              Read sentences aloud for clarity and summarize given topics in your own words — with pace, filler word, and voice replay coaching.
+            </p>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {['Read Aloud', 'Summarize Topic', 'Pace & Fillers', 'Voice Replay'].map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-[var(--border)] bg-[var(--background)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--textSecondary)]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+
+            <div className="mt-auto space-y-2.5 pt-4">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]/70">
+                <div
+                  className="h-full rounded-full bg-[var(--primary)] transition-all"
+                  style={{ width: `${speakingPct}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--textTertiary)]">+1 pt per cleared prompt</span>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)]">
+                  {local.speakingCleared > 0 ? 'Continue Speaking' : 'Start Speaking'}
+                  <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
+                </span>
+              </div>
+            </div>
+          </button>
+
+          {/* Listening Audio Studio Card */}
+          <button
+            type="button"
+            onClick={() => onOpenTab('listening')}
+            className={`group flex h-full flex-col rounded-2xl border bg-[var(--surface)] p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+              home.focusSkill === 'LISTENING'
+                ? 'border-[var(--primary)]/70 ring-1 ring-[var(--primary)]/15'
+                : 'border-[var(--border)] hover:border-[var(--primary)]/40'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
+                  <Headphones size={20} />
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-base font-bold text-[var(--text)]">Listening Audio Studio</p>
+                    {home.focusSkill === 'LISTENING' && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)]">
+                        <Sparkles size={11} /> Next
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--textTertiary)]">
+                    {listeningProgress && listeningProgress.attempts > 0
+                      ? `${listeningProgress.attempts} done · avg ${listeningProgress.averageScore}% · best ${listeningProgress.bestScore}%`
+                      : 'Fresh unpredictable AI audio clips every session'}
+                  </p>
+                </div>
+              </div>
+              <span className={`text-xl font-black ${scoreTone(listeningProgress?.averageScore ?? null)}`}>
+                {listeningProgress?.cefr ?? '—'}
+              </span>
+            </div>
+
+            <p className="mt-3 text-xs leading-relaxed text-[var(--textSecondary)]">
+              Listen to fresh 1.5–3 minute single-speaker audio clips covering real scenarios, then answer mixed True/False and MCQ questions.
+            </p>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {['1.5–3 min Audio', 'Fresh Every Time', 'True / False', 'MCQs'].map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-[var(--border)] bg-[var(--background)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--textSecondary)]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+
+            <div className="mt-auto space-y-2.5 pt-4">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]/70">
+                <div
+                  className="h-full rounded-full bg-[var(--primary)] transition-all"
+                  style={{ width: `${listeningPct}%` }}
+                />
+              </div>
+              <div className={`flex items-center justify-between ${scoreTone(listeningProgress?.averageScore ?? null)}`}>
+                {listeningProgress && listeningProgress.trend.length >= 2 ? (
+                  <Sparkline values={listeningProgress.trend} />
+                ) : (
+                  <span className="text-xs font-medium text-[var(--textTertiary)]">AI-graded on CEFR scale</span>
+                )}
+                <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)]">
+                  {listeningProgress && listeningProgress.attempts > 0 ? 'Continue Listening' : 'Start Listening'}
+                  <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
+                </span>
+              </div>
+            </div>
+          </button>
         </div>
       </section>
-    </div>
-  );
-}
 
-function SkillCard({ progress, onOpen }: { progress: CommSkillProgress; onOpen: () => void }) {
-  const tab = TABS.find((t) => t.key === SKILL_TAB[progress.skill])!;
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <span
-          className={`flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]`}
-        >
-          {tab.icon}
-        </span>
-        <span className={`text-2xl font-black ${scoreTone(progress.averageScore)}`}>{progress.cefr ?? '—'}</span>
+      {/* Grammar + Assessments & Full Exams strip */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+          Learn Rules &amp; Test Your Progress
+        </h2>
+        <div className="grid gap-4 md:grid-cols-3">
+          <button
+            type="button"
+            onClick={onOpenGrammar}
+            className="group flex items-start gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--primary)]/50 hover:shadow-md"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              <BookOpen size={18} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--text)]">Grammar Studio</span>
+                <span className="rounded-full bg-[var(--background)] px-2 py-0.5 text-[11px] font-medium text-[var(--textSecondary)]">
+                  {local.grammarMastered}/{grammarTotal}
+                </span>
+              </span>
+              <span className="mt-1 block text-xs leading-relaxed text-[var(--textSecondary)]">
+                Learn essential rules, mistakes to avoid, and take a 5-question topic test.
+              </span>
+              <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)]">
+                Open Grammar <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
+              </span>
+            </span>
+          </button>
+
+          {checkTabs.map((t) => {
+            const count = taskCountFor(t.skill);
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => onOpenTab(t.key)}
+                className="group flex items-start gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--primary)]/50 hover:shadow-md"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
+                  {t.icon}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--text)]">{t.label}</span>
+                    {count > 0 && (
+                      <span className="rounded-full bg-[var(--background)] px-2 py-0.5 text-[11px] font-medium text-[var(--textSecondary)]">
+                        {count} {count === 1 ? 'format' : 'formats'}
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-[var(--textSecondary)]">{t.blurb}</span>
+                  <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)]">
+                    Open {t.label} <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Recent practice + CEFR guide side by side */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm lg:col-span-7">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-[var(--text)]">Recent Activity</h2>
+            {visibleRecent.length > 0 && (
+              <span className="text-xs text-[var(--textTertiary)]">{visibleRecent.length} latest</span>
+            )}
+          </div>
+          {visibleRecent.length === 0 ? (
+            <div className="space-y-3 rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)]/50 p-5 text-center sm:text-left">
+              <p className="text-sm text-[var(--textSecondary)]">
+                No graded listening clips, assessments, or exams yet. Start your first quick session:
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+                {(['speaking', 'listening'] as TabKey[]).map((key) => {
+                  const t = TABS.find((x) => x.key === key)!;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => onOpenTab(key)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                    >
+                      {t.icon}
+                      {t.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={onOpenGrammar}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text)] transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                >
+                  <BookOpen size={15} />
+                  Grammar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <AttemptList attempts={visibleRecent} onOpen={onOpenAttempt} showSkill />
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm lg:col-span-5">
+          <h2 className="mb-3 font-semibold text-[var(--text)]">Your CEFR Roadmap</h2>
+          <div className="space-y-2.5 text-sm text-[var(--textSecondary)]">
+            <div
+              className={`flex items-start gap-3 rounded-xl border p-3 transition ${
+                cefrBandKey === 'A'
+                  ? 'border-amber-400/70 bg-amber-50 dark:bg-amber-950/30'
+                  : 'border-transparent bg-[var(--background)]'
+              }`}
+            >
+              <span className="shrink-0 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                A1–A2
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-[var(--text)]">Basic Foundation</p>
+                <p className="text-xs">Clear everyday sentences and familiar topics.</p>
+              </div>
+              {cefrBandKey === 'A' && <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-amber-600" />}
+            </div>
+
+            <div
+              className={`flex items-start gap-3 rounded-xl border p-3 transition ${
+                cefrBandKey === 'B'
+                  ? 'border-emerald-400/70 bg-emerald-50 dark:bg-emerald-950/30'
+                  : 'border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-500/20 dark:bg-emerald-950/15'
+              }`}
+            >
+              <span className="shrink-0 rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                B1–B2
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-1.5 font-semibold text-[var(--text)]">
+                  Independent
+                  <span className="rounded bg-[var(--primary)]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--primary)]">
+                    Interview Goal
+                  </span>
+                </p>
+                <p className="text-xs">Confident answers in meetings &amp; interviews. Most IT roles target B2.</p>
+              </div>
+              {cefrBandKey === 'B' && <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-600" />}
+            </div>
+
+            <div
+              className={`flex items-start gap-3 rounded-xl border p-3 transition ${
+                cefrBandKey === 'C'
+                  ? 'border-indigo-400/70 bg-indigo-50 dark:bg-indigo-950/30'
+                  : 'border-transparent bg-[var(--background)]'
+              }`}
+            >
+              <span className="shrink-0 rounded-md bg-indigo-500/15 px-2 py-0.5 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                C1–C2
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-[var(--text)]">Proficient &amp; Executive</p>
+                <p className="text-xs">Fluent, structured, and persuasive communication.</p>
+              </div>
+              {cefrBandKey === 'C' && <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-indigo-600" />}
+            </div>
+          </div>
+        </section>
       </div>
-      <p className="mt-3 font-semibold text-[var(--text)]">{progress.title}</p>
-      <p className="text-sm text-[var(--textSecondary)]">
-        {progress.attempts
-          ? `${progress.attempts} done · average ${progress.averageScore} · best ${progress.bestScore}`
-          : 'Not started yet'}
-      </p>
-      <div className={`mt-2 flex items-center justify-between ${scoreTone(progress.averageScore)}`}>
-        <Sparkline values={progress.trend} />
-        <span className="flex items-center gap-1 text-sm font-medium text-[var(--primary)] opacity-0 transition group-hover:opacity-100">
-          Practise <ArrowRight size={14} />
-        </span>
-      </div>
-    </button>
+    </div>
   );
 }
 
@@ -409,7 +807,7 @@ function AttemptList({
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium text-[var(--text)]">{a.title}</span>
               <span className="text-xs text-[var(--textSecondary)]">
-                {showSkill && `${TABS.find((t) => t.key === SKILL_TAB[a.skill])?.label} · `}
+                {showSkill && `${TABS.find((t) => t.key === SKILL_TAB[a.skill])?.label ?? a.skill} · `}
                 {COMM_LEVEL_LABEL[a.level]} · {new Date(a.createdAt).toLocaleDateString()}
               </span>
             </span>
@@ -488,25 +886,34 @@ function SkillTab({
         </div>
       </section>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-[var(--textSecondary)]">Level</span>
-        {LEVELS.map((l) => (
-          <button
-            key={l}
-            type="button"
-            onClick={() => setLevel(l)}
-            className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${
-              l === level
-                ? 'bg-[var(--primary)] text-white shadow'
-                : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--textSecondary)] hover:border-[var(--primary)]'
-            }`}
-          >
-            {COMM_LEVEL_LABEL[l]}
-          </button>
-        ))}
-        {progress?.cefr && (
-          <span className="text-xs text-[var(--textTertiary)]">Suggested from your {progress.cefr} level</span>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+            Difficulty
+          </span>
+          <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--background)] p-1">
+            {LEVELS.map((l) => (
+              <button
+                key={l}
+                type="button"
+                onClick={() => setLevel(l)}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  l === level
+                    ? 'bg-[var(--primary)] text-white shadow-sm'
+                    : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
+                }`}
+              >
+                {COMM_LEVEL_LABEL[l]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-3 text-xs text-[var(--textTertiary)]">
+          {progress?.cefr && <span>Suggested from your {progress.cefr} level</span>}
+          <span className="rounded-full bg-[var(--background)] px-2.5 py-1 font-medium text-[var(--textSecondary)]">
+            {tasks.length} {tasks.length === 1 ? 'exercise' : 'exercises'}
+          </span>
+        </div>
       </div>
 
       {startError && (
@@ -521,14 +928,18 @@ function SkillTab({
         </p>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section
+        className={`grid gap-4 sm:grid-cols-2 ${
+          tasks.length >= 3 && tasks.length !== 4 ? 'lg:grid-cols-3' : ''
+        }`}
+      >
         {tasks.map((t) => (
           <article
             key={t.key}
-            className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm"
+            className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm transition hover:border-[var(--primary)]/40 hover:shadow-md"
           >
             <h3 className="font-semibold text-[var(--text)]">{t.title}</h3>
-            <p className="mt-1 flex-1 text-sm text-[var(--textSecondary)]">{t.description}</p>
+            <p className="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--textSecondary)]">{t.description}</p>
             <Button
               className="mt-4"
               onClick={() => void start(t.key)}

@@ -233,6 +233,7 @@ export const ENDPOINTS = {
     COMM_HOME: "/api/learning/communication",
     COMM_ATTEMPTS: "/api/learning/communication/attempts",
     COMM_ATTEMPT: (id: string) => `/api/learning/communication/attempts/${seg(id)}`,
+    COMM_AUDIO: (id: string) => `/api/learning/communication/attempts/${seg(id)}/audio`,
     COMM_SUBMIT: (id: string) => `/api/learning/communication/attempts/${seg(id)}/submit`,
     HUB_ITEM: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}`,
     HUB_ANSWER: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/answer`,

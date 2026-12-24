@@ -291,6 +291,20 @@ export const learningService = {
     start: (skill: string, level: string, taskType: string) =>
       call(() => api.post<CommAttempt>(R.COMM_ATTEMPTS, { skill, level, taskType }, { ...QUIET, timeout: 240_000 })),
     getAttempt: (id: string) => call(() => api.get<CommAttempt>(R.COMM_ATTEMPT(id), QUIET)),
+    /** Fetches synthesized MP3 audio for a Listening clip; returns null when server TTS is unavailable. */
+    getAudioBlob: async (id: string): Promise<Blob | null> => {
+      try {
+        const res = await api.get<Blob>(R.COMM_AUDIO(id), {
+          ...QUIET,
+          responseType: 'blob',
+          timeout: 120_000,
+        });
+        if (res.status === 204 || !res.data || res.data.size === 0) return null;
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
     /** Grades the attempt; speaking and writing are evaluated by the AI. */
     submit: (id: string, body: CommSubmit) =>
       call(() => api.post<CommAttempt>(R.COMM_SUBMIT(id), body, { ...QUIET, timeout: 240_000 })),
