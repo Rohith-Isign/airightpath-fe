@@ -13,6 +13,7 @@ import {
   Sparkles,
   Target,
   Trophy,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
@@ -33,7 +34,7 @@ import { MenuLink, SkillTutorial } from '@/components/learning/SkillTutorial';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
 import { SpeakWithAIPanel } from '@/components/learning/SpeakWithAIPanel';
-import { CareerPlanPanel } from '@/components/learning/CareerPlanPanel';
+import { ConnectMentorPanel } from '@/components/learning/ConnectMentorPanel';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import type { SkillLink } from '@/types/practice.types';
@@ -57,7 +58,7 @@ const MODULE_HEADER: Record<LearningModuleTab, { title: string; text: string }> 
   },
   career: {
     title: 'Career',
-    text: 'Your job readiness, a reassessment to measure progress, and support from our team.',
+    text: 'Grow beyond the lessons: coaching from your AI Professor, communication practice with AI feedback, and mentor support.',
   },
 };
 
@@ -133,8 +134,9 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const awaitingRelease = dashboard?.jobsAwaitingRelease ?? 0;
   const growOn = Boolean(access?.growEnabled);
   const careerOn = Boolean(access?.careerEnabled);
-  // Learn needs the roadmap only in its roadmap tab; Grow always coaches on the roadmap's topics.
-  const needJob = module === 'learn' ? learnOn && learnSection === 'roadmap' : module === 'grow' && growOn;
+  // Learn needs the roadmap only in its roadmap tab; Grow and Career coach on the roadmap's topics.
+  const needJob =
+    module === 'learn' ? learnOn && learnSection === 'roadmap' : module === 'grow' ? growOn : careerOn;
 
   // 2. The roadmap and its evidence, loaded only once the roadmap is opened.
   const job = useCachedLoad<JobData>(needJob && jobPrefix ? `learn:job:${jobPrefix}` : null, async () => {
@@ -304,7 +306,9 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
               ? 'communication'
               : searchParams.get('section') === 'grammar'
                 ? 'grammar'
-                : 'professor'
+                : module === 'career' && searchParams.get('section') === 'mentor'
+                  ? 'mentor'
+                  : 'professor'
           }
           onGrowSection={(section) => {
             const next = new URLSearchParams();
@@ -408,45 +412,52 @@ function PlanModule({
   onGenerate: (regenerate: boolean) => Promise<void>;
 }) {
   if (!enabled) return <LockedModule requiredTier={module === 'grow' ? 'GROW' : 'CAREER'} />;
-  if (module === 'grow') {
-    return (
-      <div className="space-y-5">
-        <GrowTabs section={growSection} onChange={onGrowSection} />
-        {growSection === 'communication' ? (
-          <CommunicationPage embedded />
-        ) : growSection === 'grammar' ? (
-          <GrammarPanel />
-        ) : (
-          <PlanModuleBody
-            module={module}
-            careerOn={careerOn}
-            jobs={jobs}
-            jobPrefix={jobPrefix}
-            onJob={onJob}
-            job={job}
-            onGenerate={onGenerate}
-          />
-        )}
-      </div>
-    );
-  }
   return (
-    <PlanModuleBody
-      module={module}
-      careerOn={careerOn}
-      jobs={jobs}
-      jobPrefix={jobPrefix}
-      onJob={onJob}
-      job={job}
-      onGenerate={onGenerate}
-    />
+    <div className="space-y-5">
+      <GrowTabs
+        section={growSection}
+        onChange={onGrowSection}
+        showMentorButton={module === 'career'}
+        ariaLabel={module === 'career' ? 'Career sections' : 'Grow sections'}
+      />
+      {growSection === 'communication' ? (
+        <CommunicationPage embedded />
+      ) : growSection === 'grammar' ? (
+        <GrammarPanel />
+      ) : module === 'career' && growSection === 'mentor' ? (
+        <ConnectMentorPanel
+          jobPrefix={jobPrefix}
+          jobTitle={jobs.find((j) => j.jobPrefix === jobPrefix)?.jobTitle}
+        />
+      ) : (
+        <PlanModuleBody
+          module={module}
+          careerOn={careerOn}
+          jobs={jobs}
+          jobPrefix={jobPrefix}
+          onJob={onJob}
+          job={job}
+          onGenerate={onGenerate}
+        />
+      )}
+    </div>
   );
 }
 
-type GrowSection = 'professor' | 'communication' | 'grammar';
+type GrowSection = 'professor' | 'communication' | 'grammar' | 'mentor';
 
-/** Grow's three sections: AI Professor (needs released results), Communication skills, and Grammar. */
-function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: GrowSection) => void }) {
+/** Grow and Career sections: AI Professor (needs released results), Communication skills, Grammar, plus Connect With Mentor on Career. */
+function GrowTabs({
+  section,
+  onChange,
+  showMentorButton = false,
+  ariaLabel = 'Grow sections',
+}: {
+  section: GrowSection;
+  onChange: (s: GrowSection) => void;
+  showMentorButton?: boolean;
+  ariaLabel?: string;
+}) {
   const tabs: { key: GrowSection; label: string; hint?: string; icon: ReactElement }[] = [
     { key: 'professor', label: 'AI Professor', hint: 'Coaching on your roadmap topics', icon: <Sparkles size={16} /> },
     {
@@ -466,7 +477,7 @@ function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: G
     <div
       className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border)]"
       role="tablist"
-      aria-label="Grow sections"
+      aria-label={ariaLabel}
     >
       {tabs.map((t) => {
         const active = section === t.key;
@@ -493,6 +504,27 @@ function GrowTabs({ section, onChange }: { section: GrowSection; onChange: (s: G
           </button>
         );
       })}
+      {showMentorButton && (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'mentor'}
+          onClick={() => onChange('mentor')}
+          className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-left transition ${
+            section === 'mentor'
+              ? 'border-[var(--primary)] text-[var(--primary)]'
+              : 'border-transparent text-[var(--textSecondary)] hover:text-[var(--text)]'
+          }`}
+        >
+          <Users size={16} />
+          <span>
+            <span className="block text-sm font-semibold">Connect With Mentor</span>
+            <span className="hidden text-xs font-normal text-[var(--textSecondary)] sm:block">
+              Talk to a mentor
+            </span>
+          </span>
+        </button>
+      )}
     </div>
   );
 }
@@ -551,18 +583,6 @@ function PlanModuleBody({
       </div>
     ) : null;
 
-  if (module === 'career') {
-    return (
-      <div className="space-y-4">
-        {picker}
-        <CareerPlanPanel
-          jobPrefix={jobPrefix}
-          onSwitchToGrow={() => navigate(ROUTES.CANDIDATE.growForJob(jobPrefix))}
-        />
-      </div>
-    );
-  }
-
   if (!job.data) {
     return job.error ? (
       <div className="rounded-lg border border-[var(--error)] p-3 text-sm text-[var(--error)]" role="alert">
@@ -601,7 +621,9 @@ function PlanModuleBody({
       {job.data.plan ? (
         <GrowPlanPanel
           plan={job.data.plan}
-          onSwitchToCareer={careerOn ? () => navigate(ROUTES.CANDIDATE.careerForJob(jobPrefix)) : undefined}
+          onSwitchToCareer={
+            module === 'grow' && careerOn ? () => navigate(ROUTES.CANDIDATE.careerForJob(jobPrefix)) : undefined
+          }
         />
       ) : (
         <Card>

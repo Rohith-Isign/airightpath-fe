@@ -23,6 +23,7 @@ const AdminJobsPage = lazy(() => import('@/pages/admin/AdminJobsPage').then(modu
 const JobPostFormPage = lazy(() => import('@/pages/admin/JobPostFormPage').then(module => ({ default: module.JobPostFormPage })));
 const CandidateDetailsPage = lazy(() => import('@/pages/admin/CandidateDetailsPage').then(module => ({ default: module.CandidateDetailsPage })));
 const UserListPage = lazy(() => import('@/pages/admin/UserListPage').then(module => ({ default: module.UserListPage })));
+const MentorRequestsPage = lazy(() => import('@/pages/admin/MentorRequestsPage').then(module => ({ default: module.MentorRequestsPage })));
 const QuestionBankPage = lazy(() => import('@/pages/admin/QuestionBankPage').then(module => ({ default: module.QuestionBankPage })));
 const UserDetailsPage = lazy(() => import('@/pages/admin/UserDetailsPage').then(module => ({ default: module.UserDetailsPage })));
 const AtsScreeningPage = lazy(() => import('@/pages/admin/AtsScreeningPage').then(module => ({ default: module.AtsScreeningPage })));
@@ -144,6 +145,7 @@ function App() {
           <Route path="jobs/:jobPrefix/view" element={<JobPostFormPage />} />
           <Route path="candidates" element={<CandidateDetailsPage />} />
           <Route path="users" element={<UserListPage />} />
+          <Route path="mentor-requests" element={<MentorRequestsPage />} />
           <Route path="question-bank" element={<QuestionBankPage />} />
           <Route path="users/:email" element={<UserDetailsPage />} />
           <Route path="ats" element={<AtsScreeningPage />} />
