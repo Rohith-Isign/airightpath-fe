@@ -21,6 +21,7 @@ export const ROUTES = {
     jobsEdit: (jobPrefix: string) => `/admin/jobs/${encodeURIComponent(jobPrefix)}/edit`,
     CANDIDATES: '/admin/candidates',
     USERS: '/admin/users',
+    MENTOR_REQUESTS: '/admin/mentor-requests',
     QUESTION_BANK: '/admin/question-bank',
     userDetail: (email: string) => `/admin/users/${encodeURIComponent(email)}`,
     ATS: '/admin/ats',
