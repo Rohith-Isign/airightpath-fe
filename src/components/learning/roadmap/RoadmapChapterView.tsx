@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { InlineText, RichText } from '@/components/learning/RichText';
 import { CodePlayground } from '@/components/learning/CodePlayground';
+import { CodeExampleGuide } from '@/components/learning/CodeExampleGuide';
 import { ItemRow } from '@/components/practice/PracticeWidgets';
 import { useToast } from '@/components/ui/Toast';
 import { useCachedLoad } from '@/hooks/useCachedLoad';
@@ -26,7 +27,6 @@ import { LearningServiceError, learningService } from '@/services/learning.servi
 import { ROUTES } from '@/config/routes';
 import {
   LEVEL_LABEL,
-  type LessonExample,
   type LessonView,
   type SubjectView,
   type TopicRow,
@@ -259,7 +259,15 @@ export function RoadmapChapterView({
                     <InlineText text={sec.heading} />
                   </h2>
                   <RichText text={sec.body} className="text-[14.5px] leading-7 text-[var(--text)]" />
-                  {sec.example && <ChapterExampleBox example={sec.example} runnable={lesson.runnable} />}
+                  {sec.example && (
+                    <CodeExampleGuide
+                      example={sec.example}
+                      runnable={lesson.runnable}
+                      subjectKey={subject.key}
+                      topicKey={topic.key}
+                      sectionHeading={sec.heading}
+                    />
+                  )}
                 </section>
               ))}
 
@@ -535,42 +543,6 @@ function InterviewQaCard({
         )}
       </div>
     </details>
-  );
-}
-
-function ChapterExampleBox({ example, runnable }: { example: LessonExample; runnable: boolean }) {
-  const [trying, setTrying] = useState(false);
-  return (
-    <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-emerald-50/45 p-4 dark:bg-[var(--surfaceHover)]">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-          Example · {example.language}
-        </span>
-        {runnable && !trying && (
-          <Button size="sm" onClick={() => setTrying(true)}>
-            Try it Yourself
-          </Button>
-        )}
-      </div>
-      <pre className="scrollbar-thin overflow-x-auto rounded-xl border-l-4 border-[#04AA6D] bg-[var(--surface)] p-4 font-mono text-[13px] leading-6 text-[var(--text)]">
-        <code>{example.code}</code>
-      </pre>
-      {example.output && (
-        <div>
-          <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">Output</p>
-          <pre className="scrollbar-thin overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-xs text-emerald-800 dark:text-emerald-300">
-            {example.output}
-          </pre>
-        </div>
-      )}
-      {trying && <CodePlayground initialCode={example.code} language={example.language} height="260px" />}
-      {example.explanation && (
-        <div className="text-sm leading-relaxed text-[var(--textSecondary)]">
-          <strong className="mr-1 text-[var(--text)]">Explanation:</strong>
-          <RichText text={example.explanation} className="inline" />
-        </div>
-      )}
-    </div>
   );
 }
 
