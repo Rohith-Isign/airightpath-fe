@@ -15,6 +15,7 @@ import type {
 } from '@/types/practice.types';
 import type { CommAttempt, CommAttemptSummary, CommSubmit, CommunicationHome } from '@/types/communication.types';
 import type {
+  AdminCandidateLearningSummary,
   CareerSupportRequest,
   AccessPreview,
   CandidateAccessUpdate,
@@ -406,6 +407,15 @@ export const learningService = {
     /** What the candidate would see for one job with these (unsaved) settings. */
     previewAccess: (email: string, request: AccessPreviewRequest) =>
       call(() => api.post<AccessPreview>(R.ADMIN_ACCESS_PREVIEW, request, { ...QUIET, params: { email } })),
+
+    /** How much a candidate has learned, per-skill progress & scores, and daily assessment activity. */
+    getCandidateProgress: (email: string, jobPrefix?: string) =>
+      call(() =>
+        api.get<AdminCandidateLearningSummary[]>(R.ADMIN_PROGRESS, {
+          ...QUIET,
+          params: jobPrefix ? { email, jobPrefix } : { email },
+        }),
+      ),
 
     getSupportRequests: (email?: string) =>
       call(() => api.get<CareerSupportRequest[]>(R.ADMIN_SUPPORT, { ...QUIET, params: email ? { email } : undefined })),

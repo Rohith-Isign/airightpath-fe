@@ -279,6 +279,7 @@ export const ENDPOINTS = {
     // Staff (LEARNING_MANAGE), used from User Management.
     ADMIN_ACCESS: "/api/learning/admin/access",
     ADMIN_ACCESS_PREVIEW: "/api/learning/admin/access/preview",
+    ADMIN_PROGRESS: "/api/learning/admin/progress",
     ADMIN_SUPPORT: "/api/learning/admin/support",
     ADMIN_SUPPORT_UPDATE: (id: number) => `/api/learning/admin/support/${id}`,
   },

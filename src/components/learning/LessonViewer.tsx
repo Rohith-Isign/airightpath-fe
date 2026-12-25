@@ -333,7 +333,10 @@ export function LessonViewer({
       </div>
 
       {tab === 'practice' ? (
-        <PracticePanel topicId={topic.id} />
+        <div className="space-y-6">
+          <PracticePanel topicId={topic.id} />
+          <TopicCodingSandbox skillName={topic.skillName} topicTitle={topic.title} />
+        </div>
       ) : tab === 'test' ? (
         <TopicTestPanel topic={topic} onPassed={(id, score) => onStatusChange(id, 'COMPLETED', score)} />
       ) : tab === 'notes' ? (
@@ -634,5 +637,72 @@ function ExerciseCard({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Optional coding sandbox shown inside Practise for technical/coding skills so
+ * candidates can run real code alongside MCQs for every coding topic.
+ */
+function inferCodingLanguage(skillName: string): { language: string; starter: string } | null {
+  const s = skillName.toLowerCase();
+  if (s.includes('javascript') || s.includes('react') || s.includes('node') || s.includes('typescript')) {
+    return {
+      language: 'javascript',
+      starter: `// Practice ${skillName}\nfunction solve() {\n  console.log("Ready to practise ${skillName}!");\n}\nsolve();\n`,
+    };
+  }
+  if (s.includes('python') || s.includes('django') || s.includes('flask')) {
+    return {
+      language: 'python',
+      starter: `# Practice ${skillName}\ndef solve():\n    print("Ready to practise ${skillName}!")\n\nsolve()\n`,
+    };
+  }
+  if (s.includes('java') || s.includes('spring')) {
+    return {
+      language: 'java',
+      starter: `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Ready to practise ${skillName}!");\n    }\n}\n`,
+    };
+  }
+  if (s.includes('c++') || s.includes('cpp')) {
+    return {
+      language: 'cpp',
+      starter: `#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "Ready to practise ${skillName}!" << endl;\n    return 0;\n}\n`,
+    };
+  }
+  return null;
+}
+
+function TopicCodingSandbox({ skillName, topicTitle }: { skillName: string; topicTitle: string }) {
+  const inferred = inferCodingLanguage(skillName);
+  const [open, setOpen] = useState(false);
+  if (!inferred) return null;
+
+  return (
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+            <Code2 size={16} className="text-[var(--primary)]" /> Coding Practice Playground ({LANGUAGE_LABEL[inferred.language] ?? inferred.language})
+          </p>
+          <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
+            Write and execute code related to <strong className="text-[var(--text)]">{topicTitle}</strong> right here.
+          </p>
+        </div>
+        <Button size="sm" variant={open ? 'outline' : 'primary'} onClick={() => setOpen((v) => !v)}>
+          {open ? 'Hide playground' : 'Open code editor'}
+        </Button>
+      </div>
+      {open && (
+        <div className="mt-4">
+          <CodePlayground
+            initialCode={inferred.starter}
+            language={inferred.language}
+            storageKey={`rp.coding.${skillName}.${topicTitle}`}
+            height="280px"
+          />
+        </div>
+      )}
+    </section>
   );
 }

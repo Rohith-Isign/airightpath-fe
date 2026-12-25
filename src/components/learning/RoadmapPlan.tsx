@@ -297,6 +297,12 @@ export function RoadmapPlan({
   return (
     <div className="space-y-6">
       <PageTitle plan={plan} attempted={attempted} right={headerRight} />
+      <JobSkillsOverview
+        requiredSkills={report?.requiredSkills ?? []}
+        rows={rows}
+        standings={standings}
+        plan={plan}
+      />
       {attempted.length > 0 && <RoundJourney rounds={rounds} advancedTopics={advancedTopics} />}
       <NextStep
         plan={plan}
@@ -328,6 +334,170 @@ export function RoadmapPlan({
         onFinal={onFinal}
       />
       {attempted.length > 0 && <RoundNotes rounds={attempted} standings={standings} />}
+    </div>
+  );
+}
+
+// ── Executive overview: every admin-entered job skill + live metrics ────────
+
+/**
+ * Displays every skill configured by the admin on this Job Post (never guessed
+ * from the description) alongside live roadmap progress, gap status, and test scores.
+ */
+function JobSkillsOverview({
+  requiredSkills,
+  rows,
+  standings,
+  plan,
+}: {
+  requiredSkills: string[];
+  rows: SkillRow[];
+  standings: Standing[];
+  plan: LearningPlan;
+}) {
+  const skillsList = requiredSkills.length > 0 ? requiredSkills : rows.map((r) => r.name);
+  const scoredTests = plan.topics.filter((t) => t.testScore != null);
+  const avgTestScore = scoredTests.length
+    ? Math.round(scoredTests.reduce((sum, t) => sum + (t.testScore ?? 0), 0) / scoredTests.length)
+    : null;
+  const gapsCount = standings.filter((s) => s.label === 'Fix first' || s.label === 'Improve' || s.label === 'Not tested').length;
+
+  const scrollToSkill = (skillName: string) => {
+    const idx = rows.findIndex((r) => r.name.toLowerCase() === skillName.toLowerCase());
+    if (idx >= 0) {
+      document.getElementById(`skill-${idx + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  return (
+    <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+      {/* KPI Metrics Strip */}
+      <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] border-b border-[var(--border)] bg-gradient-to-r from-emerald-50/60 via-[var(--surface)] to-teal-50/40 dark:from-emerald-950/25 dark:via-[var(--surface)] dark:to-teal-950/15 sm:grid-cols-4 sm:divide-y-0">
+        <KpiMetric label="Job Skills" value={`${skillsList.length}`} sub="Configured by admin" />
+        <KpiMetric
+          label="Roadmap Progress"
+          value={`${plan.progress.percentComplete}%`}
+          sub={`${plan.progress.topicsCompleted} of ${plan.progress.topicsTotal} topics done`}
+          accent
+        />
+        <KpiMetric
+          label="Gaps to Close"
+          value={`${gapsCount}`}
+          sub="Target score: 70%+"
+        />
+        <KpiMetric
+          label="Avg Test Score"
+          value={avgTestScore != null ? `${avgTestScore}%` : '—'}
+          sub={scoredTests.length > 0 ? `${scoredTests.length} topic test(s) taken` : 'Pass 70%+ to complete'}
+        />
+      </div>
+
+      {/* Every Required Skill Card Grid */}
+      {skillsList.length > 0 && (
+        <div className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[var(--text)]">Required Skills for this Job</h3>
+              <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
+                Every skill listed by the admin on this job posting — click any skill to jump straight to its learning path.
+              </p>
+            </div>
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              Saved permanently
+            </span>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {skillsList.map((skill) => {
+              const row = rows.find((r) => r.name.toLowerCase() === skill.toLowerCase());
+              const standing = standings.find((s) => s.name.toLowerCase() === skill.toLowerCase());
+              const total = row?.topics.length ?? 0;
+              const done = row?.completed ?? 0;
+              const pct = total > 0 ? Math.round((done * 100) / total) : standing?.label === 'Strong' ? 100 : 0;
+              const bestTest = row
+                ? row.topics.reduce<number | null>(
+                    (max, t) => (t.testScore != null ? Math.max(max ?? 0, t.testScore) : max),
+                    null,
+                  )
+                : null;
+              const score = row?.gap?.currentScore ?? null;
+              const statusLabel = standing?.label ?? (score == null ? 'Not tested' : score >= 70 ? 'Strong' : 'Improve');
+              const badgeCls =
+                statusLabel === 'Strong'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : statusLabel === 'Fix first'
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                    : statusLabel === 'Improve' || statusLabel === 'Almost there'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+
+              return (
+                <button
+                  key={skill}
+                  type="button"
+                  onClick={() => scrollToSkill(skill)}
+                  className="group flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-bold text-[var(--text)] group-hover:text-[var(--primary)]">
+                      {skill}
+                    </span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}>
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[var(--textSecondary)]">
+                    <span>
+                      {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Not assessed yet'}
+                    </span>
+                    <span className="font-semibold text-[var(--text)] tabular-nums">
+                      {bestTest != null ? `Test: ${bestTest}%` : total > 0 ? `${done}/${total} topics` : 'Ready'}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        statusLabel === 'Strong' || pct === 100
+                          ? 'bg-emerald-500'
+                          : statusLabel === 'Fix first'
+                            ? 'bg-rose-500'
+                            : 'bg-[var(--primary)]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function KpiMetric({
+  label,
+  value,
+  sub,
+  accent = false,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  accent?: boolean;
+}) {
+  return (
+    <div className="px-5 py-4">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">{label}</p>
+      <p
+        className={`mt-1 text-2xl font-extrabold tabular-nums ${
+          accent ? 'text-[var(--primary)]' : 'text-[var(--text)]'
+        }`}
+      >
+        {value}
+      </p>
+      <p className="mt-0.5 text-[11px] text-[var(--textSecondary)]">{sub}</p>
     </div>
   );
 }
