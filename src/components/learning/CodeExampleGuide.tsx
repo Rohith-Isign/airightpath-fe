@@ -42,12 +42,24 @@ function writeCachedGuide(key: string, value: string) {
   }
 }
 
+function commentPrefixFor(language: string): string {
+  const l = language.toLowerCase();
+  if (l === 'python' || l === 'py' || l === 'bash' || l === 'sh' || l === 'yaml' || l === 'yml' || l === 'text') {
+    return '#';
+  }
+  if (l === 'sql') return '--';
+  return '//';
+}
+
 interface CodeExampleGuideProps {
   example: LessonExample;
   runnable: boolean;
   /** Used to stream a tailored line-by-line walkthrough from the chapter AI tutor. */
   subjectKey?: string;
   topicKey?: string;
+  /** Alternative streamer (used by personalized roadmap LessonViewer topics). */
+  streamPrompt?: (prompt: string, onToken: (chunk: string) => void) => Promise<unknown>;
+  cacheNamespace?: string;
   sectionHeading?: string;
 }
 
@@ -58,21 +70,23 @@ interface CodeExampleGuideProps {
  * - Toggleable "Try it Yourself" / "Close editor" live playground (full-width)
  * - Clean summary Explanation
  * - On-demand streaming "Explain line by line" mentor walkthrough referencing
- *   the exact displayed line numbers (cached per session so switching tabs keeps it)
+ *   the exact displayed line numbers + commented code version (using `#` / `//` / `--`)
  */
 export function CodeExampleGuide({
   example,
   runnable,
   subjectKey,
   topicKey,
+  streamPrompt,
+  cacheNamespace,
   sectionHeading,
 }: CodeExampleGuideProps) {
   const [trying, setTrying] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const cacheKey = useMemo(
-    () => `rp.lineguide.${subjectKey ?? 'g'}.${topicKey ?? 't'}.${hashCode(example.code)}`,
-    [subjectKey, topicKey, example.code],
+    () => `rp.lineguide.${cacheNamespace ?? `${subjectKey ?? 'g'}.${topicKey ?? 't'}`}.${hashCode(example.code)}`,
+    [cacheNamespace, subjectKey, topicKey, example.code],
   );
   const [guideText, setGuideText] = useState(() => readCachedGuide(cacheKey));
   const [guideOpen, setGuideOpen] = useState(() => Boolean(readCachedGuide(cacheKey)));
@@ -83,7 +97,8 @@ export function CodeExampleGuide({
   const preview: PreviewLanguage | null =
     example.language === 'html' || example.language === 'jsx' ? example.language : null;
   const canTry = runnable || preview !== null;
-  const canExplainLineByLine = Boolean(subjectKey && topicKey);
+  const canExplainLineByLine = Boolean(streamPrompt || (subjectKey && topicKey));
+  const commentPrefix = commentPrefixFor(example.language);
 
   const lines = useMemo(() => example.code.replace(/\r\n/g, '\n').split('\n'), [example.code]);
 
@@ -98,7 +113,7 @@ export function CodeExampleGuide({
   };
 
   const explainLineByLine = async () => {
-    if (!subjectKey || !topicKey) return;
+    if (!canExplainLineByLine) return;
     setGuideOpen(true);
     setGuideLoading(true);
     setGuideError(null);
@@ -108,22 +123,28 @@ export function CodeExampleGuide({
     const context = sectionHeading ? ` for the section "${sectionHeading}"` : '';
     const prompt =
       `Act as a patient, clear coding mentor. Walk through this ${example.language} example${context} ` +
-      `line by line so a beginner deeply understands WHY every line is written.\n\n` +
+      `deeply and line by line so a beginner understands WHY every single line is written.\n\n` +
       `Code (with line numbers):\n\`\`\`${example.language}\n${numbered}\n\`\`\`\n\n` +
-      `Format your answer cleanly using **bold** section titles, bullet/numbered lists, and \`inline code\` ` +
-      `(do not use # markdown headings):\n` +
-      `1. **What this program does**: 1–2 plain-English sentences.\n` +
-      `2. **Line-by-line guide**: Go through every meaningful line using its exact line number (e.g. **Line 3:** \`...\`). ` +
+      `Format your answer cleanly using **bold** section titles, bullet/numbered lists, fenced code blocks, and \`inline code\` ` +
+      `(do not use # markdown headings for titles):\n` +
+      `1. **What this program does**: 2–3 clear plain-English sentences plus a real-world analogy if helpful.\n` +
+      `2. **Commented code (with \`${commentPrefix}\` inline explanations)**: Show the complete code again with short, crystal-clear \`${commentPrefix}\` comments explaining every important line right next to or above the code.\n` +
+      `3. **Line-by-line guide**: Go through every meaningful line using its exact line number (e.g. **Line 3:** \`...\`). ` +
       `For each line explain: (a) what it does, (b) **why** we write it this way, and (c) what would break or behave differently if we removed/changed it. Group closing braces briefly.\n` +
-      `3. **Execution flow (step by step)**: Trace the exact order the code runs from start to finish and how it produces the output.\n` +
-      `4. **Common mistake / pro tip**: One practical tip or interview takeaway from this exact code.`;
+      `4. **Execution flow & output**: Trace the exact step-by-step order the code executes from start to finish and show the expected output.\n` +
+      `5. **Common mistake / interview tip**: One practical pitfall and a follow-up point interviewers ask on this code.`;
 
     let accumulated = '';
     try {
-      await learningService.streamChapterMessage(subjectKey, topicKey, prompt, (chunk) => {
+      const onChunk = (chunk: string) => {
         accumulated += chunk;
         setGuideText(accumulated);
-      });
+      };
+      if (streamPrompt) {
+        await streamPrompt(prompt, onChunk);
+      } else if (subjectKey && topicKey) {
+        await learningService.streamChapterMessage(subjectKey, topicKey, prompt, onChunk);
+      }
       writeCachedGuide(cacheKey, accumulated);
     } catch (err) {
       setGuideError(

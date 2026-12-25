@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -64,6 +64,34 @@ export function DeveloperRoadmapsHub({
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
+  const frameRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Lock the hub card to the remaining viewport height so only the sidebar
+  // and cards grid scroll — never the entire browser window.
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const fit = () => {
+      const top = frame.getBoundingClientRect().top + window.scrollY;
+      frame.style.setProperty('--roadmap-hub-top', `${Math.round(top)}px`);
+    };
+    fit();
+    const settled = window.setTimeout(fit, 450);
+    window.addEventListener('resize', fit);
+    const ro = new ResizeObserver(fit);
+    if (frame.parentElement) ro.observe(frame.parentElement);
+    return () => {
+      window.clearTimeout(settled);
+      window.removeEventListener('resize', fit);
+      ro.disconnect();
+    };
+  }, []);
+
+  // Return the cards pane to the top when switching category, search, or Saved.
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [selectedCategory, onlyBookmarked, search]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: roadmaps.length };
@@ -132,10 +160,13 @@ export function DeveloperRoadmapsHub({
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-card">
-      <div className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)]">
-        {/* Left Category Sidebar */}
-        <aside className="border-b border-[var(--border)] bg-[var(--background)]/40 px-3 py-4 lg:border-b-0 lg:border-r lg:py-5">
+    <div
+      ref={frameRef}
+      className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-card lg:h-[max(460px,calc(100vh-var(--roadmap-hub-top,140px)-32px))]"
+    >
+      <div className="grid grid-cols-1 lg:h-full lg:grid-cols-[248px_minmax(0,1fr)]">
+        {/* Left Category Sidebar — independently scrollable, never moves the page */}
+        <aside className="scrollbar-thin border-b border-[var(--border)] bg-[var(--background)]/40 px-3 py-4 lg:h-full lg:overflow-y-auto lg:border-b-0 lg:border-r lg:py-0">
           {/* Mobile horizontal pills */}
           <div className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden scrollbar-none">
             {ROADMAP_CATEGORIES.map((cat) => {
@@ -162,8 +193,8 @@ export function DeveloperRoadmapsHub({
           </div>
 
           {/* Desktop vertical list */}
-          <nav className="hidden space-y-0.5 lg:block" aria-label="Roadmap categories">
-            <p className="px-3 pb-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[var(--textSecondary)]">
+          <nav className="hidden space-y-0.5 pb-5 lg:block" aria-label="Roadmap categories">
+            <p className="sticky top-0 z-10 -mx-3 mb-1 bg-[var(--surface)]/95 px-6 pb-2 pt-5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[var(--textSecondary)] backdrop-blur-sm">
               Categories
             </p>
             {ROADMAP_CATEGORIES.map((cat) => {
@@ -217,10 +248,10 @@ export function DeveloperRoadmapsHub({
           </nav>
         </aside>
 
-        {/* Main Directory Panel */}
-        <div className="min-w-0">
-          {/* Header */}
-          <div className="flex flex-col gap-4 border-b border-[var(--border)] bg-gradient-to-br from-[var(--surface)] via-[var(--surface)] to-emerald-50/35 px-6 py-7 dark:to-emerald-950/15 sm:flex-row sm:items-end sm:justify-between sm:px-8">
+        {/* Main Directory Panel — pinned header, content-only scrolling grid */}
+        <div className="min-w-0 lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+          {/* Header (pinned on desktop) */}
+          <div className="shrink-0 flex flex-col gap-4 border-b border-[var(--border)] bg-gradient-to-br from-[var(--surface)] via-[var(--surface)] to-emerald-50/35 px-6 py-5 dark:to-emerald-950/15 sm:flex-row sm:items-end sm:justify-between sm:px-8">
             <div>
               <h1 className="text-3xl font-extrabold tracking-tight text-[var(--text)] sm:text-[38px] sm:leading-tight">
                 Developer Roadmaps
@@ -256,8 +287,11 @@ export function DeveloperRoadmapsHub({
             </div>
           </div>
 
-          {/* Sections Grid */}
-          <div className="space-y-8 px-6 py-7 sm:px-8">
+          {/* Sections Grid — scrolls independently */}
+          <div
+            ref={contentRef}
+            className="scrollbar-thin space-y-8 px-6 py-6 pb-24 sm:px-8 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+          >
             {groupedSections.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--background)]/50 py-14 text-center">
                 <p className="text-base font-bold text-[var(--text)]">No matching roadmaps found</p>

@@ -7,14 +7,12 @@ import {
   ChevronDown,
   Circle,
   CircleDot,
-  Flag,
   Flame,
   Lock,
   MessageCircle,
   Minus,
   TrendingDown,
   TrendingUp,
-  Trophy,
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
@@ -328,13 +326,10 @@ export function RoadmapPlan({
       {standings.length > 0 && <SkillStanding standings={standings} rounds={attempted} />}
       <Journey
         rows={rows}
-        allDone={allDone}
-        plan={plan}
         nextRound={nextRound}
         standings={standings}
         onOpenTopic={onOpenTopic}
         onTutorial={openTutorial}
-        onFinal={onFinal}
       />
       {attempted.length > 0 && <RoundNotes rounds={attempted} standings={standings} />}
     </div>
@@ -1234,29 +1229,23 @@ function FocusTag() {
 
 /**
  * The plan, as the design lays it out: the skill the candidate is on is open as a
- * Basics → Intermediate → Advanced ladder, every other skill is one line that
- * opens the same ladder, and the final test closes the list. Focus topics — the
- * ones an interview found weak — are tagged and listed first in every stage.
+ * Basics → Intermediate → Advanced ladder, and every other skill is one line that
+ * opens the same ladder. Focus topics — the ones an interview found weak — are
+ * tagged and listed first in every stage.
  */
 function Journey({
   rows,
-  allDone,
-  plan,
   nextRound,
   standings,
   onOpenTopic,
   onTutorial,
-  onFinal,
 }: {
   rows: SkillRow[];
-  allDone: boolean;
-  plan: LearningPlan;
   /** The round this plan prepares them for, when one is left. */
   nextRound: Round | null;
   standings: Standing[];
   onOpenTopic: (id: string) => void;
   onTutorial: (subjectKey: string, topicKey?: string) => void;
-  onFinal: () => void;
 }) {
   const currentSkill = rows.find((r) => r.stages.some((s) => s.state === 'current'))?.name ?? rows[0]?.name;
   const [openSkills, setOpenSkills] = useState<string[]>(currentSkill ? [currentSkill] : []);
@@ -1302,34 +1291,6 @@ function Journey({
             </li>
           );
         })}
-
-        <li>
-          <button
-            type="button"
-            onClick={onFinal}
-            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--primary)]/30 bg-[var(--primary)]/5 px-5 py-4 text-left transition hover:border-[var(--primary)]"
-          >
-            <span className="flex items-center gap-2 text-base font-bold text-[var(--text)]">
-              {allDone ? (
-                <Trophy size={18} className="text-[var(--primary)]" />
-              ) : (
-                <Flag size={18} className="text-[var(--primary)]" />
-              )}
-              Final test → ready for{' '}
-              {nextRound ? `${nextRound.key} ${ROUND_META[nextRound.key].name}` : 'your next interview'}
-            </span>
-            <span className="flex items-center gap-1.5 text-sm text-[var(--textSecondary)]">
-              {allDone ? (
-                <span className="font-semibold text-[var(--primary)]">Take it now →</span>
-              ) : (
-                <>
-                  <Lock size={13} /> Unlocks when all steps are complete · {plan.progress.topicsCompleted}/
-                  {plan.progress.topicsTotal} lessons
-                </>
-              )}
-            </span>
-          </button>
-        </li>
       </ol>
     </section>
   );
