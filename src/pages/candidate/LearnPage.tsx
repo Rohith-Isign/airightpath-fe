@@ -882,9 +882,9 @@ function LearnHub({
     {
       key: 'skills',
       label: 'Job-ready skills',
-      hint: 'Tutorials + practice, Basic → Advanced',
-      body: 'Every skill companies hire freshers on: Java, DSA, SQL, aptitude and CS fundamentals. Read it, run the code, then practise. No results needed.',
-      cta: 'Start learning',
+      hint: 'Developer roadmaps · Step-by-step paths',
+      body: 'Explore interactive step-by-step developer roadmaps for every role and skill — Frontend, React, Backend, Git, DevOps, AI & more. Click any skill node for deep guides, commands, and interview Q&As.',
+      cta: 'Explore roadmaps',
       icon: <Target size={22} />,
     },
   ];
