@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
@@ -973,7 +973,7 @@ function SkillBar({
       </button>
       <span className="mx-1 h-6 w-px shrink-0 bg-[var(--border)]" aria-hidden />
       {skills.map((s) => (
-        <button key={s} type="button" className={tab(active === s)} onClick={() => onSkill(s)}>
+        <button key={s} type="button" className={`${tab(active === s)} capitalize`} onClick={() => onSkill(s)}>
           {isSoftSkill(s) ? <MessageCircle size={15} /> : <BookOpen size={15} />} {s}
         </button>
       ))}
@@ -1005,41 +1005,73 @@ function LessonLayout({
   openSkill: (skill: string | null, chapter?: string | null) => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLElement>(null);
+
+  // Measure where the split frame starts so it fills the remaining viewport height:
+  // ONLY the right content pane (and sidebar if long) scrolls — the page chrome stays fixed!
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const fit = () => {
+      const top = frame.getBoundingClientRect().top + window.scrollY;
+      frame.style.setProperty('--lesson-frame-top', `${Math.round(top)}px`);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    const ro = new ResizeObserver(fit);
+    if (frame.parentElement) ro.observe(frame.parentElement);
+    return () => {
+      window.removeEventListener('resize', fit);
+      ro.disconnect();
+    };
+  }, []);
+
+  const scrollContentToTop = useCallback(() => {
+    contentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [topic.id, initialTab]);
+
   const lessons = plan.topics.filter((t) => t.skillName.toLowerCase() === topic.skillName.toLowerCase());
   const stageLabel = (stage?: string | null) =>
     stage === 'ADVANCED' ? 'Advanced' : stage === 'INTERMEDIATE' ? 'Intermediate' : 'Basic';
   const menu = (
-    <nav className="pb-4" aria-label={`${topic.skillName} roadmap topics`}>
-      <p className="sticky top-0 z-10 bg-emerald-50/95 px-4 pb-2 pt-4 text-xs font-bold uppercase tracking-[0.14em] text-emerald-800 dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
+    <nav className="pb-5" aria-label={`${topic.skillName} roadmap topics`}>
+      <p className="sticky top-0 z-10 bg-emerald-50/95 px-4 pb-2.5 pt-4 text-xs font-bold uppercase tracking-[0.14em] text-emerald-800 backdrop-blur-sm dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
         {topic.skillName} Topics
       </p>
       {(['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'] as const).map((stage) => {
         const items = lessons.filter((t) => (t.programStage ?? 'FOUNDATION') === stage);
         if (items.length === 0) return null;
         return (
-          <div key={stage} className="mt-2">
+          <div key={stage} className="mt-2.5">
             <p className="px-4 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
               {stageLabel(stage)}
             </p>
-            {items.map((t) => (
-              <MenuLink key={t.id} active={t.id === topic.id} onClick={() => openTopic(t.id, 'lesson')}>
-                <span className="flex-1 truncate text-sm">{t.title}</span>
-                {t.status === 'COMPLETED' ? (
-                  <CheckCircle2
-                    size={14}
-                    className={t.id === topic.id ? 'shrink-0 text-white' : 'shrink-0 text-emerald-600'}
-                  />
-                ) : t.testScore != null ? (
-                  <span
-                    className={`shrink-0 text-[10px] font-bold tabular-nums ${
-                      t.id === topic.id ? 'text-white/90' : 'text-amber-600'
-                    }`}
-                  >
-                    {t.testScore}%
-                  </span>
-                ) : null}
-              </MenuLink>
-            ))}
+            <div className="space-y-0.5 pr-2">
+              {items.map((t) => (
+                <MenuLink key={t.id} active={t.id === topic.id} onClick={() => openTopic(t.id, 'lesson')}>
+                  <span className="flex-1 text-[13.5px] leading-snug">{t.title}</span>
+                  {t.status === 'COMPLETED' ? (
+                    <CheckCircle2
+                      size={14}
+                      className={t.id === topic.id ? 'shrink-0 text-white' : 'shrink-0 text-emerald-600'}
+                    />
+                  ) : t.testScore != null ? (
+                    <span
+                      className={`shrink-0 text-[10px] font-bold tabular-nums ${
+                        t.id === topic.id ? 'text-white/90' : 'text-amber-600'
+                      }`}
+                    >
+                      {t.testScore}%
+                    </span>
+                  ) : null}
+                </MenuLink>
+              ))}
+            </div>
           </div>
         );
       })}
@@ -1051,6 +1083,8 @@ function LessonLayout({
       topic={topic}
       initialTab={initialTab}
       onNavigate={(id) => openTopic(id, 'lesson')}
+      onBackToTopics={() => openSkill(topic.skillName)}
+      onScrollToTop={scrollContentToTop}
       onStatusChange={onStatusChange}
     />
   );
@@ -1066,12 +1100,20 @@ function LessonLayout({
           { label: topic.title },
         ]}
       />
-      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-        <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
-          <aside className="border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:border-b-0 lg:border-r">
+      <div
+        ref={frameRef}
+        className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm lg:flex lg:h-[max(520px,calc(100vh-var(--lesson-frame-top,190px)-20px))] lg:flex-col"
+      >
+        <div className="grid grid-cols-1 lg:min-h-0 lg:flex-1 lg:grid-cols-[296px_minmax(0,1fr)]">
+          <aside className="scrollbar-thin border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:h-full lg:overflow-y-auto lg:border-b-0 lg:border-r">
             {menu}
           </aside>
-          <main className="min-w-0 px-5 py-7 sm:px-9">{content}</main>
+          <main
+            ref={contentRef}
+            className="scrollbar-thin min-w-0 px-5 py-6 sm:px-8 lg:h-full lg:overflow-y-auto"
+          >
+            {content}
+          </main>
         </div>
       </div>
     </div>

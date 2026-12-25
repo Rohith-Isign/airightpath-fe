@@ -11,6 +11,7 @@ const EMPTY_PROGRESS: RoadmapUserProgress = {
   bookmarks: [],
   nodeStatus: {},
   quizResults: {},
+  notes: {},
   customRoadmaps: [],
 };
 
@@ -25,6 +26,7 @@ export function loadRoadmapProgress(): RoadmapUserProgress {
       bookmarks: Array.isArray(parsed.bookmarks) ? parsed.bookmarks : [],
       nodeStatus: parsed.nodeStatus && typeof parsed.nodeStatus === 'object' ? parsed.nodeStatus : {},
       quizResults: parsed.quizResults && typeof parsed.quizResults === 'object' ? parsed.quizResults : {},
+      notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
       customRoadmaps: Array.isArray(parsed.customRoadmaps) ? parsed.customRoadmaps : [],
     };
   } catch {
@@ -95,6 +97,28 @@ export function recordQuizResultInState(
     nodeStatus: {
       ...state.nodeStatus,
       [roadmapId]: rmStatus,
+    },
+  };
+}
+
+export function setTopicNoteInState(
+  state: RoadmapUserProgress,
+  roadmapId: string,
+  nodeId: string,
+  content: string,
+): RoadmapUserProgress {
+  const prevNotes = state.notes ?? {};
+  const rmNotes = { ...(prevNotes[roadmapId] ?? {}) };
+  if (!content.trim()) {
+    delete rmNotes[nodeId];
+  } else {
+    rmNotes[nodeId] = content;
+  }
+  return {
+    ...state,
+    notes: {
+      ...prevNotes,
+      [roadmapId]: rmNotes,
     },
   };
 }

@@ -31,7 +31,7 @@ import type {
 } from './roadmap.types';
 import { collectRoadmapNodes, computeRoadmapStats, QUIZ_PASS_PERCENT } from './roadmapStorage';
 import { resolveSkillDetail } from './skillDetails';
-import { SkillDetailDrawer } from './SkillDetailDrawer';
+import { getSectionNodes, RoadmapSectionWorkspace } from './RoadmapSectionWorkspace';
 
 type DetailTab = 'roadmap' | 'projects' | 'tutor';
 
@@ -40,11 +40,13 @@ interface RoadmapDiagramViewProps {
   bookmarked: boolean;
   statusMap: Record<string, NodeProgressStatus>;
   quizMap: Record<string, TopicQuizResult>;
+  notesMap: Record<string, string>;
   initialTopicId?: string | null;
   onBack: () => void;
   onToggleBookmark: () => void;
   onSetNodeStatus: (nodeId: string, status: NodeProgressStatus) => void;
   onRecordQuizResult: (nodeId: string, result: TopicQuizResult) => void;
+  onSaveNote: (nodeId: string, content: string) => void;
   onOpenRoadmap: (roadmapId: string, topicId?: string | null) => void;
   onOpenTutorial: (subjectKey: string, topicKey?: string) => void;
   onTopicParamChange?: (topicId: string | null) => void;
@@ -298,11 +300,13 @@ export function RoadmapDiagramView({
   bookmarked,
   statusMap,
   quizMap,
+  notesMap,
   initialTopicId = null,
   onBack,
   onToggleBookmark,
   onSetNodeStatus,
   onRecordQuizResult,
+  onSaveNote,
   onOpenRoadmap,
   onOpenTutorial,
   onTopicParamChange,
@@ -365,22 +369,26 @@ export function RoadmapDiagramView({
     onSetNodeStatus(nodeId, nextStatus);
   };
 
-  const selectedIndex = selectedNodeId ? flatNodes.findIndex((n) => n.id === selectedNodeId) : -1;
-  const selectedMeta = selectedIndex >= 0 ? flatNodes[selectedIndex] : null;
-  const selectedDetail = useMemo(() => {
-    if (!selectedMeta) return null;
-    return resolveSkillDetail({
-      id: selectedMeta.id,
-      title: selectedMeta.title,
-      detailKey: selectedMeta.detailKey,
-      sectionTitle: selectedMeta.sectionTitle,
-      roadmapTitle: roadmap.title,
-      summary: selectedMeta.summary,
-      subjectKey: selectedMeta.subjectKey,
-      topicKey: selectedMeta.topicKey,
-      linkedRoadmapId: selectedMeta.linkedRoadmapId,
-    });
-  }, [selectedMeta, roadmap.title]);
+  const activeSection = useMemo(() => {
+    if (!selectedNodeId) return null;
+    for (const sec of roadmap.sections) {
+      if (sec.milestone.id === selectedNodeId) return sec;
+      const inBranch = [...(sec.leftBranches ?? []), ...(sec.rightBranches ?? [])].some(
+        (g) => g.headerNode?.id === selectedNodeId || g.nodes.some((n) => n.id === selectedNodeId),
+      );
+      if (inBranch) return sec;
+    }
+    return null;
+  }, [roadmap.sections, selectedNodeId]);
+
+  /** Opening a milestone node (e.g. "Fundamentals") jumps straight into its first topic inside the section workspace! */
+  const resolvedWorkspaceNodeId = useMemo(() => {
+    if (!activeSection || !selectedNodeId) return null;
+    if (activeSection.milestone.id === selectedNodeId) {
+      return getSectionNodes(activeSection)[0]?.id ?? selectedNodeId;
+    }
+    return selectedNodeId;
+  }, [activeSection, selectedNodeId]);
 
   const handleShare = async () => {
     try {
@@ -479,6 +487,48 @@ export function RoadmapDiagramView({
     { label: 'Almost There', icon: <Sparkles size={13} />, reached: stats.percent >= 80 },
     { label: 'Complete', icon: <Trophy size={13} />, reached: stats.percent >= 100 },
   ];
+
+  // When a section/milestone (like "Fundamentals") or any topic node is open,
+  // render the full split-pane learning workspace (Learn | Practise | Pass the test | Notes).
+  if (activeSection && resolvedWorkspaceNodeId) {
+    return (
+      <RoadmapSectionWorkspace
+        roadmap={roadmap}
+        section={activeSection}
+        activeNodeId={resolvedWorkspaceNodeId}
+        initialTab={drawerMode === 'quiz' ? 'test' : 'lesson'}
+        statusMap={statusMap}
+        quizMap={quizMap}
+        notesMap={notesMap}
+        onSelectNode={(nodeId) => openNode(nodeId, 'guide')}
+        onBackToRoadmap={() => openNode(null)}
+        onQuizSubmit={(nodeId, res) => {
+          const title = flatNodes.find((n) => n.id === nodeId)?.title ?? 'Topic';
+          onRecordQuizResult(nodeId, res);
+          if (res.passed) {
+            showToast(`Passed ${title}! Score: ${res.score}/${res.total} (${res.percent}%) — Completed.`, 'success');
+          } else {
+            showToast(
+              `Score: ${res.score}/${res.total} (${res.percent}%). Need ${QUIZ_PASS_PERCENT}% to complete — read & retake.`,
+              'info',
+            );
+          }
+        }}
+        onSaveNote={onSaveNote}
+        onOpenTutorial={onOpenTutorial}
+        onOpenRoadmap={(id) => {
+          openNode(null);
+          onOpenRoadmap(id);
+        }}
+        onAskTutor={(prompt) => {
+          openNode(null);
+          answerQuestion(prompt);
+          setTab('tutor');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="relative pb-24">
@@ -1037,56 +1087,6 @@ export function RoadmapDiagramView({
           document.body,
         )}
 
-      {/* Detailed Topic Slide-Over Drawer (portaled above navbar & sidebar) */}
-      <SkillDetailDrawer
-        detail={selectedDetail}
-        roadmapTitle={roadmap.title}
-        sectionTitle={selectedMeta?.sectionTitle ?? roadmap.title}
-        status={selectedMeta ? (statusMap[selectedMeta.id] ?? 'pending') : 'pending'}
-        quizResult={selectedMeta ? (quizMap[selectedMeta.id] ?? null) : null}
-        initialMode={drawerMode}
-        onStatusChange={(st) => {
-          if (selectedMeta) handleStatusRequest(selectedMeta.id, st);
-        }}
-        onQuizSubmit={(res) => {
-          if (!selectedMeta) return;
-          onRecordQuizResult(selectedMeta.id, res);
-          if (res.passed) {
-            showToast(
-              `Passed ${selectedMeta.title}! Score: ${res.score}/${res.total} (${res.percent}%) — marked Completed.`,
-              'success',
-            );
-          } else {
-            showToast(
-              `Score: ${res.score}/${res.total} (${res.percent}%). Need ${QUIZ_PASS_PERCENT}% to complete — review and retake.`,
-              'info',
-            );
-          }
-        }}
-        onClose={() => openNode(null)}
-        onOpenTutorial={onOpenTutorial}
-        onOpenRoadmap={(id) => {
-          openNode(null);
-          onOpenRoadmap(id);
-        }}
-        onAskTutor={(prompt) => {
-          answerQuestion(prompt);
-          setTab('tutor');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onPrev={selectedIndex > 0 ? () => openNode(flatNodes[selectedIndex - 1].id) : undefined}
-        prevTitle={selectedIndex > 0 ? flatNodes[selectedIndex - 1].title : undefined}
-        onNext={
-          selectedIndex >= 0 && selectedIndex < flatNodes.length - 1
-            ? () => openNode(flatNodes[selectedIndex + 1].id)
-            : undefined
-        }
-        nextTitle={
-          selectedIndex >= 0 && selectedIndex < flatNodes.length - 1
-            ? flatNodes[selectedIndex + 1].title
-            : undefined
-        }
-      />
     </div>
   );
 }

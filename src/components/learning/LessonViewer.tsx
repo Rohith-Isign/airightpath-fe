@@ -39,10 +39,10 @@ const lessonKey = (topicId: string) => `learn:lesson:${topicId}`;
  * same way, so after one topic the candidate knows the routine for all of them.
  */
 const STEPS: { tab: LessonTab; title: string; hint: string; icon: typeof BookOpen }[] = [
-  { tab: 'lesson', title: 'Learn', hint: 'Read it, with examples', icon: BookOpen },
-  { tab: 'practice', title: 'Practise', hint: 'MCQs + coding, instant feedback', icon: Dumbbell },
-  { tab: 'test', title: 'Pass the test', hint: '70% completes the topic', icon: ClipboardCheck },
-  { tab: 'notes', title: 'Notes', hint: 'Optional — save what to remember', icon: NotebookPen },
+  { tab: 'lesson', title: 'Learn', hint: 'Read & run examples', icon: BookOpen },
+  { tab: 'practice', title: 'Practise', hint: 'MCQs + code editor', icon: Dumbbell },
+  { tab: 'test', title: 'Pass the test', hint: '70%+ marks complete', icon: ClipboardCheck },
+  { tab: 'notes', title: 'Notes', hint: 'Save key takeaways', icon: NotebookPen },
 ];
 
 /** What a candidate gets in a RightPath lesson that a course video does not give them. */
@@ -125,11 +125,15 @@ export function LessonViewer({
   topic,
   initialTab = 'lesson',
   onNavigate,
+  onBackToTopics,
+  onScrollToTop,
   onStatusChange,
 }: {
   topic: LearningTopic;
   initialTab?: LessonTab;
   onNavigate: (topicId: string) => void;
+  onBackToTopics?: () => void;
+  onScrollToTop?: () => void;
   /** `testScore` is passed when a topic test was just passed, so the roadmap can show it. */
   onStatusChange: (topicId: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
@@ -207,33 +211,43 @@ export function LessonViewer({
 
   return (
     <article className="space-y-5">
-      <header className="space-y-3">
-        <p className="text-xs font-medium uppercase tracking-wide text-[var(--primary)]">{topic.skillName}</p>
-        <h1 className="text-3xl font-normal text-[var(--text)] sm:text-4xl">
-          <InlineText text={topic.title} />
-        </h1>
-        {nav}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--textSecondary)]">
-          <Badge variant="info" size="sm">
-            ~{topic.estimatedMinutes} min
-          </Badge>
-          {topic.baselineScore != null && <span>Your score in this skill: {topic.baselineScore}/100</span>}
-          {topic.status === 'COMPLETED' ? (
-            <Badge variant="success" size="sm">
-              Completed{topic.testScore != null ? ` · test ${topic.testScore}%` : ''}
-            </Badge>
-          ) : (
-            topic.testScore != null && (
-              <Badge variant="warning" size="sm">
-                Best test {topic.testScore}% — pass 70% to complete
+      <header className="space-y-4 border-b border-[var(--border)] pb-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                {topic.skillName}
+              </span>
+              <Badge variant="info" size="sm">
+                ~{topic.estimatedMinutes} min
               </Badge>
-            )
-          )}
-          {topic.retestScore != null && (
-            <Badge variant={topic.retestScore >= 70 ? 'success' : 'warning'} size="sm">
-              Re-test {topic.retestScore}%
-            </Badge>
-          )}
+              {topic.status === 'COMPLETED' ? (
+                <Badge variant="success" size="sm">
+                  Completed{topic.testScore != null ? ` · ${topic.testScore}%` : ''}
+                </Badge>
+              ) : (
+                topic.testScore != null && (
+                  <Badge variant="warning" size="sm">
+                    Best {topic.testScore}% · 70% to pass
+                  </Badge>
+                )
+              )}
+              {topic.retestScore != null && (
+                <Badge variant={topic.retestScore >= 70 ? 'success' : 'warning'} size="sm">
+                  Re-test {topic.retestScore}%
+                </Badge>
+              )}
+            </div>
+            <h1 className="text-2xl font-bold leading-tight tracking-tight text-[var(--text)] sm:text-3xl">
+              <InlineText text={topic.title} />
+            </h1>
+            {topic.baselineScore != null && (
+              <p className="text-xs font-medium text-[var(--textSecondary)]">
+                Interview baseline score: {topic.baselineScore}/100
+              </p>
+            )}
+          </div>
+          {nav && <div className="flex shrink-0 items-center gap-2">{nav}</div>}
         </div>
       </header>
 
@@ -282,16 +296,16 @@ export function LessonViewer({
             </button>
           )}
         </div>
-        <div role="tablist" aria-label="Steps for this topic" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div role="tablist" aria-label="Steps for this topic" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {STEPS.map((step, i) => {
             const active = tab === step.tab;
             const passed = topic.status === 'COMPLETED';
             const done = (step.tab === 'lesson' && topic.status !== 'NOT_STARTED') || (step.tab === 'test' && passed);
             const hint =
               step.tab === 'test' && passed
-                ? `Passed${topic.testScore != null ? ` · ${topic.testScore}%` : ''} — re-test any time`
+                ? `Passed${topic.testScore != null ? ` · ${topic.testScore}%` : ''} · re-test`
                 : step.tab === 'test' && topic.testScore != null
-                  ? `Best ${topic.testScore}% — 70% to pass`
+                  ? `Best ${topic.testScore}% · 70% to pass`
                   : step.hint;
             return (
               <button
@@ -299,8 +313,11 @@ export function LessonViewer({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setTab(step.tab)}
-                className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                onClick={() => {
+                  setTab(step.tab);
+                  onScrollToTop?.();
+                }}
+                className={`flex h-full items-center gap-2.5 rounded-xl border px-3 py-3 text-left transition ${
                   active
                     ? 'border-[var(--primary)] bg-[var(--primary)]/5 shadow-sm'
                     : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--primary)]/50'
@@ -317,16 +334,16 @@ export function LessonViewer({
                 >
                   {done ? <CheckCircle2 size={15} /> : i + 1}
                 </span>
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span
-                    className={`flex items-center gap-1.5 text-sm font-semibold ${
+                    className={`flex items-center gap-1.5 whitespace-nowrap text-[13px] font-semibold leading-tight ${
                       active ? 'text-[var(--primary)]' : 'text-[var(--text)]'
                     }`}
                   >
-                    <step.icon size={14} className="shrink-0" />
-                    {step.tab === 'test' && passed ? 'Re-test' : step.title}
+                    <step.icon size={13} className="shrink-0" />
+                    <span className="truncate">{step.tab === 'test' && passed ? 'Re-test' : step.title}</span>
                   </span>
-                  <span className="mt-0.5 block text-[11px] leading-snug text-[var(--textSecondary)]">{hint}</span>
+                  <span className="mt-0.5 block truncate text-[11px] leading-snug text-[var(--textSecondary)]">{hint}</span>
                 </span>
               </button>
             );
@@ -340,7 +357,17 @@ export function LessonViewer({
           <TopicCodingSandbox skillName={topic.skillName} topicTitle={topic.title} />
         </div>
       ) : tab === 'test' ? (
-        <TopicTestPanel topic={topic} onPassed={(id, score) => onStatusChange(id, 'COMPLETED', score)} />
+        <TopicTestPanel
+          topic={topic}
+          onPassed={(id, score) => onStatusChange(id, 'COMPLETED', score)}
+          onReadLesson={() => {
+            setTab('lesson');
+            onScrollToTop?.();
+          }}
+          onBackToTopics={onBackToTopics}
+          onNextTopic={lesson?.nextTopicId ? () => onNavigate(lesson.nextTopicId!) : undefined}
+          scrollContainerToTop={onScrollToTop}
+        />
       ) : tab === 'notes' ? (
         <NotesPanel topicId={topic.id} />
       ) : loading ? (

@@ -11,6 +11,7 @@ import {
   recordQuizResultInState,
   saveRoadmapProgress,
   setNodeStatusInState,
+  setTopicNoteInState,
   toggleBookmarkInState,
 } from '@/components/learning/roadmaps/roadmapStorage';
 import { DeveloperRoadmapsHub } from '@/components/learning/roadmaps/DeveloperRoadmapsHub';
@@ -136,6 +137,13 @@ export function JobReadySkills() {
     [updateProgress],
   );
 
+  const handleSaveNote = useCallback(
+    (rmId: string, nodeId: string, content: string) => {
+      updateProgress((prev) => setTopicNoteInState(prev, rmId, nodeId, content));
+    },
+    [updateProgress],
+  );
+
   const handleCreateAiRoadmap = useCallback(
     (promptTitle: string) => {
       const custom = createCustomAiRoadmap(promptTitle);
@@ -167,11 +175,13 @@ export function JobReadySkills() {
         bookmarked={progress.bookmarks.includes(activeRoadmap.id)}
         statusMap={progress.nodeStatus[activeRoadmap.id] ?? {}}
         quizMap={progress.quizResults[activeRoadmap.id] ?? {}}
+        notesMap={progress.notes?.[activeRoadmap.id] ?? {}}
         initialTopicId={topicId}
         onBack={() => openRoadmap(null)}
         onToggleBookmark={() => handleToggleBookmark(activeRoadmap.id)}
         onSetNodeStatus={(nodeId, st) => handleSetNodeStatus(activeRoadmap.id, nodeId, st)}
         onRecordQuizResult={(nodeId, res) => handleRecordQuizResult(activeRoadmap.id, nodeId, res)}
+        onSaveNote={(nodeId, content) => handleSaveNote(activeRoadmap.id, nodeId, content)}
         onOpenRoadmap={openRoadmap}
         onOpenTutorial={(subj, tKey) => openSubject(subj, tKey ?? null)}
         onTopicParamChange={handleTopicParamChange}

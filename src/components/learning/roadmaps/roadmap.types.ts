@@ -182,5 +182,7 @@ export interface RoadmapUserProgress {
   nodeStatus: Record<string, Record<string, NodeProgressStatus>>;
   /** roadmapId -> nodeId -> latest MCQ test result */
   quizResults: Record<string, Record<string, TopicQuizResult>>;
+  /** roadmapId -> nodeId -> personal notes markdown/text */
+  notes?: Record<string, Record<string, string>>;
   customRoadmaps: RoadmapDefinition[];
 }

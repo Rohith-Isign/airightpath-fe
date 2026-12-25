@@ -964,10 +964,106 @@ const CATALOG_STUBS: CatalogStub[] = [
   { id: 'qa', title: 'QA', primaryGroup: 'web', categories: ['web', 'best-practices'] },
 
   // Absolute Beginners
-  { id: 'backend-beginner', title: 'Backend Beginner', primaryGroup: 'beginners', categories: ['beginners', 'web'], subjectKey: 'node' },
-  { id: 'frontend-beginner', title: 'Frontend Beginner', primaryGroup: 'beginners', categories: ['beginners', 'web'], subjectKey: 'web' },
-  { id: 'devops-beginner', title: 'DevOps Beginner', primaryGroup: 'beginners', categories: ['beginners', 'devops'], subjectKey: 'devops' },
-  { id: 'git-github-beginner', title: 'Git and GitHub Beginner', primaryGroup: 'beginners', categories: ['beginners', 'web'], subjectKey: 'git' },
+  {
+    id: 'backend-beginner',
+    title: 'Backend Beginner',
+    primaryGroup: 'beginners',
+    categories: ['beginners', 'web'],
+    subtitle: 'Friendly step-by-step backend roadmap covering HTTP, APIs, databases, Git, auth, and deployment.',
+    subjectKey: 'node',
+    milestones: [
+      {
+        title: 'Fundamentals',
+        items: ['How the Web & HTTP Work', 'Servers, Clients & JSON', 'Terminal & CLI Basics', 'Git Version Control'],
+      },
+      {
+        title: 'Core Concepts',
+        items: ['Programming Language Basics', 'RESTful API Design', 'SQL & Relational Databases', 'NoSQL & MongoDB'],
+      },
+      {
+        title: 'Intermediate Skills',
+        items: ['Authentication (JWT & Sessions)', 'Validation & Error Handling', 'Automated API Testing', 'Caching Basics (Redis)'],
+      },
+      {
+        title: 'Production & Mastery',
+        items: ['Environment Config & Secrets', 'Docker Container Basics', 'CI/CD with GitHub Actions', 'Cloud Deployment Basics'],
+      },
+    ],
+  },
+  {
+    id: 'frontend-beginner',
+    title: 'Frontend Beginner',
+    primaryGroup: 'beginners',
+    categories: ['beginners', 'web'],
+    subtitle: 'Start from zero and build responsive, interactive websites with HTML, CSS, JavaScript, Git, and React.',
+    subjectKey: 'web',
+    milestones: [
+      {
+        title: 'Fundamentals',
+        items: ['How the Web & HTTP Work', 'HTML Semantic Structure', 'CSS Box Model & Layouts', 'Git Version Control'],
+      },
+      {
+        title: 'Core Concepts',
+        items: ['Responsive Design & Flexbox', 'JavaScript Fundamentals', 'DOM & Browser Events', 'Fetch API & Async/Await'],
+      },
+      {
+        title: 'Intermediate Skills',
+        items: ['React Components & Props', 'Hooks (useState & useEffect)', 'Forms & Validation', 'Tailwind CSS Styling'],
+      },
+      {
+        title: 'Production & Mastery',
+        items: ['TypeScript Basics', 'Vite Bundling & Linting', 'Web Accessibility (a11y)', 'Deploying to Vercel / Netlify'],
+      },
+    ],
+  },
+  {
+    id: 'devops-beginner',
+    title: 'DevOps Beginner',
+    primaryGroup: 'beginners',
+    categories: ['beginners', 'devops'],
+    subtitle: 'Beginner path to Linux, Git, Docker containers, CI/CD pipelines, and cloud fundamentals.',
+    subjectKey: 'devops',
+    milestones: [
+      {
+        title: 'Fundamentals',
+        items: ['Linux Command Line Basics', 'Networking & HTTP Basics', 'Git & Branching', 'Shell Scripting Intro'],
+      },
+      {
+        title: 'Containers & Builds',
+        items: ['Docker Images & Containers', 'Writing Dockerfiles', 'Docker Compose Stacks', 'Package & Artifact Management'],
+      },
+      {
+        title: 'CI/CD & Cloud',
+        items: ['GitHub Actions Pipelines', 'Automated Testing in CI', 'AWS Core Services', 'Reverse Proxies (Nginx)'],
+      },
+      {
+        title: 'Operations & Reliability',
+        items: ['Logs & Monitoring Basics', 'Health Checks & Alerts', 'Secrets Management', 'Kubernetes Overview'],
+      },
+    ],
+  },
+  {
+    id: 'git-github-beginner',
+    title: 'Git and GitHub Beginner',
+    primaryGroup: 'beginners',
+    categories: ['beginners', 'web'],
+    subtitle: 'Learn version control from scratch: commits, branches, Pull Requests, and team workflows.',
+    subjectKey: 'git',
+    milestones: [
+      {
+        title: 'Fundamentals',
+        items: ['Version Control Basics', 'git init, status & add', 'Commits & History (log)', '.gitignore & README'],
+      },
+      {
+        title: 'Branching & Merging',
+        items: ['Creating & Switching Branches', 'Merging Branches', 'Resolving Merge Conflicts', 'git stash Workflow'],
+      },
+      {
+        title: 'GitHub Collaboration',
+        items: ['Remotes, Push & Pull', 'Forks & Pull Requests', 'Code Reviews & Issues', 'GitHub Actions Intro'],
+      },
+    ],
+  },
 
   // Frameworks
   { id: 'aspnet-core', title: 'ASP.NET Core', primaryGroup: 'frameworks', categories: ['frameworks', 'web'] },
