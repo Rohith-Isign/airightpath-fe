@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { BackBar } from '@/components/learning/BackBar';
 import type { LearningPlan, LearningTopic, SkillGapItem } from '@/types/learning.types';
+import type { PracticeLevel, SubjectView, TopicRow } from '@/types/practice.types';
 
 type StageKey = 'ALL' | 'FOUNDATION' | 'INTERMEDIATE' | 'ADVANCED';
 
@@ -47,8 +48,10 @@ interface RoadmapSkillViewProps {
   skill: string;
   plan: LearningPlan;
   gap?: SkillGapItem;
+  subject?: SubjectView | null;
   onBackToRoadmap: () => void;
   onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
+  onOpenChapter?: (topicKey: string, tab?: 'lesson' | 'practice') => void;
 }
 
 /**
@@ -62,8 +65,10 @@ export function RoadmapSkillView({
   skill,
   plan,
   gap,
+  subject = null,
   onBackToRoadmap,
   onOpenTopic,
+  onOpenChapter,
 }: RoadmapSkillViewProps) {
   const [stageFilter, setStageFilter] = useState<StageKey>('ALL');
 
@@ -81,19 +86,28 @@ export function RoadmapSkillView({
 
   const grouped = useMemo(
     () =>
-      STAGE_ORDER.map((stage) => ({
-        stage,
-        meta: STAGE_META[stage],
-        items: topics.filter((t) => stageOf(t) === stage),
-      })),
-    [topics],
+      STAGE_ORDER.map((stage) => {
+        const level: PracticeLevel =
+          stage === 'ADVANCED' ? 'ADVANCED' : stage === 'INTERMEDIATE' ? 'INTERMEDIATE' : 'BASIC';
+        return {
+          stage,
+          meta: STAGE_META[stage],
+          items: topics.filter((t) => stageOf(t) === stage),
+          chapters: subject?.topics.filter((c) => c.level === level) ?? [],
+        };
+      }),
+    [topics, subject],
   );
 
   const visibleGroups =
-    stageFilter === 'ALL' ? grouped.filter((g) => g.items.length > 0) : grouped.filter((g) => g.stage === stageFilter);
+    stageFilter === 'ALL'
+      ? grouped.filter((g) => g.items.length > 0 || g.chapters.length > 0)
+      : grouped.filter((g) => g.stage === stageFilter);
 
-  const total = topics.length;
-  const completed = topics.filter((t) => t.status === 'COMPLETED').length;
+  const totalChapters = subject?.topics.length ?? 0;
+  const chaptersMastered = subject?.topics.filter((c) => c.mastered).length ?? 0;
+  const total = topics.length + totalChapters;
+  const completed = topics.filter((t) => t.status === 'COMPLETED').length + chaptersMastered;
   const inProgress = topics.filter((t) => t.status === 'IN_PROGRESS').length;
   const percent = total > 0 ? Math.round((completed * 100) / total) : 0;
 
@@ -220,20 +234,24 @@ export function RoadmapSkillView({
 
       {/* Stage Filter Pills */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-sm"
-          role="tablist"
-          aria-label={`${skill} difficulty levels`}
-        >
-          {(
-            [
-              { key: 'ALL', label: `All (${total})` },
-              ...STAGE_ORDER.map((st) => ({
-                key: st,
-                label: `${STAGE_META[st].label} (${topics.filter((t) => stageOf(t) === st).length})`,
-              })),
-            ] as const
-          ).map((item) => {
+            <div
+              className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-sm"
+              role="tablist"
+              aria-label={`${skill} difficulty levels`}
+            >
+              {(
+                [
+                  { key: 'ALL', label: `All (${total})` },
+                  ...STAGE_ORDER.map((st) => {
+                    const g = grouped.find((x) => x.stage === st);
+                    const count = (g?.items.length ?? 0) + (g?.chapters.length ?? 0);
+                    return {
+                      key: st,
+                      label: `${STAGE_META[st].label} (${count})`,
+                    };
+                  }),
+                ] as const
+              ).map((item) => {
             const active = stageFilter === item.key;
             return (
               <button
@@ -270,8 +288,9 @@ export function RoadmapSkillView({
         </div>
       ) : (
         <div className="space-y-6">
-          {visibleGroups.map(({ stage, meta, items }) => {
-            const sDone = items.filter((t) => t.status === 'COMPLETED').length;
+          {visibleGroups.map(({ stage, meta, items, chapters }) => {
+            const sDone = items.filter((t) => t.status === 'COMPLETED').length + chapters.filter((c) => c.mastered).length;
+            const sTotal = items.length + chapters.length;
             return (
               <section key={stage} className="space-y-3">
                 <div className="flex flex-wrap items-end justify-between gap-2">
@@ -280,18 +299,18 @@ export function RoadmapSkillView({
                       <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${meta.badgeClass}`}>
                         {meta.label}
                       </span>
-                      <h2 className="text-lg font-bold text-[var(--text)]">
+                      <h2 className="text-lg font-bold capitalize text-[var(--text)]">
                         {skill} {meta.label} Topics
                       </h2>
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--textSecondary)]">{meta.subtitle}</p>
                   </div>
                   <span className="text-xs font-semibold text-[var(--textSecondary)] tabular-nums">
-                    {sDone}/{items.length} completed
+                    {sDone}/{sTotal} completed
                   </span>
                 </div>
 
-                {items.length === 0 ? (
+                {sTotal === 0 ? (
                   <p className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-4 text-xs text-[var(--textSecondary)]">
                     No {meta.label.toLowerCase()}-level topics are assigned for {skill}.
                   </p>
@@ -309,6 +328,18 @@ export function RoadmapSkillView({
                         onMcq={() => onOpenTopic(topic.id, 'test')}
                       />
                     ))}
+                    {onOpenChapter &&
+                      chapters.map((chapter) => (
+                        <ChapterTopicCard
+                          key={chapter.key}
+                          chapter={chapter}
+                          stageBadge={meta.badgeClass}
+                          stageLabel={meta.label}
+                          hasCoding={Boolean(subject?.coding)}
+                          onExplain={() => onOpenChapter(chapter.key, 'lesson')}
+                          onPractice={() => onOpenChapter(chapter.key, 'practice')}
+                        />
+                      ))}
                   </div>
                 )}
               </section>
@@ -402,6 +433,71 @@ function TopicCard({
           className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
         >
           <ClipboardCheck size={14} /> {done ? 'Retake MCQ' : 'MCQ Exam'}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function ChapterTopicCard({
+  chapter,
+  stageBadge,
+  stageLabel,
+  hasCoding,
+  onExplain,
+  onPractice,
+}: {
+  chapter: TopicRow;
+  stageBadge: string;
+  stageLabel: string;
+  hasCoding: boolean;
+  onExplain: () => void;
+  onPractice: () => void;
+}) {
+  return (
+    <article
+      className={`flex h-full flex-col rounded-2xl border bg-[var(--surface)] p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+        chapter.mastered ? 'border-emerald-300 dark:border-emerald-800' : 'border-[var(--border)]'
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${stageBadge}`}>
+          {stageLabel} · Syllabus
+        </span>
+        {chapter.mastered ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+            <CheckCircle2 size={12} /> Mastered{chapter.accuracy != null ? ` · ${chapter.accuracy}%` : ''}
+          </span>
+        ) : chapter.solved > 0 ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+            <Circle size={9} className="fill-current" /> {chapter.solved} solved
+          </span>
+        ) : (
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+            {hasCoding ? 'MCQ + Coding' : 'MCQs'}
+          </span>
+        )}
+      </div>
+
+      <h3 className="mt-3 text-base font-bold text-[var(--text)]">{chapter.title}</h3>
+      {chapter.focus && (
+        <p className="mt-1.5 text-sm leading-relaxed text-[var(--textSecondary)]">Covers: {chapter.focus}</p>
+      )}
+
+      <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4 mt-4">
+        <button
+          type="button"
+          onClick={onExplain}
+          className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+        >
+          <BookOpen size={14} /> Explanation
+        </button>
+        <button
+          type="button"
+          onClick={onPractice}
+          className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+        >
+          <ClipboardCheck size={14} /> {hasCoding ? 'MCQ & Coding' : 'MCQ Exam'}
         </button>
       </div>
     </article>

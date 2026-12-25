@@ -28,7 +28,9 @@ import { LockedModule } from '@/components/learning/LockedModule';
 import { BackBar } from '@/components/learning/BackBar';
 import { RoadmapPlan } from '@/components/learning/RoadmapPlan';
 import { RoadmapSkillView } from '@/components/learning/roadmap/RoadmapSkillView';
+import { RoadmapChapterView } from '@/components/learning/roadmap/RoadmapChapterView';
 import { MenuLink } from '@/components/learning/SkillTutorial';
+import type { SubjectView } from '@/types/practice.types';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
 import { SpeakWithAIPanel } from '@/components/learning/SpeakWithAIPanel';
@@ -250,7 +252,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
    * A skill tab opens that skill's tutorial inside the roadmap: its chapters Basic → Advanced,
    * or one chapter. Home (null) goes back to the roadmap overview.
    */
-  const openSkill = (skill: string | null, chapter: string | null = null) => {
+  const openSkill = (skill: string | null, chapter: string | null = null, tab?: 'lesson' | 'test') => {
     if (!skill) return openTopic(null);
     const next = new URLSearchParams(searchParams);
     next.delete('view');
@@ -259,6 +261,8 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     next.set('skill', skill);
     if (chapter) next.set('chapter', chapter);
     else next.delete('chapter');
+    if (tab === 'test') next.set('tab', 'test');
+    else next.delete('tab');
     setSearchParams(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -682,7 +686,7 @@ function Roadmap({
   showFinal: boolean;
   onGenerate: (regenerate: boolean) => Promise<void>;
   openTopic: (id: string | null, tab?: 'lesson' | 'test') => void;
-  openSkill: (skill: string | null, chapter?: string | null) => void;
+  openSkill: (skill: string | null, chapter?: string | null, tab?: 'lesson' | 'test') => void;
   openFinal: () => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
@@ -702,7 +706,19 @@ function Roadmap({
     plan && skillTopics.length ? `practice:links:${jobPrefix}:${skillTopics.map((s) => s.skillName).join('|')}` : null,
     () => learningService.practice.skillLinks(skillTopics),
   );
-  // Remove unused tutorial link locals since RoadmapSkillView shows each skill's own roadmap directly.
+  // Resolve the active skill's full PracticeCatalog subject so ALL Basic → Intermediate → Advanced chapters appear!
+  const matchedLink = activeSkill
+    ? links?.find((l) => l.skillName.toLowerCase() === activeSkill.toLowerCase())
+    : undefined;
+  const activeSubjectKey = useMemo(
+    () => matchedLink?.subjectKey ?? resolveSubjectKey(activeSkill),
+    [matchedLink, activeSkill],
+  );
+  const { data: skillSubject, reload: reloadSkillSubject } = useCachedLoad<SubjectView>(
+    activeSubjectKey ? `practice:subject:${activeSubjectKey}` : null,
+    () => learningService.practice.getSubject(activeSubjectKey!),
+    60_000,
+  );
   void chapterKey;
   // Technical skills first, soft skills (communication…) last; the same order everywhere on the roadmap.
   const skillOrder = useMemo(() => (plan ? orderSkills(plan.topics, report?.gaps) : []), [plan, report]);
@@ -839,14 +855,18 @@ function Roadmap({
               />
               <FinalTestPanel plan={plan} onOpenTopic={openTopic} />
             </div>
-          ) : selectedTopic ? (
+          ) : selectedTopic || (activeSkill && chapterKey && skillSubject) ? (
             <LessonLayout
+              skill={activeSkill ?? selectedTopic!.skillName}
               topic={selectedTopic}
               initialTab={initialTopicTab}
+              chapterKey={chapterKey}
+              subject={skillSubject ?? null}
               plan={plan}
               onRoadmap={() => openTopic(null)}
               openTopic={openTopic}
               openSkill={openSkill}
+              onPracticeChanged={() => void reloadSkillSubject()}
               onStatusChange={onStatusChange}
             />
           ) : activeSkill ? (
@@ -854,8 +874,10 @@ function Roadmap({
               skill={activeSkill}
               plan={plan}
               gap={report?.gaps.find((g) => g.skillName.toLowerCase() === activeSkill.toLowerCase())}
+              subject={skillSubject ?? null}
               onBackToRoadmap={() => openTopic(null)}
               onOpenTopic={(id, tab) => openTopic(id, tab ?? 'lesson')}
+              onOpenChapter={(tKey, tab) => openSkill(activeSkill, tKey, tab === 'practice' ? 'test' : 'lesson')}
             />
           ) : null}
         </>
@@ -989,20 +1011,28 @@ function SkillBar({
  * roadmap topics in the sidebar.
  */
 function LessonLayout({
+  skill,
   topic,
   initialTab,
+  chapterKey,
+  subject,
   plan,
   onRoadmap,
   openTopic,
   openSkill,
+  onPracticeChanged,
   onStatusChange,
 }: {
-  topic: LearningTopic;
+  skill: string;
+  topic: LearningTopic | null;
   initialTab: 'lesson' | 'test';
+  chapterKey: string | null;
+  subject: SubjectView | null;
   plan: LearningPlan;
   onRoadmap: () => void;
   openTopic: (id: string | null, tab?: 'lesson' | 'test') => void;
-  openSkill: (skill: string | null, chapter?: string | null) => void;
+  openSkill: (skill: string | null, chapter?: string | null, tab?: 'lesson' | 'test') => void;
+  onPracticeChanged: () => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
@@ -1033,71 +1063,119 @@ function LessonLayout({
 
   useEffect(() => {
     contentRef.current?.scrollTo({ top: 0 });
-  }, [topic.id, initialTab]);
+  }, [topic?.id, chapterKey, initialTab]);
 
-  const lessons = plan.topics.filter((t) => t.skillName.toLowerCase() === topic.skillName.toLowerCase());
-  const stageLabel = (stage?: string | null) =>
+  const lessons = plan.topics.filter((t) => t.skillName.toLowerCase() === skill.toLowerCase());
+  const activeChapter = chapterKey && subject ? subject.topics.find((c) => c.key === chapterKey) ?? null : null;
+  const stageLabel = (stage: 'FOUNDATION' | 'INTERMEDIATE' | 'ADVANCED') =>
     stage === 'ADVANCED' ? 'Advanced' : stage === 'INTERMEDIATE' ? 'Intermediate' : 'Basic';
+
   const menu = (
-    <nav className="pb-5" aria-label={`${topic.skillName} roadmap topics`}>
+    <nav className="pb-5" aria-label={`${skill} roadmap topics`}>
       <p className="sticky top-0 z-10 bg-emerald-50/95 px-4 pb-2.5 pt-4 text-xs font-bold uppercase tracking-[0.14em] text-emerald-800 backdrop-blur-sm dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
-        {topic.skillName} Topics
+        {skill} Topics
       </p>
       {(['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'] as const).map((stage) => {
+        const level = stage === 'ADVANCED' ? 'ADVANCED' : stage === 'INTERMEDIATE' ? 'INTERMEDIATE' : 'BASIC';
         const items = lessons.filter((t) => (t.programStage ?? 'FOUNDATION') === stage);
-        if (items.length === 0) return null;
+        const chapters = subject?.topics.filter((c) => c.level === level) ?? [];
+        if (items.length === 0 && chapters.length === 0) return null;
         return (
           <div key={stage} className="mt-2.5">
             <p className="px-4 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
-              {stageLabel(stage)}
+              {stageLabel(stage)} ({items.length + chapters.length})
             </p>
             <div className="space-y-0.5 pr-2">
               {items.map((t) => (
-                <MenuLink key={t.id} active={t.id === topic.id} onClick={() => openTopic(t.id, 'lesson')}>
-                  <span className="flex-1 text-[13.5px] leading-snug">{t.title}</span>
+                <MenuLink key={t.id} active={!activeChapter && t.id === topic?.id} onClick={() => openTopic(t.id, 'lesson')}>
+                  <span className="flex-1 text-[13px] leading-snug">{t.title}</span>
                   {t.status === 'COMPLETED' ? (
                     <CheckCircle2
                       size={14}
-                      className={t.id === topic.id ? 'shrink-0 text-white' : 'shrink-0 text-emerald-600'}
+                      className={!activeChapter && t.id === topic?.id ? 'shrink-0 text-white' : 'shrink-0 text-emerald-600'}
                     />
                   ) : t.testScore != null ? (
                     <span
                       className={`shrink-0 text-[10px] font-bold tabular-nums ${
-                        t.id === topic.id ? 'text-white/90' : 'text-amber-600'
+                        !activeChapter && t.id === topic?.id ? 'text-white/90' : 'text-amber-600'
                       }`}
                     >
                       {t.testScore}%
                     </span>
-                  ) : null}
+                  ) : (
+                    <span
+                      className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold uppercase ${
+                        !activeChapter && t.id === topic?.id
+                          ? 'bg-white/20 text-white'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      }`}
+                    >
+                      Exam
+                    </span>
+                  )}
                 </MenuLink>
               ))}
+              {chapters.map((c) => {
+                const isActive = activeChapter?.key === c.key;
+                return (
+                  <MenuLink key={c.key} active={isActive} onClick={() => openSkill(skill, c.key)}>
+                    <span className="flex-1 text-[13px] leading-snug">{c.title}</span>
+                    {c.mastered ? (
+                      <CheckCircle2
+                        size={14}
+                        className={isActive ? 'shrink-0 text-white' : 'shrink-0 text-emerald-600'}
+                      />
+                    ) : c.solved > 0 ? (
+                      <span
+                        className={`shrink-0 text-[10px] font-bold tabular-nums ${
+                          isActive ? 'text-white/90' : 'text-emerald-700'
+                        }`}
+                      >
+                        {c.solved}
+                      </span>
+                    ) : null}
+                  </MenuLink>
+                );
+              })}
             </div>
           </div>
         );
       })}
     </nav>
   );
-  const content = (
+
+  const content = activeChapter && subject ? (
+    <RoadmapChapterView
+      key={`${subject.key}-${activeChapter.key}`}
+      skillLabel={skill}
+      subject={subject}
+      topic={activeChapter}
+      initialTab={initialTab === 'test' ? 'practice' : 'lesson'}
+      onSelectChapter={(tKey) => openSkill(skill, tKey)}
+      onPracticeChanged={onPracticeChanged}
+      onScrollToTop={scrollContentToTop}
+    />
+  ) : topic ? (
     <LessonViewer
       key={`${topic.id}-${initialTab}`}
       topic={topic}
       initialTab={initialTab}
       onNavigate={(id) => openTopic(id, 'lesson')}
-      onBackToTopics={() => openSkill(topic.skillName)}
+      onBackToTopics={() => openSkill(skill)}
       onScrollToTop={scrollContentToTop}
       onStatusChange={onStatusChange}
     />
-  );
+  ) : null;
 
   return (
     <div className="space-y-4">
       <BackBar
-        label={`Back to ${topic.skillName} topics`}
-        onBack={() => openSkill(topic.skillName)}
+        label={`Back to ${skill} topics`}
+        onBack={() => openSkill(skill)}
         trail={[
           { label: 'My roadmap', onClick: onRoadmap },
-          { label: topic.skillName, onClick: () => openSkill(topic.skillName) },
-          { label: topic.title },
+          { label: skill, onClick: () => openSkill(skill) },
+          { label: activeChapter?.title ?? topic?.title ?? 'Topic' },
         ]}
       />
       <div
@@ -1118,6 +1196,29 @@ function LessonLayout({
       </div>
     </div>
   );
+}
+
+/** Maps common admin-entered skill names directly to PracticeCatalog subject keys. */
+function resolveSubjectKey(skillName: string | null): string | null {
+  if (!skillName) return null;
+  const k = skillName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!k) return null;
+  if (k === 'java' || k === 'corejava' || k === 'oop') return 'java';
+  if (k.includes('spring')) return 'spring';
+  if (k.includes('react')) return 'react';
+  if (k.includes('typescript') || k === 'ts') return 'typescript';
+  if (k.includes('javascript') || k === 'js' || k === 'es6') return 'javascript';
+  if (k.includes('node') || k.includes('express')) return 'node';
+  if (k.includes('python') || k.includes('django') || k.includes('flask')) return 'python';
+  if (k.includes('cpp') || k === 'c++' || skillName.toLowerCase().includes('c++')) return 'cpp';
+  if (k.includes('mongo') || k.includes('nosql')) return 'mongodb';
+  if (k.includes('sql') || k.includes('mysql') || k.includes('postgres') || k.includes('dbms')) return 'sql';
+  if (k.includes('git')) return 'git';
+  if (k.includes('html') || k.includes('css') || k.includes('tailwind') || k.includes('bootstrap')) return 'web';
+  if (k.includes('docker') || k.includes('devops') || k.includes('linux') || k.includes('aws') || k.includes('cicd')) return 'devops';
+  if (k.includes('dsa') || k.includes('algorithm') || k.includes('datastructure')) return 'dsa';
+  if (k.includes('aptitude') || k.includes('reasoning')) return 'aptitude';
+  return null;
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
