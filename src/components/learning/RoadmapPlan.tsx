@@ -226,8 +226,10 @@ export function RoadmapPlan({
   const here = useLocation();
   // Tutorial links come back here with the ← button.
   const openTutorial = (subjectKey: string, topicKey?: string) => {
-    const skill = links?.find((l) => l.subjectKey === subjectKey)?.skillName;
-    if (onOpenChapter && skill) return onOpenChapter(skill, topicKey);
+    const matched = links?.find((l) => l.subjectKey === subjectKey)?.skillName;
+    const skillName =
+      matched ?? plan.topics.find((t) => t.skillName.toLowerCase() === subjectKey.toLowerCase())?.skillName ?? subjectKey;
+    if (onOpenChapter) return onOpenChapter(skillName, topicKey);
     navigate(ROUTES.CANDIDATE.learnSkills(subjectKey, topicKey, here.pathname + here.search));
   };
 
@@ -302,6 +304,7 @@ export function RoadmapPlan({
         rows={rows}
         standings={standings}
         plan={plan}
+        onOpenSkill={onOpenChapter ? (skill) => onOpenChapter(skill) : undefined}
       />
       {attempted.length > 0 && <RoundJourney rounds={rounds} advancedTopics={advancedTopics} />}
       <NextStep
@@ -349,11 +352,13 @@ function JobSkillsOverview({
   rows,
   standings,
   plan,
+  onOpenSkill,
 }: {
   requiredSkills: string[];
   rows: SkillRow[];
   standings: Standing[];
   plan: LearningPlan;
+  onOpenSkill?: (skillName: string) => void;
 }) {
   const skillsList = requiredSkills.length > 0 ? requiredSkills : rows.map((r) => r.name);
   const scoredTests = plan.topics.filter((t) => t.testScore != null);
@@ -362,7 +367,11 @@ function JobSkillsOverview({
     : null;
   const gapsCount = standings.filter((s) => s.label === 'Fix first' || s.label === 'Improve' || s.label === 'Not tested').length;
 
-  const scrollToSkill = (skillName: string) => {
+  const openOrScrollToSkill = (skillName: string) => {
+    if (onOpenSkill) {
+      onOpenSkill(skillName);
+      return;
+    }
     const idx = rows.findIndex((r) => r.name.toLowerCase() === skillName.toLowerCase());
     if (idx >= 0) {
       document.getElementById(`skill-${idx + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -435,7 +444,7 @@ function JobSkillsOverview({
                 <button
                   key={skill}
                   type="button"
-                  onClick={() => scrollToSkill(skill)}
+                  onClick={() => openOrScrollToSkill(skill)}
                   className="group flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -1374,15 +1383,13 @@ function SkillLadder({
         </button>
         <span className="flex flex-wrap items-center gap-3">
           {why && <span className="text-sm text-[var(--textSecondary)]">{why}</span>}
-          {row.link && (
-            <button
-              type="button"
-              onClick={() => onTutorial(row.link!.subjectKey)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--text)] transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
-            >
-              <BookMarked size={13} /> {row.link.subjectTitle} tutorial
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onTutorial(row.name)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+          >
+            <BookMarked size={13} /> View all {row.name} topics
+          </button>
           {row.soft && (
             <button
               type="button"

@@ -4,8 +4,8 @@ import {
   BookOpen,
   CheckCircle2,
   Loader2,
+  Lock,
   ArrowRight,
-  BookMarked,
   Map as MapIcon,
   MessageCircle,
   Mic,
@@ -27,8 +27,8 @@ import { FinalTestPanel } from '@/components/learning/FinalTestPanel';
 import { LockedModule } from '@/components/learning/LockedModule';
 import { BackBar } from '@/components/learning/BackBar';
 import { RoadmapPlan } from '@/components/learning/RoadmapPlan';
-import { StarterRoadmap } from '@/components/learning/StarterRoadmap';
-import { MenuLink, SkillTutorial } from '@/components/learning/SkillTutorial';
+import { RoadmapSkillView } from '@/components/learning/roadmap/RoadmapSkillView';
+import { MenuLink } from '@/components/learning/SkillTutorial';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
 import { SpeakWithAIPanel } from '@/components/learning/SpeakWithAIPanel';
@@ -90,6 +90,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedJob = searchParams.get('jobPrefix');
   const topicId = searchParams.get('topic');
+  const topicTabParam: 'lesson' | 'test' = searchParams.get('tab') === 'test' ? 'test' : 'lesson';
   const showFinal = searchParams.get('view') === 'final';
   /** A tutorial chapter opened inside the roadmap's skill view (?skill=Java&chapter=java-oop). */
   const chapterKey = searchParams.get('chapter');
@@ -120,8 +121,14 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const dashboard = dash.data;
   const access = dashboard?.access;
   const jobs = useMemo(() => dashboard?.jobs ?? [], [dashboard]);
+  const requestedJobAllowed = useMemo(
+    () => !requestedJob || jobs.some((j) => j.jobPrefix === requestedJob),
+    [jobs, requestedJob],
+  );
   const jobPrefix = useMemo(() => {
-    if (requestedJob && jobs.some((j) => j.jobPrefix === requestedJob)) return requestedJob;
+    if (requestedJob) {
+      return jobs.some((j) => j.jobPrefix === requestedJob) ? requestedJob : null;
+    }
     return jobs[0]?.jobPrefix ?? null;
   }, [jobs, requestedJob]);
   /** Which section is open; the hub renders when none is. */
@@ -220,15 +227,21 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     });
   };
 
-  /** Opens a topic (or Home with null), clearing the other views, like a chapter link. */
-  const openTopic = (id: string | null) => {
+  /** Opens a topic (or Home with null), clearing the other views, optionally straight into the MCQ test tab. */
+  const openTopic = (id: string | null, tab: 'lesson' | 'test' = 'lesson') => {
     const next = new URLSearchParams(searchParams);
     next.delete('view');
     next.delete('skill');
     next.delete('chapter');
     next.set('section', 'roadmap');
-    if (id) next.set('topic', id);
-    else next.delete('topic');
+    if (id) {
+      next.set('topic', id);
+      if (tab === 'test') next.set('tab', 'test');
+      else next.delete('tab');
+    } else {
+      next.delete('topic');
+      next.delete('tab');
+    }
     setSearchParams(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -320,8 +333,25 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
         <>
           {learnSection === 'skills' ? (
             <JobReadySkills />
-          ) : jobs.length === 0 ? (
-            <StarterRoadmap awaitingRelease={awaitingRelease} />
+          ) : jobs.length === 0 || !requestedJobAllowed || !jobPrefix ? (
+            <EmptyState
+              icon={<Lock size={44} />}
+              title={
+                requestedJob && !requestedJobAllowed
+                  ? `Access not enabled for ${requestedJob}`
+                  : awaitingRelease > 0
+                    ? 'Waiting for administrator approval'
+                    : 'No released results yet'
+              }
+              description={
+                requestedJob && !requestedJobAllowed
+                  ? 'Your administrator has not released results or learning access for this job ID yet. Once access is granted, your results and roadmap will appear here.'
+                  : awaitingRelease > 0
+                    ? `You have ${awaitingRelease} job${awaitingRelease === 1 ? '' : 's'} awaiting release by your administrator. Results and your personal roadmap stay hidden until access is allowed.`
+                    : 'Once an administrator releases your assessment or interview results for a job ID, they will appear here so you can build your roadmap.'
+              }
+              action={{ label: 'View my results', onClick: () => navigate(ROUTES.CANDIDATE.RESULTS) }}
+            />
           ) : !job.data ? (
             job.error ? (
               <div className="rounded-lg border border-[var(--error)] p-3 text-sm text-[var(--error)]" role="alert">
@@ -351,6 +381,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
               report={report}
               dashboard={dashboard}
               selectedTopic={selectedTopic}
+              initialTopicTab={topicTabParam}
               activeSkill={activeSkill}
               chapterKey={chapterKey}
               showFinal={showFinal}
@@ -628,6 +659,7 @@ function Roadmap({
   report,
   dashboard,
   selectedTopic,
+  initialTopicTab,
   activeSkill,
   chapterKey,
   showFinal,
@@ -644,11 +676,12 @@ function Roadmap({
   report: SkillGapReport | null;
   dashboard: Parameters<typeof SkillGapOverview>[0]['dashboard'];
   selectedTopic: LearningTopic | null;
+  initialTopicTab: 'lesson' | 'test';
   activeSkill: string | null;
   chapterKey: string | null;
   showFinal: boolean;
   onGenerate: (regenerate: boolean) => Promise<void>;
-  openTopic: (id: string | null) => void;
+  openTopic: (id: string | null, tab?: 'lesson' | 'test') => void;
   openSkill: (skill: string | null, chapter?: string | null) => void;
   openFinal: () => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
@@ -669,12 +702,8 @@ function Roadmap({
     plan && skillTopics.length ? `practice:links:${jobPrefix}:${skillTopics.map((s) => s.skillName).join('|')}` : null,
     () => learningService.practice.skillLinks(skillTopics),
   );
-  const lessonLink = selectedTopic ? links?.find((l) => l.skillName === selectedTopic.skillName) : undefined;
-  const skillLink = activeSkill ? links?.find((l) => l.skillName === activeSkill) : undefined;
-  const focusChapters = useMemo(
-    () => skillLink?.path?.filter((c) => c.suggested).map((c) => c.topicKey) ?? [],
-    [skillLink],
-  );
+  // Remove unused tutorial link locals since RoadmapSkillView shows each skill's own roadmap directly.
+  void chapterKey;
   // Technical skills first, soft skills (communication…) last; the same order everywhere on the roadmap.
   const skillOrder = useMemo(() => (plan ? orderSkills(plan.topics, report?.gaps) : []), [plan, report]);
 
@@ -813,24 +842,20 @@ function Roadmap({
           ) : selectedTopic ? (
             <LessonLayout
               topic={selectedTopic}
+              initialTab={initialTopicTab}
               plan={plan}
-              link={lessonLink}
               onRoadmap={() => openTopic(null)}
               openTopic={openTopic}
               openSkill={openSkill}
               onStatusChange={onStatusChange}
             />
           ) : activeSkill ? (
-            <SkillView
+            <RoadmapSkillView
               skill={activeSkill}
-              link={skillLink}
-              linksLoaded={links !== undefined}
-              chapterKey={chapterKey}
-              focus={focusChapters}
               plan={plan}
-              onChapter={(chapter) => openSkill(activeSkill, chapter)}
-              onRoadmap={() => openTopic(null)}
-              onOpenTopic={openTopic}
+              gap={report?.gaps.find((g) => g.skillName.toLowerCase() === activeSkill.toLowerCase())}
+              onBackToRoadmap={() => openTopic(null)}
+              onOpenTopic={(id, tab) => openTopic(id, tab ?? 'lesson')}
             />
           ) : null}
         </>
@@ -867,16 +892,16 @@ function LearnHub({
       key: 'roadmap',
       label: 'My interview roadmap',
       hint: hasResults
-        ? 'Built from your own results'
+        ? 'Built from your released results'
         : waiting
-          ? 'Starter roadmap · results waiting to be released'
-          : 'Starter roadmap · no interview needed',
+          ? 'Waiting for admin access'
+          : 'Requires admin-released results',
       body: hasResults
-        ? 'See how each interview round went, which skills are rising or falling, and the step-by-step plan to clear the round you are working towards.'
+        ? 'See your released results for each job ID, exact skill gaps from your interview transcript, and a permanent step-by-step roadmap to master every required job skill.'
         : waiting
-          ? 'Your results are in, but not released to you yet. Start with the step-by-step starter roadmap; it turns into your personal roadmap the moment they are released.'
-          : 'Just starting out? Follow a step-by-step roadmap of the skills every fresher interview tests. After your first interview it is rebuilt from your own answers.',
-      cta: hasResults ? 'Open my roadmap' : 'Start my roadmap',
+          ? 'Your results are in, but the administrator has not granted access yet. Once approved for a job ID, your results and roadmap builder will unlock here.'
+          : 'Once an administrator releases your assessment or interview results for a job ID, you can view them and build your personal roadmap here.',
+      cta: hasResults ? 'Open my roadmap' : 'Check access',
       icon: <MapIcon size={22} />,
     },
     {
@@ -960,280 +985,100 @@ function SkillBar({
 }
 
 /**
- * One skill of the roadmap: where the candidate stands, then the skill's full tutorial
- * (chapters Basic → Advanced with lessons, practice and tests), the interview's weak
- * chapters marked "Focus". Skills without a tutorial list their interview lessons instead.
- */
-function SkillView({
-  skill,
-  link,
-  linksLoaded,
-  chapterKey,
-  focus,
-  plan,
-  onChapter,
-  onRoadmap,
-  onOpenTopic,
-}: {
-  skill: string;
-  link: SkillLink | undefined;
-  linksLoaded: boolean;
-  chapterKey: string | null;
-  focus: string[];
-  plan: LearningPlan;
-  onChapter: (chapter: string | null) => void;
-  onRoadmap: () => void;
-  onOpenTopic: (id: string) => void;
-}) {
-  const navigate = useNavigate();
-  const soft = isSoftSkill(skill);
-  const path = link?.path ?? [];
-  const mastered = path.filter((c) => c.mastered).length;
-  const percent = path.length ? Math.round((mastered * 100) / path.length) : 0;
-  const nextFocus = path.find((c) => c.suggested && !c.mastered);
-  const lessons = plan.topics.filter((t) => t.skillName === skill);
-
-  return (
-    <div className="space-y-4">
-      <BackBar
-        label="Back to roadmap"
-        onBack={onRoadmap}
-        trail={[
-          { label: 'My roadmap', onClick: onRoadmap },
-          chapterKey ? { label: skill, onClick: () => onChapter(null) } : { label: skill },
-          ...(chapterKey ? [{ label: path.find((c) => c.topicKey === chapterKey)?.title ?? 'Chapter' }] : []),
-        ]}
-      />
-
-      {!chapterKey && link && (
-        <section className="flex flex-wrap items-center gap-5 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-emerald-50 p-5 dark:border-emerald-900/50 dark:from-emerald-950/30 dark:to-emerald-950/20">
-          <div className="relative h-16 w-16 shrink-0">
-            <svg viewBox="0 0 36 36" className="h-16 w-16 -rotate-90">
-              <circle
-                cx="18"
-                cy="18"
-                r="15.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3.5"
-                className="text-emerald-100 dark:text-emerald-900"
-              />
-              <circle
-                cx="18"
-                cy="18"
-                r="15.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeDasharray={`${(percent / 100) * 97.4} 97.4`}
-                className="text-emerald-500"
-              />
-            </svg>
-            <span className="absolute inset-0 flex items-center justify-center text-sm font-bold text-emerald-700 dark:text-emerald-300">
-              {percent}%
-            </span>
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-lg font-bold text-[var(--text)]">{link.subjectTitle}: Basic → Advanced</p>
-            <p className="text-sm text-[var(--textSecondary)]">
-              {mastered} of {path.length} chapters mastered
-              {focus.length > 0 && ` · ${focus.length} chapters marked Focus from your interview`}
-            </p>
-          </div>
-          {(nextFocus ?? path.find((c) => !c.mastered)) && (
-            <Button
-              rightIcon={<ArrowRight size={16} />}
-              onClick={() => onChapter((nextFocus ?? path.find((c) => !c.mastered))!.topicKey)}
-            >
-              {nextFocus ? 'Start with a Focus chapter' : 'Continue learning'}
-            </Button>
-          )}
-        </section>
-      )}
-
-      {soft && (
-        <button
-          type="button"
-          onClick={() => navigate(ROUTES.CANDIDATE.communication('speaking'))}
-          className="flex w-full flex-wrap items-center gap-3 rounded-2xl border border-[var(--primary)]/30 bg-[var(--primary)]/5 p-4 text-left transition hover:shadow-md"
-        >
-          <MessageCircle className="text-[var(--primary)]" />
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold text-[var(--text)]">
-              Practise speaking, listening, reading and writing
-            </span>
-            <span className="block text-sm text-[var(--textSecondary)]">
-              In Grow → Communication skills, AI gives feedback on your spoken and written answers.
-            </span>
-          </span>
-          <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--primary)]">
-            Open <ArrowRight size={15} />
-          </span>
-        </button>
-      )}
-
-      {link ? (
-        <SkillTutorial
-          embedded
-          subjects={[]}
-          subjectKey={link.subjectKey}
-          topicKey={chapterKey}
-          focus={focus}
-          onNavigate={(_subject, chapter) => onChapter(chapter)}
-          onSkillMap={onRoadmap}
-        />
-      ) : !linksLoaded ? (
-        <div className="flex justify-center py-16" role="status" aria-label="Loading tutorial">
-          <Loader2 className="h-7 w-7 animate-spin text-[var(--primary)]" />
-        </div>
-      ) : (
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h2 className="mb-3 font-semibold text-[var(--text)]">Lessons for {skill}</h2>
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {lessons.map((t) => (
-              <li key={t.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpenTopic(t.id)}
-                  className="flex w-full items-center gap-3 rounded-xl border border-[var(--border)] p-4 text-left transition hover:border-[var(--primary)] hover:shadow-sm"
-                >
-                  {t.status === 'COMPLETED' ? (
-                    <CheckCircle2 size={18} className="text-[var(--success)]" />
-                  ) : (
-                    <BookOpen size={18} className="text-[var(--primary)]" />
-                  )}
-                  <span className="flex-1 font-medium text-[var(--text)]">{t.title}</span>
-                  <ArrowRight size={16} className="text-[var(--textTertiary)]" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
-  );
-}
-
-/**
- * A roadmap lesson in the same layout as the tutorial: on the left the lessons from the
- * interview for this skill, then the skill's tutorial chapters Basic → Advanced; the lesson on the right.
+ * A roadmap lesson with ONLY the current skill's own Basic → Intermediate → Advanced
+ * roadmap topics in the sidebar.
  */
 function LessonLayout({
   topic,
+  initialTab,
   plan,
-  link,
   onRoadmap,
   openTopic,
   openSkill,
   onStatusChange,
 }: {
   topic: LearningTopic;
+  initialTab: 'lesson' | 'test';
   plan: LearningPlan;
-  link: SkillLink | undefined;
   onRoadmap: () => void;
-  openTopic: (id: string | null) => void;
+  openTopic: (id: string | null, tab?: 'lesson' | 'test') => void;
   openSkill: (skill: string | null, chapter?: string | null) => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
-  const lessons = plan.topics.filter((t) => t.skillName === topic.skillName);
+  const lessons = plan.topics.filter((t) => t.skillName.toLowerCase() === topic.skillName.toLowerCase());
+  const stageLabel = (stage?: string | null) =>
+    stage === 'ADVANCED' ? 'Advanced' : stage === 'INTERMEDIATE' ? 'Intermediate' : 'Basic';
   const menu = (
-    <nav className="pb-3" aria-label={`${topic.skillName} lessons`}>
-      <p className="tutorial-menu-bg sticky top-0 z-10 px-4 pb-2 pt-3 text-sm font-semibold uppercase tracking-[0.15em] text-[var(--textSecondary)]">
-        From your interview
+    <nav className="pb-4" aria-label={`${topic.skillName} roadmap topics`}>
+      <p className="sticky top-0 z-10 bg-emerald-50/95 px-4 pb-2 pt-4 text-xs font-bold uppercase tracking-[0.14em] text-emerald-800 dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
+        {topic.skillName} Topics
       </p>
-      {lessons.map((t) => (
-        <MenuLink key={t.id} active={t.id === topic.id} onClick={() => openTopic(t.id)}>
-          <span className="flex-1">{t.title}</span>
-          {t.status === 'COMPLETED' && (
-            <CheckCircle2
-              size={14}
-              className={t.id === topic.id ? 'shrink-0 text-white' : 'shrink-0 text-[var(--primary)]'}
-            />
-          )}
-        </MenuLink>
-      ))}
+      {(['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'] as const).map((stage) => {
+        const items = lessons.filter((t) => (t.programStage ?? 'FOUNDATION') === stage);
+        if (items.length === 0) return null;
+        return (
+          <div key={stage} className="mt-2">
+            <p className="px-4 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
+              {stageLabel(stage)}
+            </p>
+            {items.map((t) => (
+              <MenuLink key={t.id} active={t.id === topic.id} onClick={() => openTopic(t.id, 'lesson')}>
+                <span className="flex-1 truncate text-sm">{t.title}</span>
+                {t.status === 'COMPLETED' ? (
+                  <CheckCircle2
+                    size={14}
+                    className={t.id === topic.id ? 'shrink-0 text-white' : 'shrink-0 text-emerald-600'}
+                  />
+                ) : t.testScore != null ? (
+                  <span
+                    className={`shrink-0 text-[10px] font-bold tabular-nums ${
+                      t.id === topic.id ? 'text-white/90' : 'text-amber-600'
+                    }`}
+                  >
+                    {t.testScore}%
+                  </span>
+                ) : null}
+              </MenuLink>
+            ))}
+          </div>
+        );
+      })}
     </nav>
   );
   const content = (
-    <div className="space-y-4">
-      {link && <TutorialBanner link={link} topicTitle={topic.title} />}
-      <LessonViewer key={topic.id} topic={topic} onNavigate={openTopic} onStatusChange={onStatusChange} />
-    </div>
+    <LessonViewer
+      key={`${topic.id}-${initialTab}`}
+      topic={topic}
+      initialTab={initialTab}
+      onNavigate={(id) => openTopic(id, 'lesson')}
+      onStatusChange={onStatusChange}
+    />
   );
 
   return (
     <div className="space-y-4">
       <BackBar
-        label="Back to roadmap"
-        onBack={onRoadmap}
+        label={`Back to ${topic.skillName} topics`}
+        onBack={() => openSkill(topic.skillName)}
         trail={[
           { label: 'My roadmap', onClick: onRoadmap },
           { label: topic.skillName, onClick: () => openSkill(topic.skillName) },
           { label: topic.title },
         ]}
       />
-      {link ? (
-        <SkillTutorial
-          embedded
-          subjects={[]}
-          subjectKey={link.subjectKey}
-          topicKey={null}
-          focus={link.path?.filter((c) => c.suggested).map((c) => c.topicKey) ?? []}
-          onNavigate={(_subject, chapter) => openSkill(topic.skillName, chapter)}
-          onSkillMap={onRoadmap}
-          lessonsMenu={menu}
-          content={content}
-          scrollKey={topic.id}
-        />
-      ) : (
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-          <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
-            <aside className="border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:rounded-l-2xl lg:border-b-0 lg:border-r">
-              {menu}
-            </aside>
-            <main className="min-w-0 px-5 py-8 sm:px-10">{content}</main>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── Learn dashboard ─────────────────────────────────────────────────────────
-
-function TutorialBanner({ link, topicTitle }: { link: SkillLink; topicTitle: string }) {
-  const navigate = useNavigate();
-  const here = useLocation();
-  const from = here.pathname + here.search;
-  const chapter =
-    link.chapters.find((c) => c.source === 'INTERVIEW' && c.reason.toLowerCase().includes(topicTitle.toLowerCase())) ??
-    link.chapters[0];
-  return (
-    <div className="flex flex-col gap-3 rounded-xl border border-[#04AA6D]/30 bg-[#04AA6D]/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-start gap-3">
-        <BookMarked size={20} className="mt-0.5 shrink-0 text-[#04AA6D]" />
-        <div>
-          <p className="text-sm font-semibold text-[var(--text)]">
-            Go deeper in the {link.subjectTitle} tutorial
-            {chapter ? `: ${chapter.title}` : ''}
-          </p>
-          <p className="text-xs text-[var(--textSecondary)]">
-            Read the full chapter with examples you can run, then practise MCQs{' '}
-            {chapter ? 'and coding problems on it.' : 'and coding problems.'}
-          </p>
+      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+        <div className="grid grid-cols-1 lg:grid-cols-[270px_minmax(0,1fr)]">
+          <aside className="border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:border-b-0 lg:border-r">
+            {menu}
+          </aside>
+          <main className="min-w-0 px-5 py-7 sm:px-9">{content}</main>
         </div>
       </div>
-      <Button
-        size="sm"
-        rightIcon={<ArrowRight size={14} />}
-        onClick={() => navigate(ROUTES.CANDIDATE.learnSkills(link.subjectKey, chapter?.topicKey, from))}
-      >
-        Open chapter
-      </Button>
     </div>
   );
 }
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof LearningServiceError ? err.message : fallback;

@@ -123,15 +123,17 @@ function WhyThisTopic({ evidence }: { evidence: string }) {
  */
 export function LessonViewer({
   topic,
+  initialTab = 'lesson',
   onNavigate,
   onStatusChange,
 }: {
   topic: LearningTopic;
+  initialTab?: LessonTab;
   onNavigate: (topicId: string) => void;
   /** `testScore` is passed when a topic test was just passed, so the roadmap can show it. */
   onStatusChange: (topicId: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
-  const [tab, setTab] = useState<LessonTab>('lesson');
+  const [tab, setTab] = useState<LessonTab>(initialTab);
   // The "what you get" strip shows until the candidate closes it, then stays out of the way.
   const [guideHidden, setGuideHidden] = useState(() => {
     try {
@@ -163,8 +165,8 @@ export function LessonViewer({
     : null;
 
   useEffect(() => {
-    setTab('lesson');
-  }, [topic.id]);
+    setTab(initialTab);
+  }, [topic.id, initialTab]);
 
   // Opening a not-started topic starts it on the server; mirror that locally.
   const opened = Boolean(lesson);
