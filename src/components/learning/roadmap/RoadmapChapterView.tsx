@@ -101,7 +101,7 @@ export function RoadmapChapterView({
   };
 
   return (
-    <article className="mx-auto max-w-4xl space-y-6">
+    <article className="mx-auto max-w-4xl space-y-6 pb-20">
       {/* Aligned header */}
       <header className="space-y-4 border-b border-[var(--border)] pb-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -296,22 +296,27 @@ export function RoadmapChapterView({
               )}
 
               {lesson.interviewQuestions.length > 0 && (
-                <section className="space-y-2.5">
-                  <h3 className="flex items-center gap-2 text-base font-bold text-[var(--text)]">
-                    <HelpCircle size={17} className="text-[var(--primary)]" /> Interview Questions
-                  </h3>
-                  {lesson.interviewQuestions.map((q, i) => (
-                    <details
-                      key={i}
-                      className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
-                    >
-                      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-[var(--text)]">
-                        <span>{q.question}</span>
-                        <ChevronDown size={16} className="shrink-0 text-[var(--textSecondary)] transition group-open:rotate-180" />
-                      </summary>
-                      <RichText text={q.answer} className="mt-3 border-t border-[var(--border)] pt-3 text-sm text-[var(--textSecondary)]" />
-                    </details>
-                  ))}
+                <section className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-base font-bold text-[var(--text)]">
+                      <HelpCircle size={17} className="text-[var(--primary)]" /> Interview Questions
+                    </h3>
+                    <span className="text-xs text-[var(--textSecondary)]">
+                      Expand any question for the answer — click “Explain in detail” for a deep dive & example
+                    </span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {lesson.interviewQuestions.map((q, i) => (
+                      <InterviewQaCard
+                        key={`${topic.key}-qa-${i}`}
+                        subjectKey={subject.key}
+                        topicKey={topic.key}
+                        index={i + 1}
+                        question={q.question}
+                        answer={q.answer}
+                      />
+                    ))}
+                  </div>
                 </section>
               )}
 
@@ -435,6 +440,101 @@ export function RoadmapChapterView({
         <ChapterNotes key={`${subject.key}-${topic.key}`} storageKey={`rp.notes.${subject.key}.${topic.key}`} title={topic.title} />
       )}
     </article>
+  );
+}
+
+function InterviewQaCard({
+  subjectKey,
+  topicKey,
+  index,
+  question,
+  answer,
+}: {
+  subjectKey: string;
+  topicKey: string;
+  index: number;
+  question: string;
+  answer: string;
+}) {
+  const [deepText, setDeepText] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const explainMore = async () => {
+    setLoading(true);
+    setError(null);
+    setDeepText('');
+    try {
+      const prompt =
+        `Give a very clear, detailed, interview-ready answer for the question: "${question}". ` +
+        `Structure it with: 1) Clear definition, 2) How/why it works step by step, ` +
+        `3) A short concrete code example (with output if applicable), and ` +
+        `4) Common mistakes or follow-up points interviewers ask.`;
+      await learningService.streamChapterMessage(subjectKey, topicKey, prompt, (chunk) => {
+        setDeepText((prev) => prev + chunk);
+      });
+    } catch (err) {
+      setError(
+        err instanceof LearningServiceError
+          ? err.message
+          : 'Could not load a detailed explanation right now. Please try again.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <details className="group rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition open:border-emerald-300 dark:open:border-emerald-800">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-sm font-semibold text-[var(--text)]">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
+            Q{index}
+          </span>
+          <span className="leading-snug">
+            <InlineText text={question} />
+          </span>
+        </span>
+        <ChevronDown
+          size={16}
+          className="shrink-0 text-[var(--textSecondary)] transition group-open:rotate-180 group-open:text-emerald-600"
+        />
+      </summary>
+
+      <div className="space-y-3 border-t border-[var(--border)] px-4 py-4">
+        <div className="rounded-xl bg-[var(--background)] p-3.5">
+          <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            Answer
+          </p>
+          <RichText text={answer} className="text-sm leading-relaxed text-[var(--text)]" />
+        </div>
+
+        {deepText && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
+            <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+              <Sparkles size={13} /> Detailed Interview Explanation & Example
+            </p>
+            <RichText text={deepText} className="text-sm leading-relaxed text-[var(--text)]" />
+          </div>
+        )}
+
+        {error && <p className="text-xs font-medium text-[var(--error)]">{error}</p>}
+
+        {!deepText && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void explainMore()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              {loading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+              {loading ? 'Writing detailed answer…' : 'Explain in detail with example'}
+            </button>
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
 

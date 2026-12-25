@@ -614,7 +614,7 @@ function Chapter({
               {lesson.interviewQuestions.map((q, i) => (
                 <details key={i} className="group rounded-lg border border-[var(--border)] p-4">
                   <summary className="flex cursor-pointer list-none items-start gap-2 font-medium text-[var(--text)]">
-                    <HelpCircle size={16} className="mt-1 shrink-0 text-[#04AA6D]" /> {q.question}
+                    <HelpCircle size={16} className="mt-1 shrink-0 text-[#04AA6D]" /> <InlineText text={q.question} />
                   </summary>
                   <RichText text={q.answer} className="mt-3 text-sm text-[var(--textSecondary)]" />
                 </details>
