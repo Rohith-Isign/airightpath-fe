@@ -19,6 +19,7 @@ import {
   FlaskConical,
   ChevronDown,
   LifeBuoy,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { useSidebar } from "@/contexts/SidebarContext";
@@ -156,6 +157,11 @@ const adminNavItems: NavItem[] = [
     label: "User Management",
     icon: <Users size={18} />,
     path: ROUTES.ADMIN.USERS,
+  },
+  {
+    label: "Release Results & Plans",
+    icon: <ShieldCheck size={18} />,
+    path: ROUTES.ADMIN.RELEASE_ACCESS,
   },
   {
     label: "Mentor Requests",

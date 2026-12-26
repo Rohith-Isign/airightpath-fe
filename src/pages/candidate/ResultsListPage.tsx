@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Trophy, Loader2, ChevronRight, Video, ClipboardList, Target, Clock } from 'lucide-react';
+import { ChevronRight, ClipboardList, Loader2, Target, Trophy, Video } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMyResults } from '@/hooks/useMyResults';
 import { Card } from '@/components/ui/Card';
@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { ROUTES } from '@/config/routes';
 import { formatDate, scorePercent } from '@/utils/format.utils';
 import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
-import type { InterviewRound } from '@/types/interview.types';
+import type { InterviewRound, InterviewSchedule } from '@/types/interview.types';
 
 const TH = 'text-left px-6 py-4 text-sm font-semibold text-[var(--textSecondary)]';
 const ROW =
@@ -25,6 +25,16 @@ function recommendationVariant(rec?: string): 'success' | 'warning' | 'error' {
   if (rec === 'STRONG_HIRE' || rec === 'HIRE') return 'success';
   if (rec === 'NO_HIRE') return 'warning';
   return 'error';
+}
+
+/** True only when the backend returned released evaluation data (not a redacted placeholder row). */
+function hasReleasedInterviewResult(iv: InterviewSchedule): boolean {
+  return (
+    iv.evaluation != null ||
+    Boolean(iv.evaluationJson) ||
+    Boolean(iv.interviewResult) ||
+    Boolean(iv.overriddenResult)
+  );
 }
 
 function LevelHeading({
@@ -50,19 +60,16 @@ function LevelHeading({
   );
 }
 
-function EmptyLevel({ text }: { text: string }) {
-  return (
-    <Card padding="none">
-      <p className="px-6 py-5 text-sm text-[var(--textSecondary)]">{text}</p>
-    </Card>
-  );
-}
-
+/**
+ * Candidate Results page (`/candidate/results`).
+ * Displays ONLY released L1, L2, L3, and L4 results — no plans, no unreleased jobs,
+ * no redacted interview placeholders, and no empty sections.
+ */
 export function ResultsListPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const { assessmentResults, interviews, loading, unreleasedAssessmentJobs, assessmentLoadError, interviewLoadError } = useMyResults(user?.email);
+  const { assessmentResults, interviews, loading, assessmentLoadError, interviewLoadError } = useMyResults(user?.email);
 
   if (loading) {
     return (
@@ -72,15 +79,18 @@ export function ResultsListPage() {
     );
   }
 
-  if (interviews.length === 0 && assessmentResults.length === 0 && unreleasedAssessmentJobs.length === 0 && !assessmentLoadError && !interviewLoadError) {
+  const releasedInterviews = interviews.filter(hasReleasedInterviewResult);
+  const hasAnyReleasedResult = assessmentResults.length > 0 || releasedInterviews.length > 0;
+
+  if (!hasAnyReleasedResult && !assessmentLoadError && !interviewLoadError) {
     return (
       <div className="space-y-6">
         <h1 className="text-3xl font-bold text-[var(--text)]">My Results</h1>
-        <div className="text-center py-16">
-          <Trophy className="w-12 h-12 mx-auto text-[var(--textTertiary)] mb-4" />
-          <p className="text-lg font-medium text-[var(--text)]">No results yet</p>
-          <p className="text-[var(--textSecondary)] mt-1">
-            Complete assessments or interviews to see your results here.
+        <div className="py-16 text-center">
+          <Trophy className="mx-auto mb-4 h-12 w-12 text-[var(--textTertiary)]" />
+          <p className="text-lg font-medium text-[var(--text)]">No results released yet</p>
+          <p className="mt-1 text-[var(--textSecondary)]">
+            Your L1, L2, L3, and L4 results will appear here once released by the admin.
           </p>
         </div>
       </div>
@@ -88,49 +98,37 @@ export function ResultsListPage() {
   }
 
   // Schedules booked before rounds existed carry no round and are the technical round.
-  const byRound = (round: InterviewRound) => interviews.filter((iv) => (iv.round ?? 'L2_TECHNICAL') === round);
+  const byRound = (round: InterviewRound) =>
+    releasedInterviews.filter((iv) => (iv.round ?? 'L2_TECHNICAL') === round);
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-bold text-[var(--text)]">My Results</h1>
-        <Button leftIcon={<Target size={16} />} onClick={() => navigate(ROUTES.CANDIDATE.SKILL_GAP)}>
-          Skill Gap
-        </Button>
+        {hasAnyReleasedResult && (
+          <Button leftIcon={<Target size={16} />} onClick={() => navigate(ROUTES.CANDIDATE.SKILL_GAP)}>
+            Skill Gap
+          </Button>
+        )}
       </div>
 
-      {/* L1 — aptitude and coding assessments */}
-      <section className="space-y-3">
-        <LevelHeading
-          icon={<ClipboardList size={20} className="text-[var(--primary)]" />}
-          short="L1"
-          title="Assessments (Aptitude & Coding)"
-          count={assessmentResults.length}
-        />
-        {unreleasedAssessmentJobs.length > 0 && (
-          <Card padding="none">
-            <div className="flex items-start gap-3 p-4 sm:p-6" role="status">
-              <Clock size={20} className="mt-0.5 shrink-0 text-[var(--textSecondary)]" />
-              <div className="min-w-0 space-y-2">
-                <p className="font-semibold text-[var(--text)]">Assessment results awaiting release</p>
-                <p className="text-sm text-[var(--textSecondary)]">
-                  Your assessment results will appear here once the hiring team releases them.
-                </p>
-                <ul className="space-y-1 text-sm text-[var(--textSecondary)]">
-                  {unreleasedAssessmentJobs.map((prefix) => (
-                    <li key={prefix} className="break-words">{prefix}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </Card>
-        )}
-        {assessmentLoadError && (
-          <EmptyLevel text="Some assessment results could not be loaded. Please refresh the page to try again." />
-        )}
-        {assessmentResults.length === 0 ? (
-          unreleasedAssessmentJobs.length === 0 && !assessmentLoadError ? <EmptyLevel text="No assessment results available yet." /> : null
-        ) : (
+      {(assessmentLoadError || interviewLoadError) && (
+        <Card padding="none">
+          <p className="px-6 py-4 text-sm text-[var(--textSecondary)]">
+            Some results could not be loaded right now. Please refresh to try again.
+          </p>
+        </Card>
+      )}
+
+      {/* L1 — aptitude and coding assessments (shown ONLY when released) */}
+      {assessmentResults.length > 0 && (
+        <section className="space-y-3">
+          <LevelHeading
+            icon={<ClipboardList size={20} className="text-[var(--primary)]" />}
+            short="L1"
+            title="Assessments (Aptitude & Coding)"
+            count={assessmentResults.length}
+          />
           <Card padding="none">
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -164,7 +162,7 @@ export function ResultsListPage() {
                             {result.totalMarks ? ` / ${result.totalMarks}` : ''}
                           </span>
                           {result.percentage !== undefined && (
-                            <span className="text-xs text-[var(--textSecondary)] ml-2">({result.percentage}%)</span>
+                            <span className="ml-2 text-xs text-[var(--textSecondary)]">({result.percentage}%)</span>
                           )}
                         </td>
                         <td className="px-6 py-4 text-sm text-[var(--textSecondary)]">
@@ -180,12 +178,13 @@ export function ResultsListPage() {
               </table>
             </div>
           </Card>
-        )}
-      </section>
+        </section>
+      )}
 
-      {/* L2, L3, L4 — one section per interview round */}
+      {/* L2, L3, L4 — shown ONLY when released */}
       {INTERVIEW_LEVELS.map(({ round, short }) => {
         const rows = byRound(round);
+        if (rows.length === 0) return null;
         const title = INTERVIEW_ROUND_LABELS[round].replace(/^L\d\s—\s/, '');
         return (
           <section key={round} className="space-y-3">
@@ -195,54 +194,50 @@ export function ResultsListPage() {
               title={`${title} Interview`}
               count={rows.length}
             />
-            {rows.length === 0 ? (
-              <EmptyLevel text={interviewLoadError ? 'Interview results could not be loaded. Please refresh the page to try again.' : `No ${short} interview taken yet.`} />
-            ) : (
-              <Card padding="none">
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-[var(--border)]">
-                        <th className={TH}>Job</th>
-                        <th className={TH}>Score</th>
-                        <th className={TH}>Outcome</th>
-                        <th className={TH}>Date</th>
-                        <th className={TH} />
+            <Card padding="none">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-[var(--border)]">
+                      <th className={TH}>Job</th>
+                      <th className={TH}>Score</th>
+                      <th className={TH}>Outcome</th>
+                      <th className={TH}>Date</th>
+                      <th className={TH} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((iv) => (
+                      <tr
+                        key={iv.id}
+                        onClick={() => navigate(ROUTES.CANDIDATE.INTERVIEW_SUMMARY, { state: { interview: iv } })}
+                        className={ROW}
+                      >
+                        <td className="px-6 py-4 text-sm text-[var(--text)]">{iv.jobPrefix || '-'}</td>
+                        <td className="px-6 py-4 text-sm font-semibold text-[var(--text)]">
+                          {scorePercent(iv.evaluation?.overallScore)}
+                        </td>
+                        <td className="px-6 py-4">
+                          {iv.evaluation?.recommendation ? (
+                            <Badge variant={recommendationVariant(iv.evaluation.recommendation)} size="sm">
+                              {iv.evaluation.recommendation.replace(/_/g, ' ')}
+                            </Badge>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-sm text-[var(--textSecondary)]">
+                          {formatDate(iv.endedAt ?? iv.assignedAt)}
+                        </td>
+                        <td className="px-6 py-4">
+                          <ChevronRight size={18} className="text-[var(--textTertiary)]" />
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((iv) => (
-                        <tr
-                          key={iv.id}
-                          onClick={() => navigate(ROUTES.CANDIDATE.INTERVIEW_SUMMARY, { state: { interview: iv } })}
-                          className={ROW}
-                        >
-                          <td className="px-6 py-4 text-sm text-[var(--text)]">{iv.jobPrefix || '-'}</td>
-                          <td className="px-6 py-4 text-sm font-semibold text-[var(--text)]">
-                            {scorePercent(iv.evaluation?.overallScore)}
-                          </td>
-                          <td className="px-6 py-4">
-                            {iv.evaluation?.recommendation ? (
-                              <Badge variant={recommendationVariant(iv.evaluation.recommendation)} size="sm">
-                                {iv.evaluation.recommendation.replace(/_/g, ' ')}
-                              </Badge>
-                            ) : (
-                              '-'
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-sm text-[var(--textSecondary)]">
-                            {formatDate(iv.endedAt ?? iv.assignedAt)}
-                          </td>
-                          <td className="px-6 py-4">
-                            <ChevronRight size={18} className="text-[var(--textTertiary)]" />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            )}
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
           </section>
         );
       })}
