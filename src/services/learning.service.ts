@@ -256,10 +256,32 @@ export const learningService = {
     call(() => api.post<PracticeSubmissionResult>(R.PRACTICE_SUBMIT, { questionId, selectedOptionIndex }, QUIET)),
 
   // ── Grow: AI Professor (GROW tier) ─────────────────────────────────────
-  startGrowSession: (topicId: string) => call(() => api.post<ProfessorSession>(R.GROW_START, { topicId }, QUIET)),
+  startGrowSession: (topicId: string, language?: string, difficulty?: string) =>
+    call(() =>
+      api.post<ProfessorSession>(
+        R.GROW_START,
+        {
+          topicId,
+          ...(language ? { language } : {}),
+          ...(difficulty ? { difficulty } : {}),
+        },
+        QUIET,
+      ),
+    ),
 
-  respondGrowSession: (sessionId: string, answerText: string) =>
-    call(() => api.post<ProfessorSession>(R.GROW_RESPOND, { sessionId, answerText: answerText.trim() }, QUIET)),
+  respondGrowSession: (sessionId: string, answerText: string, language?: string, difficulty?: string) =>
+    call(() =>
+      api.post<ProfessorSession>(
+        R.GROW_RESPOND,
+        {
+          sessionId,
+          answerText: answerText.trim(),
+          ...(language ? { language } : {}),
+          ...(difficulty ? { difficulty } : {}),
+        },
+        QUIET,
+      ),
+    ),
 
   endGrowSession: (sessionId: string) => call(() => api.post<ProfessorSession>(R.GROW_END, { sessionId }, QUIET)),
 
@@ -304,13 +326,14 @@ export const learningService = {
     );
   },
 
-  speakWithProfessorAsk: (question: string, history?: SpeakTurn[]) =>
+  speakWithProfessorAsk: (question: string, history?: SpeakTurn[], language?: string) =>
     call(() =>
       api.post<SpeakProfessorResponse>(
         R.GROW_SPEAK_ASK,
         {
           question: question.trim(),
           history: history?.slice(-10),
+          ...(language ? { language } : {}),
         },
         { ...QUIET, timeout: 120_000 },
       ),

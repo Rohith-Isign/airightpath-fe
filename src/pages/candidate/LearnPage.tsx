@@ -612,7 +612,6 @@ function PlanModuleBody({
 
   return (
     <div className="space-y-4">
-      {picker}
       {error && (
         <div className="rounded-lg border border-[var(--error)] p-3 text-sm text-[var(--error)]" role="alert">
           {error}
@@ -621,23 +620,28 @@ function PlanModuleBody({
       {job.data.plan ? (
         <GrowPlanPanel
           plan={job.data.plan}
+          report={job.data.report}
+          headerRight={picker}
           onSwitchToCareer={
             module === 'grow' && careerOn ? () => navigate(ROUTES.CANDIDATE.careerForJob(jobPrefix)) : undefined
           }
         />
       ) : (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
-            <Sparkles className="h-10 w-10 text-[var(--primary)]" />
-            <h2 className="text-lg font-semibold text-[var(--text)]">Build your roadmap first</h2>
-            <p className="max-w-md text-sm text-[var(--textSecondary)]">
-              The AI Professor coaches you on the topics in your roadmap, which is built from your released results.
-            </p>
-            <Button isLoading={building} leftIcon={<Sparkles size={16} />} onClick={build}>
-              Build my roadmap
-            </Button>
-          </CardContent>
-        </Card>
+        <>
+          {picker}
+          <Card>
+            <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
+              <Sparkles className="h-10 w-10 text-[var(--primary)]" />
+              <h2 className="text-lg font-semibold text-[var(--text)]">Build your roadmap first</h2>
+              <p className="max-w-md text-sm text-[var(--textSecondary)]">
+                The AI Professor coaches you on the topics in your roadmap, which is built from your released results.
+              </p>
+              <Button isLoading={building} leftIcon={<Sparkles size={16} />} onClick={build}>
+                Build my roadmap
+              </Button>
+            </CardContent>
+          </Card>
+        </>
       )}
     </div>
   );
