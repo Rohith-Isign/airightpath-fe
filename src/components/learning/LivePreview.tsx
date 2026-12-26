@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import Editor from '@monaco-editor/react';
-import { Play, RotateCcw } from 'lucide-react';
+import { Play, RotateCcw, X } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 
 /** Languages whose examples render in the browser instead of running on the server. */
@@ -63,19 +63,27 @@ export function PreviewFrame({
  * W3Schools-style "Try it Yourself" for HTML/CSS and React: edit on the left,
  * press Run, see the page on the right. Nothing is sent to the server.
  */
-export function LivePreview({ initialCode, language }: { initialCode: string; language: PreviewLanguage }) {
+export function LivePreview({
+  initialCode,
+  language,
+  onClose,
+}: {
+  initialCode: string;
+  language: PreviewLanguage;
+  onClose?: () => void;
+}) {
   const { isDark } = useTheme();
   const [code, setCode] = useState(initialCode);
   const [rendered, setRendered] = useState(initialCode);
   const [runs, setRuns] = useState(0);
 
   return (
-    <div className="mt-4 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-2">
-        <span className="text-sm font-medium text-[var(--text)]">
+    <div className="mt-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5">
+        <span className="text-xs font-semibold text-[var(--text)]">
           {language === 'html' ? 'HTML editor' : 'React editor (component named App)'}
         </span>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -83,7 +91,7 @@ export function LivePreview({ initialCode, language }: { initialCode: string; la
               setRendered(initialCode);
               setRuns((r) => r + 1);
             }}
-            className="inline-flex items-center gap-1 text-xs text-[var(--textSecondary)] hover:text-[var(--text)]"
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-medium text-[var(--textSecondary)] hover:text-[var(--text)]"
           >
             <RotateCcw size={12} /> Reset
           </button>
@@ -93,10 +101,20 @@ export function LivePreview({ initialCode, language }: { initialCode: string; la
               setRendered(code);
               setRuns((r) => r + 1);
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-[#04AA6D] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#059862]"
+            className="inline-flex items-center gap-1 rounded-md bg-[#04AA6D] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#059862]"
           >
-            <Play size={14} /> Run ❯
+            <Play size={13} /> Run
           </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close editor"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--textSecondary)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+            >
+              <X size={13} /> Close
+            </button>
+          )}
         </div>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2">
@@ -106,7 +124,13 @@ export function LivePreview({ initialCode, language }: { initialCode: string; la
           theme={isDark ? 'vs-dark' : 'light'}
           value={code}
           onChange={(v) => setCode(v ?? '')}
-          options={{ minimap: { enabled: false }, fontSize: 14, scrollBeyondLastLine: false, wordWrap: 'on' }}
+          options={{
+            automaticLayout: true,
+            minimap: { enabled: false },
+            fontSize: 13.5,
+            scrollBeyondLastLine: false,
+            wordWrap: 'on',
+          }}
         />
         <div className="border-t border-[var(--border)] p-2 md:border-l md:border-t-0">
           <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--textSecondary)]">Result</p>

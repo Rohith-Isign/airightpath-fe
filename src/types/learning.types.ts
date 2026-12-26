@@ -148,6 +148,8 @@ export interface SkillGapReport {
   visibleLevels: string[];
   /** Every assessed (skill, round, score). Absent on reports from an older server. */
   roundScores?: SkillRoundScore[];
+  /** Exact skills entered by admin on the Job Post (never inferred from description). */
+  requiredSkills?: string[];
   disclaimer: string;
 }
 
@@ -422,6 +424,65 @@ export interface SupportRequestUpdate {
   status?: SupportStatus;
   assignedTo?: string;
   followUp?: string;
+}
+
+// ── Admin: candidate learning progress & daily assessment tracking ──────────
+
+export interface AdminSkillProgress {
+  skillName: string;
+  baselineScore?: number | null;
+  topicsTotal: number;
+  topicsCompleted: number;
+  topicsInProgress: number;
+  percentComplete: number;
+  avgTestScore?: number | null;
+  latestRetestScore?: number | null;
+  status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+}
+
+export interface AdminDailyActivity {
+  date: string;
+  topicsStarted: number;
+  topicsCompleted: number;
+  testsTaken: number;
+  testsPassed: number;
+  avgTestScore?: number | null;
+  practiceAttempted: number;
+  practiceSolved: number;
+}
+
+export interface AdminTestAttempt {
+  testId: string;
+  kind: TopicTestKind;
+  topicTitle: string;
+  skillName: string;
+  score?: number | null;
+  correctCount?: number | null;
+  totalQuestions: number;
+  passed?: boolean | null;
+  submittedAt?: string | null;
+}
+
+export interface AdminCandidateLearningSummary {
+  candidateEmail: string;
+  jobPrefix: string;
+  jobTitle: string;
+  hasPlan: boolean;
+  generatedAt?: string | null;
+  topicsTotal: number;
+  topicsCompleted: number;
+  topicsInProgress: number;
+  percentComplete: number;
+  testsTaken: number;
+  testsPassed: number;
+  avgTestScore?: number | null;
+  practiceAnswered: number;
+  practiceCorrect: number;
+  currentStreakDays: number;
+  requiredSkills: string[];
+  skills: AdminSkillProgress[];
+  dailyActivity: AdminDailyActivity[];
+  recentTests: AdminTestAttempt[];
 }
 
 /** Display helpers shared by Learn, Grow, Career and the admin dialog. */

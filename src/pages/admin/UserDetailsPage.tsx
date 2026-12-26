@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { UserDetailsPanel } from '@/components/admin/UserDetailsPanel';
+import { CandidateLearningTracker } from '@/components/admin/CandidateLearningTracker';
 import { ShowcaseProfileEditor } from '@/components/profile/ShowcaseProfileEditor';
 import { useToast } from '@/components/ui/Toast';
 import { useRbac } from '@/hooks/useRbac';
@@ -225,6 +226,9 @@ export function UserDetailsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Admin tracking: roadmap progress, skill test scores & daily assessment activity */}
+      <CandidateLearningTracker email={user.email} />
 
       {/* Admin / SuperAdmin Showcase Editor & Public Visibility Toggle */}
       <ShowcaseProfileEditor mode="admin" targetEmail={user.email} />
