@@ -94,6 +94,38 @@ export interface AccessPreview {
   skillGaps: string[];
 }
 
+export interface CandidateJobAccessRow {
+  candidateEmail: string;
+  learnEnabled: boolean;
+  growEnabled: boolean;
+  careerEnabled: boolean;
+  showL1: boolean;
+  showL2: boolean;
+  showL3: boolean;
+  showL4: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface BulkAccessRequest {
+  jobPrefix: string;
+  candidateEmails: string[];
+  showL1?: boolean | null;
+  showL2?: boolean | null;
+  showL3?: boolean | null;
+  showL4?: boolean | null;
+  learnEnabled?: boolean | null;
+  growEnabled?: boolean | null;
+  careerEnabled?: boolean | null;
+}
+
+export interface BulkAccessResponse {
+  jobPrefix: string;
+  updatedCount: number;
+  skippedCount: number;
+  rows: CandidateJobAccessRow[];
+}
+
 // ── Skill gaps (evidence) ───────────────────────────────────────────────────
 
 export interface SkillGapItem {

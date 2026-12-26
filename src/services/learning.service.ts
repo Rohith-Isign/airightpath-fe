@@ -18,8 +18,11 @@ import type {
   AdminCandidateLearningSummary,
   CareerSupportRequest,
   AccessPreview,
+  BulkAccessRequest,
+  BulkAccessResponse,
   CandidateAccessUpdate,
   CandidateAccessView,
+  CandidateJobAccessRow,
   LearnChatMessage,
   LearningDashboard,
   LearningJob,
@@ -444,6 +447,14 @@ export const learningService = {
     /** What the candidate would see for one job with these (unsaved) settings. */
     previewAccess: (email: string, request: AccessPreviewRequest) =>
       call(() => api.post<AccessPreview>(R.ADMIN_ACCESS_PREVIEW, request, { ...QUIET, params: { email } })),
+
+    getAccessByJob: (jobPrefix: string, candidateEmails: string[]) =>
+      call(() =>
+        api.post<CandidateJobAccessRow[]>(R.ADMIN_ACCESS_BY_JOB, { jobPrefix, candidateEmails }, QUIET),
+      ),
+
+    bulkUpdateAccess: (request: BulkAccessRequest) =>
+      call(() => api.post<BulkAccessResponse>(R.ADMIN_ACCESS_BULK, request, QUIET)),
 
     /** How much a candidate has learned, per-skill progress & scores, and daily assessment activity. */
     getCandidateProgress: (email: string, jobPrefix?: string) =>
