@@ -827,6 +827,8 @@ export function InterviewPage() {
   const codeSubmitShown =
     voiceInterview.isCodingQuestion && voiceInterview.state !== 'completed' && !postCompletionStep;
   const codeSubmitDisabled =
+    // Not while the interviewer is still asking: sending then cut the question off and started the next reply.
+    voiceInterview.isInterviewerSpeaking ||
     voiceInterview.state === 'processing' ||
     voiceInterview.state === 'reviewing' ||
     voiceInterview.isSubmitting ||

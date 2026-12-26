@@ -561,7 +561,10 @@ export function useVoiceInterview() {
                   timestamp: new Date().toISOString(),
                 },
               ]);
-              // Stay in active state – same question remains
+              // Stay in active state – same question remains. The answer was not accepted, so the next one gets its
+              // "Record again" like any first answer; it stayed off after the one already used on this question.
+              rerecordUsedRef.current = false;
+              setCanRerecord(true);
               setState("active");
               return;
             }
@@ -1056,6 +1059,8 @@ export function useVoiceInterview() {
             setPendingAnswer(unconfirmed.snapshot);
             saveRecoveryState(id, { pendingAnswer: unconfirmed.snapshot });
             setError("Your answer could not reach the server. Your answer is saved — tap Retry Send to continue.");
+            rerecordUsedRef.current = false;
+            setCanRerecord(true);
             setState("active");
             return;
           }
@@ -1091,6 +1096,9 @@ export function useVoiceInterview() {
     } else {
       setError("Response timed out. Please try answering again.");
     }
+    // Back to answering the same question: a fresh chance to record again.
+    rerecordUsedRef.current = false;
+    setCanRerecord(true);
     setState("active");
   }, [detectAndCleanCodingTag]);
 
@@ -1392,9 +1400,19 @@ export function useVoiceInterview() {
     [audioStreaming, codeContent, codeLanguage, codeOutput, isCodingQuestion, sendToInterview, waitForConnection, recoverLostReply, reviewAnswer, clearAwaitingAudio],
   );
 
+  // Read inside submitAnswer without making it change on every audio frame.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const interviewerSpeakingRef = useRef(false);
+  interviewerSpeakingRef.current =
+    audioPlayback.isPlaying || audioPlayback.awaitingMoreChunks || awaitingInterviewerAudio;
+
   const submitAnswer = useCallback(
     async (manualTranscript?: string, pendingOverride?: PendingAnswerPayload) => {
       if (submittingRef.current) return;
+      // Nothing is sent while the interviewer is still asking: sending cut its question off and started the next
+      // reply. A resend of an answer already given (pendingOverride) is not an answer to the question in progress.
+      if (!pendingOverride && !manualTranscript && stateRef.current !== "answering" && interviewerSpeakingRef.current) return;
       submittingRef.current = true;
       setIsSubmitting(true);
       try {
