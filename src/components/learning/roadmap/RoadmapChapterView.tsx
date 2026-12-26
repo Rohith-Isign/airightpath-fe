@@ -101,7 +101,7 @@ export function RoadmapChapterView({
   };
 
   return (
-    <article className="mx-auto max-w-4xl space-y-6 pb-20">
+    <article className="w-full space-y-6 pb-24">
       {/* Aligned header */}
       <header className="space-y-4 border-b border-[var(--border)] pb-5">
         <div className="flex flex-wrap items-start justify-between gap-4">

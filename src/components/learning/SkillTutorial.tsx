@@ -371,9 +371,9 @@ export function MenuLink({
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`group flex w-full items-center gap-2 px-4 py-1.5 text-left text-[15px] transition ${
+      className={`group flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[13.5px] leading-snug transition ${
         active
-          ? 'rounded-r-full bg-[#04AA6D] font-semibold text-white'
+          ? 'bg-[#04AA6D] font-semibold text-white shadow-sm'
           : 'text-[var(--text)] hover:bg-emerald-100/70 dark:hover:bg-emerald-950/30'
       }`}
     >
@@ -552,7 +552,7 @@ function Chapter({
   );
 
   return (
-    <article className="max-w-4xl space-y-8">
+    <article className="w-full space-y-8 pb-24">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#04AA6D]">
           {subject.title} · {LEVEL_LABEL[topic.level]}

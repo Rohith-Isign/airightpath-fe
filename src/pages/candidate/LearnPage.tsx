@@ -1048,10 +1048,12 @@ function LessonLayout({
       frame.style.setProperty('--lesson-frame-top', `${Math.round(top)}px`);
     };
     fit();
+    const settled = window.setTimeout(fit, 450);
     window.addEventListener('resize', fit);
     const ro = new ResizeObserver(fit);
     if (frame.parentElement) ro.observe(frame.parentElement);
     return () => {
+      window.clearTimeout(settled);
       window.removeEventListener('resize', fit);
       ro.disconnect();
     };
@@ -1072,7 +1074,7 @@ function LessonLayout({
 
   const menu = (
     <nav className="pb-5" aria-label={`${skill} roadmap topics`}>
-      <p className="sticky top-0 z-10 bg-emerald-50/95 px-4 pb-2.5 pt-4 text-xs font-bold uppercase tracking-[0.14em] text-emerald-800 backdrop-blur-sm dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
+      <p className="sticky top-0 z-10 border-b border-emerald-200/70 bg-emerald-50/95 px-5 pb-2.5 pt-4 text-xs font-bold uppercase tracking-[0.14em] text-emerald-800 backdrop-blur-sm dark:border-[var(--border)] dark:bg-[var(--surfaceHover)] dark:text-emerald-300">
         {skill} Topics
       </p>
       {(['FOUNDATION', 'INTERMEDIATE', 'ADVANCED'] as const).map((stage) => {
@@ -1082,10 +1084,10 @@ function LessonLayout({
         if (items.length === 0 && chapters.length === 0) return null;
         return (
           <div key={stage} className="mt-2.5">
-            <p className="px-4 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
+            <p className="px-5 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
               {stageLabel(stage)} ({items.length + chapters.length})
             </p>
-            <div className="space-y-0.5 pr-2">
+            <div className="space-y-0.5 px-2">
               {items.map((t) => (
                 <MenuLink key={t.id} active={!activeChapter && t.id === topic?.id} onClick={() => openTopic(t.id, 'lesson')}>
                   <span className="flex-1 text-[13px] leading-snug">{t.title}</span>
@@ -1180,7 +1182,7 @@ function LessonLayout({
       />
       <div
         ref={frameRef}
-        className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm lg:flex lg:h-[max(520px,calc(100vh-var(--lesson-frame-top,190px)-20px))] lg:flex-col"
+        className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm lg:flex lg:h-[max(520px,calc(100vh-var(--lesson-frame-top,190px)-32px))] lg:flex-col"
       >
         <div className="grid grid-cols-1 lg:min-h-0 lg:flex-1 lg:grid-cols-[296px_minmax(0,1fr)]">
           <aside className="scrollbar-thin border-b border-[var(--border)] bg-emerald-50/50 dark:bg-[var(--surfaceHover)] lg:h-full lg:overflow-y-auto lg:border-b-0 lg:border-r">
@@ -1188,7 +1190,7 @@ function LessonLayout({
           </aside>
           <main
             ref={contentRef}
-            className="scrollbar-thin min-w-0 px-5 py-6 sm:px-8 lg:h-full lg:overflow-y-auto"
+            className="scrollbar-thin min-w-0 px-6 py-6 sm:px-8 lg:h-full lg:overflow-y-auto"
           >
             {content}
           </main>
