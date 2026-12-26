@@ -77,17 +77,30 @@ const PREFERRED_VOICE_PATTERNS = [
   /samantha|karen|serena/i,
 ];
 
-function selectBestEnglishVoice(): SpeechSynthesisVoice | null {
+function selectBestVoiceForLang(lang: string): SpeechSynthesisVoice | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return null;
-  const englishVoices = voices.filter((v) => /^en[-_]/i.test(v.lang));
-  const pool = englishVoices.length > 0 ? englishVoices : voices;
+  const target = (lang || "en-US").toLowerCase();
+  const baseLang = target.split(/[-_]/)[0];
+
+  const exactMatches = voices.filter((v) => v.lang.toLowerCase().replace("_", "-") === target.replace("_", "-"));
+  const prefixMatches = voices.filter((v) => v.lang.toLowerCase().startsWith(baseLang));
+  const pool =
+    exactMatches.length > 0
+      ? exactMatches
+      : prefixMatches.length > 0
+        ? prefixMatches
+        : baseLang === "en"
+          ? voices.filter((v) => /^en[-_]/i.test(v.lang))
+          : voices;
+
+  const candidates = pool.length > 0 ? pool : voices;
   for (const pattern of PREFERRED_VOICE_PATTERNS) {
-    const match = pool.find((v) => pattern.test(v.name));
+    const match = candidates.find((v) => pattern.test(v.name));
     if (match) return match;
   }
-  return pool[0] ?? null;
+  return candidates[0] ?? null;
 }
 
 export function useAudioPlayback() {
@@ -99,6 +112,8 @@ export function useAudioPlayback() {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const voiceInputRef = useRef<AudioNode | null>(null);
   const sourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const playbackRateRef = useRef(1);
+  const preferredLangRef = useRef("en-US");
   const queueRef = useRef<AudioChunk[]>([]);
   const isProcessingRef = useRef(false);
   const animFrameRef = useRef<number>(0);
@@ -341,10 +356,11 @@ export function useAudioPlayback() {
         }
 
         const utterance = new SpeechSynthesisUtterance(cleaned || text);
-        const preferredVoice = selectBestEnglishVoice();
+        const preferredLang = preferredLangRef.current || "en-US";
+        const preferredVoice = selectBestVoiceForLang(preferredLang);
         if (preferredVoice) utterance.voice = preferredVoice;
-        utterance.lang = preferredVoice?.lang || "en-US";
-        utterance.rate = 0.98;
+        utterance.lang = preferredLang;
+        utterance.rate = Math.min(2, Math.max(0.5, playbackRateRef.current));
         utterance.pitch = 1.0;
         utterance.volume = 1.0;
         isBrowserSpeakingRef.current = true;
@@ -433,12 +449,14 @@ export function useAudioPlayback() {
 
         const words = splitWords(chunk.text);
         const baseWords = completedWordsRef.current;
-        const durationMs = Math.max(150, audioBuffer.duration * 1000);
+        const rate = Math.min(2, Math.max(0.5, playbackRateRef.current));
+        const durationMs = Math.max(150, (audioBuffer.duration / rate) * 1000);
         if (words.length > 0) activeWordRef.current = words[0];
 
         await new Promise<void>((resolve) => {
           const source = ctx.createBufferSource();
           source.buffer = audioBuffer;
+          source.playbackRate.value = rate;
 
           // Smooth 10ms fade-in/out envelope per chunk to avoid clicks between sentences
           const chunkGain = ctx.createGain();
@@ -634,6 +652,22 @@ export function useAudioPlayback() {
     return recordDestinationRef.current?.stream ?? null;
   }, [getAudioContext]);
 
+  const setPlaybackRate = useCallback((rate: number) => {
+    const clamped = Math.min(2, Math.max(0.5, rate));
+    playbackRateRef.current = clamped;
+    if (sourceRef.current) {
+      try {
+        sourceRef.current.playbackRate.value = clamped;
+      } catch {
+        // Ignore if source already ended
+      }
+    }
+  }, []);
+
+  const setPreferredLang = useCallback((lang: string) => {
+    preferredLangRef.current = lang || "en-US";
+  }, []);
+
   return {
     isPlaying,
     amplitude,
@@ -645,5 +679,7 @@ export function useAudioPlayback() {
     playBrowserTTS,
     resetSpokenWords,
     getInterviewerAudioStream,
+    setPlaybackRate,
+    setPreferredLang,
   };
 }
