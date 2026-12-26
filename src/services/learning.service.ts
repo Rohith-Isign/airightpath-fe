@@ -257,10 +257,32 @@ export const learningService = {
     call(() => api.post<PracticeSubmissionResult>(R.PRACTICE_SUBMIT, { questionId, selectedOptionIndex }, QUIET)),
 
   // ── Grow: AI Professor (GROW tier) ─────────────────────────────────────
-  startGrowSession: (topicId: string) => call(() => api.post<ProfessorSession>(R.GROW_START, { topicId }, QUIET)),
+  startGrowSession: (topicId: string, language?: string, difficulty?: string) =>
+    call(() =>
+      api.post<ProfessorSession>(
+        R.GROW_START,
+        {
+          topicId,
+          ...(language ? { language } : {}),
+          ...(difficulty ? { difficulty } : {}),
+        },
+        QUIET,
+      ),
+    ),
 
-  respondGrowSession: (sessionId: string, answerText: string) =>
-    call(() => api.post<ProfessorSession>(R.GROW_RESPOND, { sessionId, answerText: answerText.trim() }, QUIET)),
+  respondGrowSession: (sessionId: string, answerText: string, language?: string, difficulty?: string) =>
+    call(() =>
+      api.post<ProfessorSession>(
+        R.GROW_RESPOND,
+        {
+          sessionId,
+          answerText: answerText.trim(),
+          ...(language ? { language } : {}),
+          ...(difficulty ? { difficulty } : {}),
+        },
+        QUIET,
+      ),
+    ),
 
   endGrowSession: (sessionId: string) => call(() => api.post<ProfessorSession>(R.GROW_END, { sessionId }, QUIET)),
 
@@ -305,13 +327,14 @@ export const learningService = {
     );
   },
 
-  speakWithProfessorAsk: (question: string, history?: SpeakTurn[]) =>
+  speakWithProfessorAsk: (question: string, history?: SpeakTurn[], language?: string) =>
     call(() =>
       api.post<SpeakProfessorResponse>(
         R.GROW_SPEAK_ASK,
         {
           question: question.trim(),
           history: history?.slice(-10),
+          ...(language ? { language } : {}),
         },
         { ...QUIET, timeout: 120_000 },
       ),
@@ -348,6 +371,20 @@ export const learningService = {
     start: (skill: string, level: string, taskType: string) =>
       call(() => api.post<CommAttempt>(R.COMM_ATTEMPTS, { skill, level, taskType }, { ...QUIET, timeout: 240_000 })),
     getAttempt: (id: string) => call(() => api.get<CommAttempt>(R.COMM_ATTEMPT(id), QUIET)),
+    /** Fetches synthesized MP3 audio for a Listening clip; returns null when server TTS is unavailable. */
+    getAudioBlob: async (id: string): Promise<Blob | null> => {
+      try {
+        const res = await api.get<Blob>(R.COMM_AUDIO(id), {
+          ...QUIET,
+          responseType: 'blob',
+          timeout: 120_000,
+        });
+        if (res.status === 204 || !res.data || res.data.size === 0) return null;
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
     /** Grades the attempt; speaking and writing are evaluated by the AI. */
     submit: (id: string, body: CommSubmit) =>
       call(() => api.post<CommAttempt>(R.COMM_SUBMIT(id), body, { ...QUIET, timeout: 240_000 })),
