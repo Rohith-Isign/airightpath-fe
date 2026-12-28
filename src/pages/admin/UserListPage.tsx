@@ -14,6 +14,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { UserRoleBadges } from '@/components/admin/UserRoleBadges';
 import { CreateStaffModal } from '@/components/admin/CreateStaffModal';
 import { LearningAccessButton } from '@/components/admin/LearningAccessButton';
+import { LearningStatusButton } from '@/components/admin/LearningStatusButton';
 import { userService } from '@/services/user.service';
 import { useToast } from '@/components/ui/Toast';
 import { MESSAGES } from '@/config/messages';
@@ -309,11 +310,18 @@ export function UserListPage() {
                     />
                   )}
                   {showLearning(user) && (
-                    <LearningAccessButton
-                      candidateEmail={user.email}
-                      candidateName={`${user.firstName} ${user.lastName}`}
-                      className="w-full"
-                    />
+                    <>
+                      <LearningAccessButton
+                        candidateEmail={user.email}
+                        candidateName={`${user.firstName} ${user.lastName}`}
+                        className="w-full"
+                      />
+                      <LearningStatusButton
+                        candidateEmail={user.email}
+                        candidateName={`${user.firstName} ${user.lastName}`}
+                        className="w-full"
+                      />
+                    </>
                   )}
                 </div>
               ))}
@@ -371,11 +379,18 @@ export function UserListPage() {
                             )
                           )}
                           {showLearning(user) && (
-                            <LearningAccessButton
-                              candidateEmail={user.email}
-                              candidateName={`${user.firstName} ${user.lastName}`}
-                              className="w-full"
-                            />
+                            <>
+                              <LearningAccessButton
+                                candidateEmail={user.email}
+                                candidateName={`${user.firstName} ${user.lastName}`}
+                                className="w-full"
+                              />
+                              <LearningStatusButton
+                                candidateEmail={user.email}
+                                candidateName={`${user.firstName} ${user.lastName}`}
+                                className="w-full"
+                              />
+                            </>
                           )}
                         </div>
                       </TableCell>

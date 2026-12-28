@@ -918,9 +918,6 @@ export function resolveSkillDetail(opts: {
   if (lowerTitle.includes('usestate')) return SKILL_DETAILS.usestate;
   if (lowerTitle.includes('useeffect')) return SKILL_DETAILS.useeffect;
 
-  const query = encodeURIComponent(`${opts.title} documentation`);
-  const guideQuery = encodeURIComponent(`${opts.title} tutorial guide`);
-
   return {
     key: slugify(opts.title),
     title: opts.title,
@@ -953,10 +950,10 @@ export function resolveSkillDetail(opts: {
       },
     ],
     workflow: [
-      { step: '1. Grasp the mental model', detail: `Read the official docs introduction for ${opts.title} and sketch how data or control flows.` },
+      { step: '1. Grasp the mental model', detail: `Review the core concepts for ${opts.title} above or ask the RightPath AI Tutor for a step-by-step walkthrough.` },
       { step: '2. Build a small sandbox', detail: `Create a minimal working demo covering the 20% of ${opts.title} features used 80% of the time.` },
       { step: '3. Apply it in a real feature', detail: `Integrate ${opts.title} into a project in the Projects tab to retain what you learned.` },
-      { step: '4. Mark as Done & review', detail: `Quiz yourself with the interview questions below and mark this node Done in your roadmap.` },
+      { step: '4. Pass the MCQ exam', detail: `Review the interview Q&As below, then pass the topic MCQ exam to mark this node Completed.` },
     ],
     bestPractices: [
       `Prefer simple, idiomatic ${opts.title} patterns before reaching for advanced abstractions.`,
@@ -973,26 +970,8 @@ export function resolveSkillDetail(opts: {
         answer: `Interviewers look for practical experience — highlight a real edge case, debugging lesson, or best practice you follow when using ${opts.title}.`,
       },
     ],
-    resources: [
-      {
-        title: `${opts.title} Official Docs Search`,
-        type: 'Official Docs',
-        url: `https://www.google.com/search?q=${query}`,
-        description: 'Jump straight to official documentation and API reference.',
-      },
-      {
-        title: `${opts.title} Tutorial & Examples`,
-        type: 'Guide',
-        url: `https://www.google.com/search?q=${guideQuery}`,
-        description: 'Find step-by-step articles and hands-on guides.',
-      },
-      {
-        title: `MDN Web Docs`,
-        type: 'Guide',
-        url: `https://developer.mozilla.org/en-US/search?q=${encodeURIComponent(opts.title)}`,
-        description: 'Trusted developer documentation and compatibility guides.',
-      },
-    ],
+    // Keep learners inside RightPath instead of redirecting to generic Google / search pages.
+    resources: [],
     subjectKey: opts.subjectKey,
     topicKey: opts.topicKey,
     linkedRoadmapId: opts.linkedRoadmapId,

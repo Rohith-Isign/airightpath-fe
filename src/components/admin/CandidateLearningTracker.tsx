@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity,
+  ArrowLeft,
   Award,
   BookOpen,
+  Briefcase,
   CalendarDays,
   CheckCircle2,
   Circle,
@@ -21,7 +23,10 @@ import {
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { ENDPOINTS } from '@/config/api.endpoints';
+import api from '@/services/api.service';
 import { learningService } from '@/services/learning.service';
+import type { JobPostDTO } from '@/types/job.types';
 import type {
   AdminCandidateLearningSummary,
   AdminTopicProgress,
@@ -30,10 +35,39 @@ import type {
 
 type TopicStatusFilter = 'ALL' | 'COMPLETED' | 'IN_PROGRESS' | 'NOT_STARTED';
 
+interface AdminJobOption {
+  key: string;
+  jobPrefix: string;
+  jobTitle: string;
+  requiredSkills: string[];
+  hasPlan: boolean;
+  hasSummary: boolean;
+  updateCount: number;
+}
+
+function parseKeySkills(raw?: string | null): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\n|]+/)) {
+    const clean = part.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
 function stageLabel(stage?: string | null): string {
   if (stage === 'ADVANCED') return 'Advanced';
   if (stage === 'INTERMEDIATE') return 'Intermediate';
   return 'Basic';
+}
+
+function normJobPrefix(value?: string | null): string {
+  return (value ?? '').trim().toUpperCase();
 }
 
 function formatDateTime(iso?: string | null): string {
@@ -57,14 +91,32 @@ function formatDateTime(iso?: string | null): string {
  * - Recent submitted MCQ / re-test / final exam attempts
  * - Full-screen Expand view (solid opaque surface) for easy review
  */
-export function CandidateLearningTracker({ email }: { email: string }) {
+export function CandidateLearningTracker({
+  email,
+  candidateName,
+  forceFullScreen = false,
+  onCloseFullScreen,
+}: {
+  email: string;
+  candidateName?: string;
+  /** Opens straight into the solid full-screen dashboard (used by User Management's Learning Status button). */
+  forceFullScreen?: boolean;
+  onCloseFullScreen?: () => void;
+}) {
   const [summaries, setSummaries] = useState<AdminCandidateLearningSummary[] | null>(null);
+  const [allJobs, setAllJobs] = useState<JobPostDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [selectedPrefix, setSelectedPrefix] = useState<string>('');
   const [topicFilter, setTopicFilter] = useState<TopicStatusFilter>('ALL');
   const [skillFilter, setSkillFilter] = useState<string>('ALL');
-  const [fullScreen, setFullScreen] = useState(false);
+  const [fullScreen, setFullScreen] = useState(forceFullScreen);
+  const isFull = forceFullScreen || fullScreen;
+  const closeFull = () => {
+    if (forceFullScreen) onCloseFullScreen?.();
+    else setFullScreen(false);
+  };
   const [updates, setUpdates] = useState<LearningUpdate[]>([]);
+  const [updateScope, setUpdateScope] = useState<'JOB' | 'ALL'>('JOB');
   const [feedbackDraft, setFeedbackDraft] = useState<Record<string, string>>({});
   const [savingReviewId, setSavingReviewId] = useState<string | null>(null);
 
@@ -72,16 +124,31 @@ export function CandidateLearningTracker({ email }: { email: string }) {
     let cancelled = false;
     setSummaries(null);
     setError(null);
+    setUpdateScope('JOB');
     Promise.all([
       learningService.admin.getCandidateProgress(email),
       learningService.admin.getCandidateUpdates(email).catch(() => [] as LearningUpdate[]),
+      api
+        .get<JobPostDTO[]>(ENDPOINTS.JOBS.GET_ALL, { _skipErrorToast: true } as never)
+        .then((res) => (Array.isArray(res.data) ? res.data : []))
+        .catch(() => [] as JobPostDTO[]),
     ])
-      .then(([data, updateRows]) => {
+      .then(([data, updateRows, jobRows]) => {
         if (cancelled) return;
-        setSummaries(data ?? []);
-        setUpdates(updateRows ?? []);
-        if (data && data.length > 0) {
-          setSelectedPrefix(data[0].jobPrefix);
+        const safeSummaries = data ?? [];
+        const safeUpdates = updateRows ?? [];
+        const safeJobs = jobRows.filter((j) => j.jobPrefix && j.jobPrefix.trim());
+        setSummaries(safeSummaries);
+        setUpdates(safeUpdates);
+        setAllJobs(safeJobs);
+        if (safeSummaries.length > 0) {
+          setSelectedPrefix(safeSummaries[0].jobPrefix);
+        } else if (safeUpdates.length > 0 && safeUpdates[0].jobPrefix) {
+          setSelectedPrefix(safeUpdates[0].jobPrefix);
+        } else if (safeJobs.length > 0) {
+          setSelectedPrefix(safeJobs[0].jobPrefix);
+        } else {
+          setSelectedPrefix('');
         }
       })
       .catch(() => {
@@ -106,20 +173,156 @@ export function CandidateLearningTracker({ email }: { email: string }) {
   };
 
   useEffect(() => {
-    if (!fullScreen) return;
+    if (!isFull) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullScreen(false);
+      if (e.key === 'Escape') {
+        if (forceFullScreen) onCloseFullScreen?.();
+        else setFullScreen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
     };
-  }, [fullScreen]);
+  }, [isFull, forceFullScreen, onCloseFullScreen]);
 
-  const current = summaries?.find((s) => s.jobPrefix === selectedPrefix) ?? summaries?.[0] ?? null;
+  const jobOptions = useMemo<AdminJobOption[]>(() => {
+    const updateCounts = new Map<string, number>();
+    for (const u of updates) {
+      const k = normJobPrefix(u.jobPrefix);
+      updateCounts.set(k, (updateCounts.get(k) ?? 0) + 1);
+    }
+
+    const map = new Map<string, AdminJobOption>();
+
+    for (const s of summaries ?? []) {
+      const prefix = (s.jobPrefix ?? '').trim();
+      const key = normJobPrefix(prefix);
+      map.set(key, {
+        key,
+        jobPrefix: prefix,
+        jobTitle: s.jobTitle || prefix || 'Practice',
+        requiredSkills: s.requiredSkills ?? [],
+        hasPlan: Boolean(s.hasPlan),
+        hasSummary: true,
+        updateCount: updateCounts.get(key) ?? 0,
+      });
+    }
+
+    for (const j of allJobs) {
+      const prefix = (j.jobPrefix ?? '').trim();
+      if (!prefix) continue;
+      const key = normJobPrefix(prefix);
+      const existing = map.get(key);
+      if (existing) {
+        if (!existing.jobTitle && j.jobTitle) existing.jobTitle = j.jobTitle;
+        if (existing.requiredSkills.length === 0) {
+          existing.requiredSkills = parseKeySkills(j.keySkills);
+        }
+      } else {
+        map.set(key, {
+          key,
+          jobPrefix: prefix,
+          jobTitle: j.jobTitle?.trim() || prefix,
+          requiredSkills: parseKeySkills(j.keySkills),
+          hasPlan: false,
+          hasSummary: false,
+          updateCount: updateCounts.get(key) ?? 0,
+        });
+      }
+    }
+
+    for (const u of updates) {
+      const prefix = (u.jobPrefix ?? '').trim();
+      const key = normJobPrefix(prefix);
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          jobPrefix: prefix,
+          jobTitle: prefix ? prefix : 'General (no Job ID)',
+          requiredSkills: [],
+          hasPlan: false,
+          hasSummary: false,
+          updateCount: updateCounts.get(key) ?? 0,
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.hasPlan !== b.hasPlan) return a.hasPlan ? -1 : 1;
+      const aActive = a.hasSummary || a.updateCount > 0;
+      const bActive = b.hasSummary || b.updateCount > 0;
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      if (a.updateCount !== b.updateCount) return b.updateCount - a.updateCount;
+      return 0;
+    });
+  }, [summaries, allJobs, updates]);
+
+  const selectedJobKey = normJobPrefix(selectedPrefix);
+  const selectedJob = jobOptions.find((o) => o.key === selectedJobKey) ?? jobOptions[0] ?? null;
+  const activeJobKey = selectedJob ? selectedJob.key : selectedJobKey;
+  const activeJobLabel = selectedJob?.jobPrefix || 'General';
+
+  const current = useMemo(
+    () => (summaries ?? []).find((s) => normJobPrefix(s.jobPrefix) === activeJobKey) ?? null,
+    [summaries, activeJobKey],
+  );
+
+  const jobScopedUpdates = useMemo(() => {
+    if (!selectedJob) return updates;
+    return updates.filter((u) => normJobPrefix(u.jobPrefix) === activeJobKey);
+  }, [updates, selectedJob, activeJobKey]);
+
+  const otherJobUpdateCount = Math.max(0, updates.length - jobScopedUpdates.length);
+
+  const visibleUpdates = useMemo(() => {
+    if (!selectedJob) return updates;
+    return updateScope === 'JOB' ? jobScopedUpdates : updates;
+  }, [selectedJob, jobScopedUpdates, updateScope, updates]);
+
+  const handleSelectJob = (prefix: string) => {
+    setSelectedPrefix(prefix);
+    setTopicFilter('ALL');
+    setSkillFilter('ALL');
+    setUpdateScope('JOB');
+  };
+
+  const renderJobSelect = (maxWidthClass = 'max-w-[320px]') => {
+    if (jobOptions.length === 0) return null;
+    return (
+      <label className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+        <Briefcase size={13} className="shrink-0 text-emerald-600" />
+        <span className="shrink-0 uppercase tracking-wider text-slate-500 dark:text-slate-400">Job ID</span>
+        <select
+          aria-label="Select job ID"
+          value={selectedJob ? selectedJob.jobPrefix : selectedPrefix}
+          onChange={(e) => handleSelectJob(e.target.value)}
+          className={`${maxWidthClass} bg-transparent pr-1 text-sm font-semibold text-slate-900 outline-none dark:text-slate-100`}
+        >
+          {jobOptions.map((opt) => {
+            const tags: string[] = [];
+            if (opt.hasPlan) tags.push('Roadmap');
+            if (opt.updateCount > 0) tags.push(`${opt.updateCount} update${opt.updateCount === 1 ? '' : 's'}`);
+            if (tags.length === 0 && !opt.hasSummary) tags.push('No activity');
+            const label = opt.jobPrefix ? `${opt.jobPrefix} · ${opt.jobTitle}` : opt.jobTitle;
+            return (
+              <option
+                key={opt.key || 'general'}
+                value={opt.jobPrefix}
+                className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+              >
+                {tags.length > 0 ? `${label} (${tags.join(' · ')})` : label}
+              </option>
+            );
+          })}
+        </select>
+      </label>
+    );
+  };
+
   const topics: AdminTopicProgress[] = useMemo(() => current?.topics ?? [], [current]);
 
   const filteredTopics = useMemo(() => {
@@ -140,7 +343,61 @@ export function CandidateLearningTracker({ email }: { email: string }) {
     [topics],
   );
 
+  const wrapFull = (content: React.ReactNode, subtitle?: string) =>
+    createPortal(
+      <div
+        className="fixed inset-0 z-[9999] flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Learning tracker for ${email}`}
+      >
+        <header className="shrink-0 border-b border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={closeFull}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <ArrowLeft size={14} /> Back
+              </button>
+              <div className="min-w-0">
+                <h2 className="flex items-center gap-2 text-xl font-extrabold text-slate-900 dark:text-white">
+                  <Activity size={20} className="text-emerald-600" /> Learning Status &amp; Exam Report
+                </h2>
+                <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                  Candidate: <strong>{candidateName ? `${candidateName} (${email})` : email}</strong>
+                  {subtitle ? ` · ${subtitle}` : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {summaries !== null && renderJobSelect('max-w-[340px]')}
+              <button
+                type="button"
+                onClick={closeFull}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+              >
+                <X size={15} /> Close
+              </button>
+            </div>
+          </div>
+        </header>
+        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-7xl px-5 py-6 sm:px-8">{content}</div>
+        </div>
+      </div>,
+      document.body,
+    );
+
   if (error) {
+    if (isFull) {
+      return wrapFull(
+        <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center text-sm text-rose-700 dark:border-rose-900 dark:bg-slate-900 dark:text-rose-300">
+          {error}
+        </div>,
+      );
+    }
     return (
       <Card>
         <CardHeader>
@@ -156,6 +413,13 @@ export function CandidateLearningTracker({ email }: { email: string }) {
   }
 
   if (summaries === null) {
+    if (isFull) {
+      return wrapFull(
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white py-20 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+          <Loader2 size={18} className="animate-spin text-emerald-600" /> Loading candidate learning status &amp; exams…
+        </div>,
+      );
+    }
     return (
       <Card>
         <CardContent className="flex items-center gap-2 py-8 text-sm text-[var(--textSecondary)]">
@@ -165,19 +429,244 @@ export function CandidateLearningTracker({ email }: { email: string }) {
     );
   }
 
-  if (summaries.length === 0 || !current) {
+  const renderUpdatesSection = () => (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
+            <NotebookPen size={15} className="text-emerald-600" />
+            Submitted Daily &amp; Weekly Updates ({visibleUpdates.length})
+          </h3>
+          {selectedJob && updateScope === 'JOB' && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <Briefcase size={11} />
+              {activeJobLabel}
+            </span>
+          )}
+        </div>
+
+        {selectedJob && updates.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setUpdateScope('JOB')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                updateScope === 'JOB'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              {activeJobLabel} ({jobScopedUpdates.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setUpdateScope('ALL')}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                updateScope === 'ALL'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              All Jobs ({updates.length})
+            </button>
+          </div>
+        )}
+      </div>
+
+      {visibleUpdates.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900">
+          {selectedJob && updateScope === 'JOB' && otherJobUpdateCount > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                No daily or weekly updates submitted for{' '}
+                <strong className="text-slate-700 dark:text-slate-200">{activeJobLabel}</strong> yet.
+              </span>
+              <button
+                type="button"
+                onClick={() => setUpdateScope('ALL')}
+                className="font-bold text-emerald-700 underline underline-offset-2 hover:text-emerald-800 dark:text-emerald-400"
+              >
+                View {otherJobUpdateCount} update{otherJobUpdateCount === 1 ? '' : 's'} from other jobs
+              </button>
+            </div>
+          ) : (
+            <p>
+              No daily or weekly learning updates submitted
+              {selectedJob && updateScope === 'JOB' ? ` for ${activeJobLabel}` : ' by this candidate'} yet.
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visibleUpdates.map((u) => (
+            <div
+              key={u.id}
+              className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      u.cadence === 'DAILY'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300'
+                    }`}
+                  >
+                    {u.cadence}
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <Briefcase size={10} />
+                    {u.jobPrefix?.trim() || 'General'}
+                  </span>
+                  <span className="text-xs font-bold text-slate-900 tabular-nums dark:text-white">
+                    {u.periodDate}
+                  </span>
+                  {u.hoursSpent != null && (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      · {u.hoursSpent}h
+                    </span>
+                  )}
+                  {u.confidenceLevel != null && (
+                    <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                      · Confidence {u.confidenceLevel}/5
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  {formatDateTime(u.createdAt)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
+                <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800">
+                  <p className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Topics</p>
+                  <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-200">{u.topicsCovered}</p>
+                </div>
+                <div className="rounded-lg bg-amber-50/60 p-2.5 dark:bg-amber-950/25">
+                  <p className="font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">Challenges</p>
+                  <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-200">
+                    {u.challenges || 'None reported'}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-emerald-50/50 p-2.5 dark:bg-emerald-950/25">
+                  <p className="font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Next Steps</p>
+                  <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-200">{u.nextSteps}</p>
+                </div>
+              </div>
+
+              {u.reviewerNote && (
+                <p className="flex items-start gap-1.5 rounded-lg border-l-4 border-indigo-500 bg-indigo-50/60 px-3 py-2 text-xs text-slate-800 dark:bg-indigo-950/30 dark:text-slate-200">
+                  <MessageSquareText size={13} className="mt-0.5 shrink-0 text-indigo-600" />
+                  <span>
+                    <strong>Feedback ({u.reviewedBy ?? 'Staff'}):</strong> {u.reviewerNote}
+                  </span>
+                </p>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={feedbackDraft[u.id] ?? ''}
+                  onChange={(e) => setFeedbackDraft((prev) => ({ ...prev, [u.id]: e.target.value }))}
+                  placeholder={u.reviewerNote ? 'Update feedback note…' : 'Add mentor/admin feedback note…'}
+                  className="h-8 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  disabled={savingReviewId === u.id || !(feedbackDraft[u.id] ?? '').trim()}
+                  onClick={() => void submitReview(u.id)}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Send size={12} /> {savingReviewId === u.id ? 'Saving…' : 'Send'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
+  const controls = (
+    <div className="flex flex-wrap items-center gap-2">
+      {renderJobSelect('max-w-[300px]')}
+      {fullScreen ? (
+        <button
+          type="button"
+          onClick={() => setFullScreen(false)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+        >
+          <X size={15} /> Close
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setFullScreen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+        >
+          <Maximize2 size={13} /> Full Screen
+        </button>
+      )}
+    </div>
+  );
+
+  if (!current) {
+    const emptySubtitle = selectedJob
+      ? `${selectedJob.jobTitle} (${selectedJob.jobPrefix || 'General'})`
+      : undefined;
+
+    const emptyForJobBody = (
+      <div className="space-y-6">
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
+          <BookOpen size={32} className="mx-auto text-slate-400" />
+          <p className="mt-3 text-base font-bold text-slate-900 dark:text-white">
+            {selectedJob
+              ? `No roadmap or exam activity for ${selectedJob.jobPrefix || selectedJob.jobTitle} yet`
+              : 'No learning activity recorded yet'}
+          </p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {selectedJob
+              ? 'This candidate has not built an interview roadmap or submitted assessments for this Job ID yet.'
+              : 'This candidate has not built an interview roadmap, submitted exams, or posted daily/weekly updates yet.'}
+          </p>
+          {selectedJob && selectedJob.requiredSkills.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Required job skills:
+              </span>
+              {selectedJob.requiredSkills.map((sk) => (
+                <span
+                  key={sk}
+                  className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                >
+                  {sk}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {(updates.length > 0 || selectedJob) && renderUpdatesSection()}
+      </div>
+    );
+
+    if (isFull) {
+      return wrapFull(emptyForJobBody, emptySubtitle);
+    }
     return (
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <BookOpen size={18} className="text-[var(--primary)]" /> Learning &amp; Daily Assessment Tracking
-          </CardTitle>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <BookOpen size={18} className="text-[var(--primary)]" /> Learning &amp; Daily Assessment Tracking
+            </CardTitle>
+            <p className="mt-1 text-xs text-[var(--textSecondary)]">
+              Select any Job ID to view roadmap progress, exams, and daily/weekly updates for {email}.
+            </p>
+          </div>
+          {controls}
         </CardHeader>
-        <CardContent>
-          <p className="text-sm text-[var(--textSecondary)]">
-            This candidate has not built an interview roadmap or submitted learning assessments yet.
-          </p>
-        </CardContent>
+        <CardContent>{emptyForJobBody}</CardContent>
       </Card>
     );
   }
@@ -469,103 +958,8 @@ export function CandidateLearningTracker({ email }: { email: string }) {
         )}
       </section>
 
-      {/* Submitted Daily & Weekly Learning Updates */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-            <NotebookPen size={15} className="text-emerald-600" />
-            Submitted Daily &amp; Weekly Updates ({updates.length})
-          </h3>
-        </div>
-        {updates.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900">
-            No daily or weekly learning updates submitted by this candidate yet.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {updates.map((u) => (
-              <div
-                key={u.id}
-                className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        u.cadence === 'DAILY'
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                          : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300'
-                      }`}
-                    >
-                      {u.cadence}
-                    </span>
-                    <span className="text-xs font-bold text-slate-900 tabular-nums dark:text-white">
-                      {u.periodDate}
-                    </span>
-                    {u.hoursSpent != null && (
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        · {u.hoursSpent}h
-                      </span>
-                    )}
-                    {u.confidenceLevel != null && (
-                      <span className="text-[11px] text-amber-700 dark:text-amber-300">
-                        · Confidence {u.confidenceLevel}/5
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[11px] text-slate-400">
-                    {formatDateTime(u.createdAt)}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-3">
-                  <div className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800">
-                    <p className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Topics</p>
-                    <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-200">{u.topicsCovered}</p>
-                  </div>
-                  <div className="rounded-lg bg-amber-50/60 p-2.5 dark:bg-amber-950/25">
-                    <p className="font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">Challenges</p>
-                    <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-200">
-                      {u.challenges || 'None reported'}
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-emerald-50/50 p-2.5 dark:bg-emerald-950/25">
-                    <p className="font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Next Steps</p>
-                    <p className="mt-1 whitespace-pre-line text-slate-700 dark:text-slate-200">{u.nextSteps}</p>
-                  </div>
-                </div>
-
-                {u.reviewerNote && (
-                  <p className="flex items-start gap-1.5 rounded-lg border-l-4 border-indigo-500 bg-indigo-50/60 px-3 py-2 text-xs text-slate-800 dark:bg-indigo-950/30 dark:text-slate-200">
-                    <MessageSquareText size={13} className="mt-0.5 shrink-0 text-indigo-600" />
-                    <span>
-                      <strong>Feedback ({u.reviewedBy ?? 'Staff'}):</strong> {u.reviewerNote}
-                    </span>
-                  </p>
-                )}
-
-                <div className="flex items-center gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={feedbackDraft[u.id] ?? ''}
-                    onChange={(e) => setFeedbackDraft((prev) => ({ ...prev, [u.id]: e.target.value }))}
-                    placeholder={u.reviewerNote ? 'Update feedback note…' : 'Add mentor/admin feedback note…'}
-                    className="h-8 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <button
-                    type="button"
-                    disabled={savingReviewId === u.id || !(feedbackDraft[u.id] ?? '').trim()}
-                    onClick={() => void submitReview(u.id)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    <Send size={12} /> {savingReviewId === u.id ? 'Saving…' : 'Send'}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Submitted Daily & Weekly Learning Updates (scoped by selected Job ID) */}
+      {renderUpdatesSection()}
 
       {/* Recent Submitted Exams & Assessments (ALL Learning exam types) */}
       {current.recentTests.length > 0 && (
@@ -610,73 +1004,8 @@ export function CandidateLearningTracker({ email }: { email: string }) {
     </div>
   );
 
-  const controls = (
-    <div className="flex flex-wrap items-center gap-2">
-      {summaries.length > 1 && (
-        <select
-          aria-label="Select job roadmap"
-          value={current.jobPrefix}
-          onChange={(e) => {
-            setSelectedPrefix(e.target.value);
-            setTopicFilter('ALL');
-            setSkillFilter('ALL');
-          }}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-        >
-          {summaries.map((s) => (
-            <option key={s.jobPrefix || 'none'} value={s.jobPrefix}>
-              {s.jobTitle} ({s.jobPrefix || 'Practice'})
-            </option>
-          ))}
-        </select>
-      )}
-      {fullScreen ? (
-        <button
-          type="button"
-          onClick={() => setFullScreen(false)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
-        >
-          <X size={15} /> Close
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setFullScreen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-        >
-          <Maximize2 size={13} /> Full Screen
-        </button>
-      )}
-    </div>
-  );
-
-  if (fullScreen) {
-    return createPortal(
-      <div
-        className="fixed inset-0 z-[9999] flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Learning tracker for ${email}`}
-      >
-        <header className="shrink-0 border-b border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-            <div>
-              <h2 className="flex items-center gap-2 text-xl font-extrabold text-slate-900 dark:text-white">
-                <Activity size={20} className="text-emerald-600" /> Learning &amp; Topic Completion Report
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Candidate: <strong>{email}</strong> · {current.jobTitle} ({current.jobPrefix})
-              </p>
-            </div>
-            {controls}
-          </div>
-        </header>
-        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-7xl px-5 py-6 sm:px-8">{trackerBody}</div>
-        </div>
-      </div>,
-      document.body,
-    );
+  if (isFull) {
+    return wrapFull(trackerBody, `${current.jobTitle} (${current.jobPrefix || 'Practice'})`);
   }
 
   return (

@@ -945,21 +945,17 @@ function Roadmap({
         // The overview: the full-width journey. The subject bar and chapter menu appear inside a lesson.
         <div className="space-y-6">
           {plan.outdated && (
-            <div className="flex flex-wrap items-center justify-end gap-3">
-              {plan.outdated && (
-                <div className="flex flex-1 flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2 text-sm text-[var(--warning)] dark:border-[var(--warning)]/40 dark:bg-[var(--warning)]/10 dark:text-[var(--warning)]">
-                  You have newer results. Update the roadmap to match them.
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    isLoading={building}
-                    leftIcon={<RefreshCw size={12} />}
-                    onClick={() => build(true)}
-                  >
-                    Update roadmap
-                  </Button>
-                </div>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2.5 text-sm text-[var(--warning)]">
+              <span>You have newer results. Update the roadmap to match them.</span>
+              <Button
+                size="sm"
+                variant="outline"
+                isLoading={building}
+                leftIcon={<RefreshCw size={12} />}
+                onClick={() => build(true)}
+              >
+                Update roadmap
+              </Button>
             </div>
           )}
           <RoadmapPlan

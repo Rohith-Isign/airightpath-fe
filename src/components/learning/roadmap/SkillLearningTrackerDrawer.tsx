@@ -286,7 +286,8 @@ export function SkillLearningTrackerDrawer({
       .sort((a, b) => a.combinedPercent - b.combinedPercent || (a.bestTestScore ?? -1) - (b.bestTestScore ?? -1));
     const prioritySkill = sortedIncomplete[0] ?? null;
 
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const todayIso = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
     const todayLog = tracking?.dailyActivity.find((d) => d.date === todayIso);
     const todayTopics = todayLog?.topicsCompleted ?? 0;
     const todayPractice = todayLog?.practiceSolved ?? 0;

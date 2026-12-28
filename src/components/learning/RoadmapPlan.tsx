@@ -571,35 +571,47 @@ function JobSkillsOverview({
                   key={skill}
                   type="button"
                   onClick={() => openOrScrollToSkill(skill)}
-                  className="group flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-sm"
+                  className="group flex h-full flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-sm"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-bold text-[var(--text)] group-hover:text-[var(--primary)]">
-                      {skill}
-                    </span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}>
-                      {statusLabel}
-                    </span>
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-bold capitalize text-[var(--text)] group-hover:text-[var(--primary)]">
+                        {skill}
+                      </span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}>
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-[var(--textSecondary)]">
+                      <span>
+                        {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Not assessed yet'}
+                      </span>
+                      <span className="font-semibold text-[var(--text)] tabular-nums">
+                        {bestTest != null ? `Test: ${bestTest}%` : total > 0 ? `${done}/${total} topics` : 'Ready'}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-[var(--textSecondary)]">
-                    <span>
-                      {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Not assessed yet'}
-                    </span>
-                    <span className="font-semibold text-[var(--text)] tabular-nums">
-                      {bestTest != null ? `Test: ${bestTest}%` : total > 0 ? `${done}/${total} topics` : 'Ready'}
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        statusLabel === 'Strong' || pct === 100
-                          ? 'bg-emerald-500'
-                          : statusLabel === 'Fix first'
-                            ? 'bg-rose-500'
-                            : 'bg-[var(--primary)]'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
+                  <div className="space-y-2">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          statusLabel === 'Strong' || pct === 100
+                            ? 'bg-emerald-500'
+                            : statusLabel === 'Fix first'
+                              ? 'bg-rose-500'
+                              : 'bg-[var(--primary)]'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between border-t border-[var(--border)]/70 pt-2 text-[11px]">
+                      <span className="font-medium text-[var(--textSecondary)] tabular-nums">
+                        {pct}% complete
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-bold text-[var(--primary)] transition group-hover:translate-x-0.5">
+                        Open topics <ArrowRight size={12} />
+                      </span>
+                    </div>
                   </div>
                 </button>
               );
@@ -1165,7 +1177,7 @@ function RoundJourney({
           return (
             <li
               key={round.key}
-              className={`rounded-xl p-4 ${
+              className={`flex h-full flex-col rounded-xl p-4 ${
                 isLatest
                   ? 'border-2 border-[var(--primary)] bg-[var(--surface)]'
                   : done
@@ -1181,10 +1193,10 @@ function RoundJourney({
                   aria-expanded={showAdvancedTopics}
                   aria-controls="advanced-technical-topics"
                   onClick={() => setShowAdvancedTopics((shown) => !shown)}
-                  className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+                  className="flex h-full w-full flex-col rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
                 >
                   {card}
-                  <span className="mt-3 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--primary)]">
+                  <span className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs font-semibold text-[var(--primary)]">
                     {showAdvancedTopics ? 'Hide advanced topics' : 'View advanced topics'}
                     <ChevronDown size={15} className={showAdvancedTopics ? 'rotate-180' : ''} />
                   </span>
