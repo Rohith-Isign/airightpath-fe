@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ROUTES } from '@/config/routes';
 import { formatDate, formatDateTime } from '@/utils/format.utils';
+import { assessmentTypeBadgeLabel } from '@/utils/exam-duration.utils';
 import { useNow } from '@/hooks/useNow';
 import { useBackgroundRefresh } from '@/hooks/useBackgroundRefresh';
 import { CANDIDATE_REFRESH_MS } from '@/config/refresh.config';
@@ -257,9 +258,10 @@ function parseDate(value?: string): Date | null {
 }
 
 function TypeBadge({ type }: Readonly<{ type: Assessment['assessmentType'] }>) {
+  const variant = type === 'APTITUDE' ? 'info' : type === 'CODING_EXPERT' ? 'error' : 'warning';
   return (
-    <Badge variant={type === 'APTITUDE' ? 'info' : 'warning'} size="sm">
-      {type}
+    <Badge variant={variant} size="sm">
+      {assessmentTypeBadgeLabel(type)}
     </Badge>
   );
 }

@@ -56,7 +56,7 @@ export function QuestionBankPicker({ isOpen, onClose, jobPrefix, type, onUse }: 
   // Coding is picked per difficulty level; an aptitude paper is simply a number of questions, so the figure means
   // "in total" there. Asking for 30 and getting 90 (30 from each of three levels) is what this guards against.
   const perLevelMode = type === 'CODING';
-  const [perLevel, setPerLevel] = useState(perLevelMode ? '2' : '30');
+  const [perLevel, setPerLevel] = useState(type === 'CODING_EXPERT' ? '1' : perLevelMode ? '2' : '30');
   const [pickKind, setPickKind] = useState<'UNUSED' | 'ASSIGNED' | 'ALL'>('UNUSED');
 
   useEffect(() => {
@@ -75,7 +75,7 @@ export function QuestionBankPicker({ isOpen, onClose, jobPrefix, type, onUse }: 
         setScope(all.some((q) => q.jobPrefix === jobPrefix && q.timesAssigned === 0) ? 'THIS' : 'ALL');
         setShow('UNUSED');
         setDifficulty('ALL');
-        setPerLevel(type === 'CODING' ? '2' : '30');
+        setPerLevel(type === 'CODING_EXPERT' ? '1' : type === 'CODING' ? '2' : '30');
       })
       .catch(() => !cancelled && setFailed(true))
       .finally(() => !cancelled && setLoading(false));
@@ -153,7 +153,7 @@ export function QuestionBankPicker({ isOpen, onClose, jobPrefix, type, onUse }: 
       (pickKind === 'ALL' || (pickKind === 'UNUSED' ? q.timesAssigned === 0 : q.timesAssigned > 0)),
   );
   const canUse = chosen.length > 0;
-  const label = type === 'APTITUDE' ? 'aptitude' : 'coding';
+  const label = type === 'CODING_EXPERT' ? 'expert DSA coding' : type === 'CODING' ? 'coding' : 'aptitude';
 
   return (
     <Modal

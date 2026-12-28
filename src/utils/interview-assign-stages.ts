@@ -1,5 +1,5 @@
 import type { JobApplicationStatus } from '@/types/job.types';
-import { INTERVIEW_PHASES } from '@/utils/interview-phase';
+import { EXPERT_PHASES, INTERVIEW_PHASES } from '@/utils/interview-phase';
 
 /**
  * Stages from which an interview can be booked (or booked again), for the Candidates screen and the Schedule
@@ -18,6 +18,7 @@ export const INTERVIEW_ASSIGN_STAGES: JobApplicationStatus[] = [
   'RECONFIRMED',
   'EXAM_SENT',
   'EXAM_COMPLETED',
+  ...EXPERT_PHASES,
   'INTERVIEW_SCHEDULED',
   'INTERVIEW_COMPLETED',
   ...INTERVIEW_PHASES,

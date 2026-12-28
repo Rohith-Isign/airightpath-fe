@@ -62,6 +62,9 @@ import { QuestionPaperExportDialog } from '@/components/admin/QuestionPaperExpor
 import type { AnswerSheetData } from '@/utils/answer-sheet.utils';
 import {
   statusVariant,
+  scoreColor,
+  moduleVerdict,
+  passMarkOf,
   aptitudeScorePercent,
   codingScorePercent,
   overallScorePercent,
@@ -329,7 +332,7 @@ function AttemptRounds({
 
 // ── Types ──────────────────────────────────────────────────────────────
 
-type DetailTab = 'overview' | 'aptitude' | 'coding';
+type DetailTab = 'overview' | 'aptitude' | 'coding' | 'codingExpert';
 type AptitudeFilter = 'all' | 'correct' | 'incorrect' | 'unanswered';
 type CodingFilter = 'all' | 'solved' | 'failed' | 'skipped';
 
@@ -337,6 +340,7 @@ type CodingFilter = 'all' | 'solved' | 'failed' | 'skipped';
 interface ExamWindows {
   aptitude?: string | null;
   coding?: string | null;
+  codingExpert?: string | null;
 }
 
 /**
@@ -350,6 +354,7 @@ interface ExamWindows {
 interface AssessmentsByType {
   aptitude: Assessment[];
   coding: Assessment[];
+  codingExpert: Assessment[];
 }
 
 const ALL_BANDS = '__all__';
@@ -391,6 +396,7 @@ export function CandidateResultDetailPage() {
   const [assessments, setAssessments] = useState<AssessmentsByType>({
     aptitude: [],
     coding: [],
+    codingExpert: [],
   });
   /**
    * Question papers keyed by assessment id — one per attempt, fetched together.
@@ -457,6 +463,7 @@ export function CandidateResultDetailPage() {
       setAssessments({
         aptitude: mine.filter((a) => a.assessmentType === 'APTITUDE'),
         coding: mine.filter((a) => a.assessmentType === 'CODING'),
+        codingExpert: mine.filter((a) => a.assessmentType === 'CODING_EXPERT'),
       });
 
       // Fetched up front and kept by id, so moving between attempts swaps the
@@ -484,18 +491,21 @@ export function CandidateResultDetailPage() {
   // the API returned first — usually the original, never the re-sit.
   const aptitudeAttempts = useMemo(() => orderedAttempts(results, 'APTITUDE'), [results]);
   const codingAttempts = useMemo(() => orderedAttempts(results, 'CODING'), [results]);
+  const codingExpertAttempts = useMemo(() => orderedAttempts(results, 'CODING_EXPERT'), [results]);
 
   // Which attempt is on screen. -1 means "the latest", so the page keeps
   // following the most recent attempt as results load rather than pinning to a
   // stale index the moment a new one arrives.
   const [aptitudeAttemptIdx, setAptitudeAttemptIdx] = useState(-1);
   const [codingAttemptIdx, setCodingAttemptIdx] = useState(-1);
+  const [codingExpertAttemptIdx, setCodingExpertAttemptIdx] = useState(-1);
 
   const pickAttempt = (attempts: Result[], index: number): Result | undefined =>
     attempts[index] ?? attempts[attempts.length - 1];
 
   const aptitudeResult = pickAttempt(aptitudeAttempts, aptitudeAttemptIdx);
   const codingResult = pickAttempt(codingAttempts, codingAttemptIdx);
+  const codingExpertResult = pickAttempt(codingExpertAttempts, codingExpertAttemptIdx);
 
   // The assessment record behind the attempt on screen. Everything that is a
   // property of the paper rather than of the answers — the questions, the exam
@@ -508,6 +518,15 @@ export function CandidateResultDetailPage() {
     () => assessmentForAttempt(assessments.coding, codingResult, codingAttemptIdx),
     [assessments.coding, codingResult, codingAttemptIdx],
   );
+  const codingExpertAssessment = useMemo(
+    () =>
+      assessmentForAttempt(
+        assessments.codingExpert,
+        codingExpertResult,
+        codingExpertAttemptIdx,
+      ),
+    [assessments.codingExpert, codingExpertResult, codingExpertAttemptIdx],
+  );
 
   const aptitudePaper = useMemo(
     () => parseArray<RawQuestion>(aptitudeAssessment && papersById.get(aptitudeAssessment.id)),
@@ -516,6 +535,13 @@ export function CandidateResultDetailPage() {
   const codingQuestions = useMemo(
     () => parseArray<RawCodingQuestion>(codingAssessment && papersById.get(codingAssessment.id)),
     [papersById, codingAssessment],
+  );
+  const codingExpertQuestions = useMemo(
+    () =>
+      parseArray<RawCodingQuestion>(
+        codingExpertAssessment && papersById.get(codingExpertAssessment.id),
+      ),
+    [papersById, codingExpertAssessment],
   );
 
   /**
@@ -533,15 +559,20 @@ export function CandidateResultDetailPage() {
     return {
       aptitude: describe(aptitudeAssessment),
       coding: describe(codingAssessment),
+      codingExpert: describe(codingExpertAssessment),
     };
-  }, [aptitudeAssessment, codingAssessment]);
+  }, [aptitudeAssessment, codingAssessment, codingExpertAssessment]);
 
   const examWindows: ExamWindows = useMemo(
     () => ({
       aptitude: formatDurationBetween(aptitudeAssessment?.startTime, aptitudeAssessment?.deadline),
       coding: formatDurationBetween(codingAssessment?.startTime, codingAssessment?.deadline),
+      codingExpert: formatDurationBetween(
+        codingExpertAssessment?.startTime,
+        codingExpertAssessment?.deadline,
+      ),
     }),
-    [aptitudeAssessment, codingAssessment],
+    [aptitudeAssessment, codingAssessment, codingExpertAssessment],
   );
 
   // When each attempt was live. Everything it produced that is filed per
@@ -555,6 +586,10 @@ export function CandidateResultDetailPage() {
     () => attemptWindow(codingAttempts, codingResult),
     [codingAttempts, codingResult],
   );
+  const codingExpertWindow = useMemo(
+    () => attemptWindow(codingExpertAttempts, codingExpertResult),
+    [codingExpertAttempts, codingExpertResult],
+  );
 
   // Only the runs made during this attempt — the endpoint returns every run the
   // candidate made on the job, and a re-sit repeats the same question ids, so an
@@ -562,6 +597,16 @@ export function CandidateResultDetailPage() {
   const attemptSubmissions = useMemo(
     () => submissionsForAttempt(codeSubmissions, codingAttempts, codingResult, codingAssessment?.id),
     [codeSubmissions, codingAttempts, codingResult, codingAssessment],
+  );
+  const expertAttemptSubmissions = useMemo(
+    () =>
+      submissionsForAttempt(
+        codeSubmissions,
+        codingExpertAttempts,
+        codingExpertResult,
+        codingExpertAssessment?.id,
+      ),
+    [codeSubmissions, codingExpertAttempts, codingExpertResult, codingExpertAssessment],
   );
 
   /**
@@ -659,6 +704,15 @@ export function CandidateResultDetailPage() {
     () => buildCodingRows(codingQuestions, attemptSubmissions, codingAnswers),
     [codingQuestions, attemptSubmissions, codingAnswers],
   );
+  const codingExpertParsed = useMemo(
+    () => splitResultsJson<CodingAnswer>(codingExpertResult?.resultsJson),
+    [codingExpertResult],
+  );
+  const codingExpertAnswers = codingExpertParsed.answers;
+  const codingExpertRows = useMemo(
+    () => buildCodingRows(codingExpertQuestions, expertAttemptSubmissions, codingExpertAnswers),
+    [codingExpertQuestions, expertAttemptSubmissions, codingExpertAnswers],
+  );
 
   // Counted off the question paper so unattempted questions are part of the
   // totals, not just the ones that were submitted.
@@ -671,18 +725,13 @@ export function CandidateResultDetailPage() {
    * alone — they had submitted, the page just looked in one place. The answer
    * sheet export already fell back like this; the screen did not.
    */
-  const submittedAt = aptitudeResult?.submittedAt ?? codingResult?.submittedAt;
-
-  const overallStatus = (() => {
-    const a = aptitudeResult?.status;
-    const c = codingResult?.status;
-    if (a === 'PASSED' && c === 'PASSED') return 'PASSED';
-    if (a === 'FAILED' || c === 'FAILED') return 'FAILED';
-    return 'PENDING';
-  })();
+  const submittedAt =
+    aptitudeResult?.submittedAt ??
+    codingResult?.submittedAt ??
+    codingExpertResult?.submittedAt;
 
   // `Result.score` is raw marks for aptitude and a hard-coded 0 for coding, so
-  // both modules are converted to real percentages before anything is averaged
+  // all modules are converted to real percentages before anything is averaged
   // — see the scoring notes in result.utils.ts.
   const aptitudeScore = useMemo(
     () => aptitudeScorePercent(aptitudeResult, aptitudeAnswers, aptitudePaper),
@@ -692,19 +741,44 @@ export function CandidateResultDetailPage() {
     () => codingScorePercent(codingRows, codingResult),
     [codingRows, codingResult],
   );
-  const overallScore = overallScorePercent([aptitudeScore, codingScore]);
+  const codingExpertScore = useMemo(
+    () => codingScorePercent(codingExpertRows, codingExpertResult),
+    [codingExpertRows, codingExpertResult],
+  );
+  const codingExpertVerdict = useMemo(
+    () =>
+      codingExpertResult
+        ? moduleVerdict(codingExpertScore, passMarkOf(codingExpertAssessment))
+        : null,
+    [codingExpertResult, codingExpertScore, codingExpertAssessment],
+  );
+  const overallScore = overallScorePercent([aptitudeScore, codingScore, codingExpertScore]);
+
+  const overallStatus = (() => {
+    const a = aptitudeResult?.status;
+    const c = codingResult?.status;
+    const e = codingExpertVerdict ?? codingExpertResult?.status;
+    const verdicts = [a, c, e].filter((v): v is 'PASSED' | 'FAILED' => v === 'PASSED' || v === 'FAILED');
+    if (verdicts.length === 0) return 'PENDING';
+    if (verdicts.includes('FAILED')) return 'FAILED';
+    if (a === 'PASSED' && c === 'PASSED') return 'PASSED';
+    if (!aptitudeResult && !codingResult && e === 'PASSED') return 'PASSED';
+    return 'PENDING';
+  })();
 
   // Spelling out what went into the average keeps it reconcilable with the tabs.
   const overallBasis = (() => {
     const parts: string[] = [];
     if (aptitudeScore !== null) parts.push('Aptitude');
     if (codingScore !== null) parts.push('Coding');
+    if (codingExpertScore !== null) parts.push('Expert DSA');
     if (parts.length === 0) return 'No scored modules';
     return `Average of ${parts.join(' + ')}`;
   })();
 
   const hasAptitude = !!aptitudeResult;
   const hasCoding = !!codingResult || codingRows.length > 0;
+  const hasCodingExpert = !!codingExpertResult || codingExpertRows.length > 0;
 
   // Everything the export needs, assembled from what the tabs already render so
   // the file and the screen can never disagree.
@@ -962,20 +1036,85 @@ export function CandidateResultDetailPage() {
         />
       </div>
 
+      {/* ── Expert DSA Coding Summary (when assigned/submitted) ──────── */}
+      {hasCodingExpert && (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Code2 size={18} className="text-[var(--primary)]" />
+                <CardTitle>L1 — Expert DSA Coding (1 Question)</CardTitle>
+              </div>
+              <div className="flex items-center gap-2">
+                {codingExpertScore !== null ? (
+                  <span
+                    className="text-sm font-bold tabular-nums"
+                    style={{ color: scoreColor(codingExpertScore, codingExpertVerdict ?? undefined) }}
+                  >
+                    {codingExpertScore}%
+                  </span>
+                ) : (
+                  <span className="text-sm font-bold text-[var(--textTertiary)]">--</span>
+                )}
+                {codingExpertVerdict && (
+                  <Badge variant={statusVariant(codingExpertVerdict)} size="sm">
+                    {codingExpertVerdict}
+                  </Badge>
+                )}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--textSecondary)]">
+              <span>
+                Submitted:{' '}
+                {codingExpertResult?.submittedAt
+                  ? formatDateTime(codingExpertResult.submittedAt)
+                  : '--'}
+              </span>
+              <div className="flex items-center gap-3">
+                <span>
+                  Pass mark:{' '}
+                  <strong className="text-[var(--text)]">
+                    {passMarkOf(codingExpertAssessment)}%
+                  </strong>
+                </span>
+                <span>
+                  Attempts:{' '}
+                  <strong className="text-[var(--text)]">{codingExpertAttempts.length}</strong>
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveTab('codingExpert')}
+                >
+                  View Code &amp; Tests
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* ── Tab Navigation ───────────────────────────────────────────── */}
       <div className="flex gap-1 p-1.5 rounded-2xl bg-[var(--bgSubtle)] border border-[var(--borderMuted)]">
-        {(['overview', 'aptitude', 'coding'] as DetailTab[]).map((tab) => {
+        {(['overview', 'aptitude', 'coding', ...(hasCodingExpert ? ['codingExpert'] : [])] as DetailTab[]).map((tab) => {
           const disabled =
-            (tab === 'aptitude' && !hasAptitude) || (tab === 'coding' && !hasCoding);
+            (tab === 'aptitude' && !hasAptitude) ||
+            (tab === 'coding' && !hasCoding) ||
+            (tab === 'codingExpert' && !hasCodingExpert);
           const isActive = activeTab === tab;
           const icon =
             tab === 'overview' ? (
               <BarChart3 size={15} />
             ) : tab === 'aptitude' ? (
               <BookOpen size={15} />
+            ) : tab === 'codingExpert' ? (
+              <Code2 size={15} />
             ) : (
               <FileCode size={15} />
             );
+          const label = tab === 'codingExpert' ? 'Expert DSA' : tab;
           return (
             <button
               key={tab}
@@ -988,7 +1127,7 @@ export function CandidateResultDetailPage() {
               `}
             >
               <span className="flex-shrink-0">{icon}</span>
-              <span className="capitalize truncate">{tab}</span>
+              <span className={`${tab === 'codingExpert' ? '' : 'capitalize'} truncate`}>{label}</span>
             </button>
           );
         })}
@@ -1054,6 +1193,29 @@ export function CandidateResultDetailPage() {
           candidateEmail={email}
           lookupError={papersError}
           paper={codingQuestions}
+          jobPrefix={jobPrefix ?? ''}
+        />
+        </>
+      )}
+      {activeTab === 'codingExpert' && (
+        <>
+        <AttemptPicker
+          attempts={codingExpertAttempts}
+          selected={codingExpertResult}
+          onSelect={setCodingExpertAttemptIdx}
+        />
+        <CodingTab
+          key={`expert-${codingExpertResult?.id ?? codingExpertAttemptIdx}`}
+          result={codingExpertResult}
+          score={codingExpertScore}
+          rows={codingExpertRows}
+          examWindow={examWindows.codingExpert}
+          examSchedule={examSchedules.codingExpert}
+          assessmentId={codingExpertAssessment?.id}
+          attemptWindow={codingExpertWindow}
+          candidateEmail={email}
+          lookupError={papersError}
+          paper={codingExpertQuestions}
           jobPrefix={jobPrefix ?? ''}
         />
         </>

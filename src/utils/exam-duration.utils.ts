@@ -13,13 +13,32 @@
 
 import { APP_CONFIG } from '@/config/app.config';
 
-export type AssessmentType = 'APTITUDE' | 'CODING';
+export type AssessmentType = 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
+
+/** True for both standard L1 coding and the single-question expert DSA follow-up. */
+export function isCodingAssessmentType(type: AssessmentType | string | undefined): boolean {
+  return type === 'CODING' || type === 'CODING_EXPERT';
+}
+
+/** Human-friendly label shown across badges, tables, notifications, and result tabs. */
+export function assessmentTypeLabel(type: AssessmentType | string | undefined): string {
+  if (type === 'CODING_EXPERT') return 'Expert DSA Coding';
+  if (type === 'CODING') return 'Coding';
+  return 'Aptitude';
+}
+
+/** Short badge text for compact table columns and candidate exam lists. */
+export function assessmentTypeBadgeLabel(type: AssessmentType | string | undefined): string {
+  if (type === 'CODING_EXPERT') return 'EXPERT DSA';
+  if (type === 'CODING') return 'CODING';
+  return 'APTITUDE';
+}
 
 /** The configured default allowance, in minutes, for one question of this type. */
 export function defaultMinutesPerQuestion(type: AssessmentType | string | undefined): number {
-  return type === 'CODING'
-    ? APP_CONFIG.CODING_MINUTES_PER_QUESTION
-    : APP_CONFIG.APTITUDE_MINUTES_PER_QUESTION;
+  if (type === 'CODING_EXPERT') return APP_CONFIG.CODING_EXPERT_MINUTES_PER_QUESTION;
+  if (type === 'CODING') return APP_CONFIG.CODING_MINUTES_PER_QUESTION;
+  return APP_CONFIG.APTITUDE_MINUTES_PER_QUESTION;
 }
 
 /** Keeps an admin-entered allowance inside the supported range. */

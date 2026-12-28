@@ -10,7 +10,7 @@ import { MESSAGES } from '@/config/messages';
 export function UploadQuestionPaperPage() {
   const { showToast } = useToast();
 
-  const [assessmentType, setAssessmentType] = useState<'APTITUDE' | 'CODING'>('APTITUDE');
+  const [assessmentType, setAssessmentType] = useState<'APTITUDE' | 'CODING' | 'CODING_EXPERT'>('APTITUDE');
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
 
@@ -90,6 +90,22 @@ export function UploadQuestionPaperPage() {
                   <p className="font-semibold text-sm">Coding</p>
                   <p className="text-xs mt-1 opacity-70">
                     Programming challenges
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAssessmentType('CODING_EXPERT')}
+                  className={`
+                    flex-1 py-3 px-4 rounded-lg border-2 text-center transition-all duration-200
+                    ${assessmentType === 'CODING_EXPERT'
+                      ? 'border-[var(--primary)] bg-[var(--primary)]/5 text-[var(--primary)]'
+                      : 'border-[var(--border)] hover:border-[var(--borderHover)] text-[var(--textSecondary)]'
+                    }
+                  `}
+                >
+                  <p className="font-semibold text-sm">Expert DSA</p>
+                  <p className="text-xs mt-1 opacity-70">
+                    1 advanced DSA question
                   </p>
                 </button>
               </div>
