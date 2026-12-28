@@ -97,6 +97,8 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const showFinal = searchParams.get('view') === 'final';
   /** A tutorial chapter opened inside the roadmap's skill view (?skill=Java&chapter=java-oop). */
   const chapterKey = searchParams.get('chapter');
+  /** Optional topic highlighted when navigating Overview → Skill Roadmap → Lesson. */
+  const focusTopicId = searchParams.get('focusTopic');
   const sectionParam = searchParams.get('section');
   /**
    * Learn's section is its path: /learn is the hub that offers the two, and each
@@ -266,6 +268,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     next.delete('view');
     next.delete('skill');
     next.delete('chapter');
+    next.delete('focusTopic');
     next.set('section', 'roadmap');
     if (id) {
       next.set('topic', id);
@@ -280,10 +283,15 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   };
 
   /**
-   * A skill tab opens that skill's tutorial inside the roadmap: its chapters Basic → Advanced,
-   * or one chapter. Home (null) goes back to the roadmap overview.
+   * A skill tab opens that skill's roadmap (Basic → Intermediate → Advanced) first,
+   * optionally highlighting one topic before opening its lesson/exam.
    */
-  const openSkill = (skill: string | null, chapter: string | null = null, tab?: 'lesson' | 'test') => {
+  const openSkill = (
+    skill: string | null,
+    chapter: string | null = null,
+    tab?: 'lesson' | 'test',
+    highlightTopicId?: string | null,
+  ) => {
     if (!skill) return openTopic(null);
     const next = new URLSearchParams(searchParams);
     next.delete('view');
@@ -292,6 +300,8 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     next.set('skill', skill);
     if (chapter) next.set('chapter', chapter);
     else next.delete('chapter');
+    if (highlightTopicId) next.set('focusTopic', highlightTopicId);
+    else next.delete('focusTopic');
     if (tab === 'test') next.set('tab', 'test');
     else next.delete('tab');
     setSearchParams(next);
@@ -475,6 +485,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
               initialTopicTab={topicTabParam}
               activeSkill={activeSkill}
               chapterKey={chapterKey}
+              focusTopicId={focusTopicId}
               showFinal={showFinal}
               onGenerate={generate}
               openTopic={openTopic}
@@ -816,6 +827,7 @@ function Roadmap({
   initialTopicTab,
   activeSkill,
   chapterKey,
+  focusTopicId,
   showFinal,
   onGenerate,
   openTopic,
@@ -834,10 +846,11 @@ function Roadmap({
   initialTopicTab: 'lesson' | 'test';
   activeSkill: string | null;
   chapterKey: string | null;
+  focusTopicId: string | null;
   showFinal: boolean;
   onGenerate: (regenerate: boolean) => Promise<void>;
   openTopic: (id: string | null, tab?: 'lesson' | 'test') => void;
-  openSkill: (skill: string | null, chapter?: string | null, tab?: 'lesson' | 'test') => void;
+  openSkill: (skill: string | null, chapter?: string | null, tab?: 'lesson' | 'test', highlightTopicId?: string | null) => void;
   openFinal: () => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
@@ -871,8 +884,16 @@ function Roadmap({
     60_000,
   );
   void chapterKey;
-  // Technical skills first, soft skills (communication…) last; the same order everywhere on the roadmap.
-  const skillOrder = useMemo(() => (plan ? orderSkills(plan.topics, report?.gaps) : []), [plan, report]);
+  // Technical skills first, soft skills last; strictly match the Job ID's required skills when configured.
+  const skillOrder = useMemo(() => {
+    if (!plan) return [];
+    const ordered = orderSkills(plan.topics, report?.gaps);
+    const req = report?.requiredSkills ?? [];
+    if (req.length === 0) return ordered;
+    const reqSet = new Set(req.map((s) => s.trim().toLowerCase()));
+    const matched = ordered.filter((s) => reqSet.has(s.trim().toLowerCase()));
+    return matched.length > 0 ? matched : ordered;
+  }, [plan, report]);
 
   const build = async (regenerate: boolean) => {
     setBuilding(true);
@@ -964,7 +985,9 @@ function Roadmap({
             links={links}
             headerRight={jobPicker}
             onOpenTopic={openTopic}
-            onOpenChapter={(skill, chapter) => openSkill(skill, chapter ?? null)}
+            onOpenChapter={(skill, chapter, highlightTopicId) =>
+              openSkill(skill, chapter ?? null, undefined, highlightTopicId ?? null)
+            }
             onFinal={openFinal}
           />
         </div>
@@ -1012,6 +1035,7 @@ function Roadmap({
               plan={plan}
               gap={report?.gaps.find((g) => g.skillName.toLowerCase() === activeSkill.toLowerCase())}
               subject={skillSubject ?? null}
+              focusTopicId={focusTopicId}
               onBackToRoadmap={() => openTopic(null)}
               onOpenTopic={(id, tab) => openTopic(id, tab ?? 'lesson')}
               onOpenChapter={(tKey, tab) => openSkill(activeSkill, tKey, tab === 'practice' ? 'test' : 'lesson')}

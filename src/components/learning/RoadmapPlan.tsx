@@ -228,12 +228,19 @@ export function RoadmapPlan({
   /** Sits opposite the title, where the job picker goes. */
   headerRight?: ReactNode;
   onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
-  /** Opens a skill's tutorial (or one chapter) inside the roadmap instead of leaving it. */
-  onOpenChapter?: (skillName: string, topicKey?: string) => void;
+  /** Opens a skill's roadmap view first (Screenshot 3), optionally highlighting a topic before its lesson. */
+  onOpenChapter?: (skillName: string, topicKey?: string, highlightTopicId?: string) => void;
   onFinal: () => void;
 }) {
   const navigate = useNavigate();
   const here = useLocation();
+  // Always route Overview → Skill Roadmap (Basic/Int/Adv + transcript gaps) → Lesson/Exam.
+  const openSkillRoadmap = (skillName: string, highlightTopicId?: string) => {
+    if (onOpenChapter) return onOpenChapter(skillName, undefined, highlightTopicId);
+    const matched = links?.find((l) => l.skillName.toLowerCase() === skillName.toLowerCase());
+    const key = matched?.subjectKey ?? skillName.toLowerCase();
+    navigate(ROUTES.CANDIDATE.learnSkills(key, undefined, here.pathname + here.search));
+  };
   // Tutorial links come back here with the ← button.
   const openTutorial = (subjectKey: string, topicKey?: string) => {
     const matched = links?.find((l) => l.subjectKey === subjectKey)?.skillName;
@@ -245,9 +252,19 @@ export function RoadmapPlan({
 
   const rows = useMemo<SkillRow[]>(() => {
     const gaps = report?.gaps ?? [];
+    const reqSkills = report?.requiredSkills ?? [];
+    const reqSet = new Set(reqSkills.map((s) => s.trim().toLowerCase()));
+    const orderedAll = orderSkills(plan.topics, gaps);
+    // Keep only skills configured on this Job ID when requiredSkills are present.
+    const matchedNames =
+      reqSet.size > 0
+        ? orderedAll.filter((name) => reqSet.has(name.trim().toLowerCase()))
+        : orderedAll;
+    const skillList = matchedNames.length > 0 ? matchedNames : orderedAll;
+
     let currentGiven = false;
     let minutesSoFar = 0;
-    return orderSkills(plan.topics, gaps).map((name) => {
+    return skillList.map((name) => {
       const topics = plan.topics.filter((t) => t.skillName === name);
       const link = links?.find((l) => l.skillName === name);
       const stages = STAGES.map((meta): Stage => {
@@ -287,14 +304,17 @@ export function RoadmapPlan({
   const allDone = plan.progress.topicsTotal > 0 && plan.progress.topicsCompleted === plan.progress.topicsTotal;
   const totalMinutes = rows.reduce((m, r) => m + r.stages.reduce((n, s) => n + s.minutes, 0), 0);
   const rounds = useMemo(() => buildRounds(report), [report]);
-  const standings = useMemo(
-    () =>
-      buildStandings(
-        report,
-        rows.map((r) => r.name),
-      ),
-    [report, rows],
-  );
+  const standings = useMemo(() => {
+    const all = buildStandings(
+      report,
+      rows.map((r) => r.name),
+    );
+    const req = report?.requiredSkills ?? [];
+    if (req.length === 0) return all;
+    const reqSet = new Set(req.map((s) => s.trim().toLowerCase()));
+    const matched = all.filter((st) => reqSet.has(st.name.trim().toLowerCase()));
+    return matched.length > 0 ? matched : all;
+  }, [report, rows]);
   const advancedTopics = rows
     .filter((row) => !row.soft)
     .flatMap((row) => {
@@ -315,7 +335,7 @@ export function RoadmapPlan({
         standings={standings}
         plan={plan}
         links={links}
-        onOpenSkill={onOpenChapter ? (skill) => onOpenChapter(skill) : undefined}
+        onOpenSkill={onOpenChapter ? (skill) => openSkillRoadmap(skill) : undefined}
         onOpenTopic={onOpenTopic}
         onOpenTutorial={openTutorial}
       />
@@ -327,23 +347,31 @@ export function RoadmapPlan({
         rounds={rounds}
         allDone={allDone}
         totalMinutes={totalMinutes}
-        onOpenTopic={onOpenTopic}
-        onTutorial={openTutorial}
+        onOpenSkill={openSkillRoadmap}
         onFinal={onFinal}
       />
       <HighFocus
         rows={rows}
         standings={standings}
         attempted={attempted}
-        onOpenTopic={onOpenTopic}
-        onTutorial={openTutorial}
+        onOpenSkill={openSkillRoadmap}
       />
-      {standings.length > 0 && <SkillStanding standings={standings} rounds={attempted} />}
+      {standings.length > 0 && (
+        <SkillStanding
+          standings={standings}
+          rounds={attempted}
+          onOpenSkill={openSkillRoadmap}
+        />
+      )}
       <Journey
         rows={rows}
         nextRound={nextRound}
         standings={standings}
-        onOpenTopic={onOpenTopic}
+        onOpenTopic={(id) => {
+          const t = plan.topics.find((tp) => tp.id === id);
+          if (t) openSkillRoadmap(t.skillName, t.id);
+          else onOpenTopic(id);
+        }}
         onTutorial={openTutorial}
       />
       {attempted.length > 0 && <RoundNotes rounds={attempted} standings={standings} />}
@@ -609,7 +637,7 @@ function JobSkillsOverview({
                         {pct}% complete
                       </span>
                       <span className="inline-flex items-center gap-1 font-bold text-[var(--primary)] transition group-hover:translate-x-0.5">
-                        Open topics <ArrowRight size={12} />
+                        View roadmap <ArrowRight size={12} />
                       </span>
                     </div>
                   </div>
@@ -835,14 +863,12 @@ function HighFocus({
   rows,
   standings,
   attempted,
-  onOpenTopic,
-  onTutorial,
+  onOpenSkill,
 }: {
   rows: SkillRow[];
   standings: Standing[];
   attempted: Round[];
-  onOpenTopic: (id: string) => void;
-  onTutorial: (subjectKey: string, topicKey?: string) => void;
+  onOpenSkill: (skillName: string, highlightTopicId?: string) => void;
 }) {
   const picks = useMemo<FocusPick[]>(() => {
     const standingOf = (name: string) => standings.find((s) => s.name.toLowerCase() === name.toLowerCase());
@@ -865,7 +891,7 @@ function HighFocus({
         evidence: t.evidence?.trim() || null,
         started: t.status === 'IN_PROGRESS',
         minutes: t.estimatedMinutes || 30,
-        open: () => onOpenTopic(t.id),
+        open: () => onOpenSkill(t.skillName, t.id),
       }));
     const chapters = rows.flatMap((r) =>
       r.link
@@ -880,12 +906,12 @@ function HighFocus({
               evidence: null,
               started: false,
               minutes: CHAPTER_MINUTES,
-              open: () => onTutorial(r.link!.subjectKey, c.topicKey),
+              open: () => onOpenSkill(r.name),
             }))
         : [],
     );
     return [...lessons, ...chapters].slice(0, FOCUS_SHOWN);
-  }, [rows, standings, onOpenTopic, onTutorial]);
+  }, [rows, standings, onOpenSkill]);
 
   if (picks.length === 0) return null;
   const high = picks.filter((p) => p.priority === 'HIGH').length;
@@ -940,7 +966,7 @@ function HighFocus({
                   <span className="mt-1.5 line-clamp-2 text-xs italic text-[var(--textSecondary)]">“{p.evidence}”</span>
                 )}
                 <span className="mt-auto flex items-center gap-1 pt-2 text-xs font-semibold text-[var(--primary)]">
-                  {p.started ? 'Continue' : 'Start'}
+                  View <span className="capitalize">{p.skill}</span> roadmap
                   <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
                 </span>
               </button>
@@ -966,8 +992,7 @@ function NextStep({
   rounds,
   allDone,
   totalMinutes,
-  onOpenTopic,
-  onTutorial,
+  onOpenSkill,
   onFinal,
 }: {
   plan: LearningPlan;
@@ -976,14 +1001,12 @@ function NextStep({
   rounds: Round[];
   allDone: boolean;
   totalMinutes: number;
-  onOpenTopic: (id: string) => void;
-  onTutorial: (subjectKey: string, topicKey?: string) => void;
+  onOpenSkill: (skillName: string, highlightTopicId?: string) => void;
   onFinal: () => void;
 }) {
   const row = rows.find((r) => r.stages.some((s) => s.state === 'current'));
   const stage = row?.stages.find((s) => s.state === 'current');
   const topic = stage?.topics.find((t) => t.status !== 'COMPLETED');
-  const chapter = stage?.chapters.find((c) => !c.mastered && c.suggested) ?? stage?.chapters.find((c) => !c.mastered);
   const weeks = Math.max(1, Math.ceil(totalMinutes / MINUTES_PER_WEEK));
   const percent = allDone ? 100 : plan.progress.percentComplete;
   const nextRound = rounds.find((r) => r.state === 'next') ?? null;
@@ -991,16 +1014,13 @@ function NextStep({
 
   const go = () => {
     if (allDone || !row) onFinal();
-    else if (topic) onOpenTopic(topic.id);
-    else if (row.link && chapter) onTutorial(row.link.subjectKey, chapter.topicKey);
+    else onOpenSkill(row.name, topic?.id);
   };
   const nextLabel = allDone
     ? 'Take the final test'
-    : topic
-      ? `${topic.status === 'IN_PROGRESS' ? 'Continue' : 'Start'}: ${topic.title}`
-      : chapter
-        ? `Read: ${chapter.title}`
-        : 'Continue';
+    : row
+      ? `Open ${row.name} roadmap`
+      : 'Continue';
 
   // Why this skill, in the candidate's own numbers. Each reading makes one whole
   // sentence on its own, so the round it blocks is only added where it reads.
@@ -1282,7 +1302,15 @@ const STANDING_STYLE: Record<Standing['label'], string> = {
  * is slipping between rounds is impossible to miss. A skill a round never tested
  * reads "not tested", which is not the same as scoring badly in it.
  */
-function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: Round[] }) {
+function SkillStanding({
+  standings,
+  rounds,
+  onOpenSkill,
+}: {
+  standings: Standing[];
+  rounds: Round[];
+  onOpenSkill?: (skillName: string) => void;
+}) {
   const target = standings[0]?.target ?? 70;
   const columns = rounds.length > 0 ? rounds : [];
   return (
@@ -1290,10 +1318,10 @@ function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: R
       <h3 className="text-base font-bold text-[var(--text)]">Where you stand, skill by skill</h3>
       <p className="mt-1 text-sm text-[var(--textSecondary)]">
         Your score for each skill in {columns.length === 1 ? 'the round you attempted' : 'each round you attempted'}.
-        Target for this job: {target}%.
+        Target for this job: {target}%. Click any skill to open its focused roadmap.
       </p>
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[520px] border-collapse text-sm">
+        <table className="w-full min-w-[560px] border-collapse text-sm">
           <thead>
             <tr className="text-left text-xs font-semibold text-[var(--textSecondary)]">
               <th className="px-3 py-2">Skill</th>
@@ -1304,11 +1332,18 @@ function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: R
               ))}
               {columns.length > 1 && <th className="px-3 py-2">Trend</th>}
               <th className="px-3 py-2">Status</th>
+              {onOpenSkill && <th className="px-3 py-2 text-right">Action</th>}
             </tr>
           </thead>
           <tbody>
             {standings.map((row) => (
-              <tr key={row.name} className="border-t border-[var(--border)]">
+              <tr
+                key={row.name}
+                onClick={onOpenSkill ? () => onOpenSkill(row.name) : undefined}
+                className={`border-t border-[var(--border)] ${
+                  onOpenSkill ? 'cursor-pointer transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20' : ''
+                }`}
+              >
                 <td className="px-3 py-3 font-semibold capitalize text-[var(--text)]">{row.name}</td>
                 {columns.map((r) => {
                   const score = row.scores[r.key];
@@ -1342,6 +1377,20 @@ function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: R
                     {row.label}
                   </span>
                 </td>
+                {onOpenSkill && (
+                  <td className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenSkill(row.name);
+                      }}
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[var(--primary)] hover:underline"
+                    >
+                      View roadmap <ArrowRight size={12} />
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
