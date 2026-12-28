@@ -1,6 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   ArrowRight,
   BookMarked,
   CheckCircle2,
@@ -16,8 +17,19 @@ import {
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
-import type { LearningPlan, LearningTopic, SkillGapItem, SkillGapReport } from '@/types/learning.types';
+import { learningService } from '@/services/learning.service';
+import type {
+  AdminCandidateLearningSummary,
+  LearningPlan,
+  LearningTopic,
+  SkillGapItem,
+  SkillGapReport,
+} from '@/types/learning.types';
 import type { ChapterRef, PracticeLevel, SkillLink } from '@/types/practice.types';
+import {
+  SkillLearningTrackerDrawer,
+  type TrackerSkillSnapshot,
+} from '@/components/learning/roadmap/SkillLearningTrackerDrawer';
 
 /** The three stages every skill goes through, matching the tutorial's levels. */
 const STAGES: {
@@ -215,7 +227,7 @@ export function RoadmapPlan({
   links: SkillLink[] | undefined;
   /** Sits opposite the title, where the job picker goes. */
   headerRight?: ReactNode;
-  onOpenTopic: (topicId: string) => void;
+  onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
   /** Opens a skill's tutorial (or one chapter) inside the roadmap instead of leaving it. */
   onOpenChapter?: (skillName: string, topicKey?: string) => void;
   onFinal: () => void;
@@ -302,7 +314,10 @@ export function RoadmapPlan({
         rows={rows}
         standings={standings}
         plan={plan}
+        links={links}
         onOpenSkill={onOpenChapter ? (skill) => onOpenChapter(skill) : undefined}
+        onOpenTopic={onOpenTopic}
+        onOpenTutorial={openTutorial}
       />
       {attempted.length > 0 && <RoundJourney rounds={rounds} advancedTopics={advancedTopics} />}
       <NextStep
@@ -347,15 +362,125 @@ function JobSkillsOverview({
   rows,
   standings,
   plan,
+  links,
   onOpenSkill,
+  onOpenTopic,
+  onOpenTutorial,
 }: {
   requiredSkills: string[];
   rows: SkillRow[];
   standings: Standing[];
   plan: LearningPlan;
+  links: SkillLink[] | undefined;
   onOpenSkill?: (skillName: string) => void;
+  onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
+  onOpenTutorial: (subjectKey: string, topicKey?: string) => void;
 }) {
+  const [trackerOpen, setTrackerOpen] = useState(false);
+  const [trackerInitialTab, setTrackerInitialTab] = useState<'skills' | 'updates'>('skills');
+  const [tracking, setTracking] = useState<AdminCandidateLearningSummary | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  const syncProgress = useCallback(async () => {
+    if (!plan.jobPrefix) return;
+    setSyncing(true);
+    try {
+      const fresh = await learningService.getMyProgress(plan.jobPrefix);
+      setTracking(fresh);
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    } finally {
+      setSyncing(false);
+    }
+  }, [plan.jobPrefix]);
+
+  // Sync automatically on mount & whenever roadmap completion/scores change.
+  const scoreSignature = useMemo(
+    () => plan.topics.map((t) => `${t.id}:${t.status}:${t.testScore ?? ''}`).join('|'),
+    [plan.topics],
+  );
+  useEffect(() => {
+    void syncProgress();
+  }, [syncProgress, scoreSignature]);
+
   const skillsList = requiredSkills.length > 0 ? requiredSkills : rows.map((r) => r.name);
+
+  // Build rich live snapshots dynamically for every skill configured on this job.
+  const trackerSkills = useMemo<TrackerSkillSnapshot[]>(() => {
+    return skillsList.map((skillName) => {
+      const row = rows.find((r) => r.name.toLowerCase() === skillName.toLowerCase());
+      const standing = standings.find((s) => s.name.toLowerCase() === skillName.toLowerCase());
+      const link = links?.find((l) => l.skillName.toLowerCase() === skillName.toLowerCase()) ?? row?.link;
+      const topics = row?.topics ?? plan.topics.filter((t) => t.skillName.toLowerCase() === skillName.toLowerCase());
+      const roadmapTotal = topics.length;
+      const roadmapDone = topics.filter((t) => t.status === 'COMPLETED').length;
+      const roadmapInProgress = topics.filter((t) => t.status === 'IN_PROGRESS').length;
+      const chapters = link?.path ?? [];
+      const chaptersTotal = chapters.length;
+      const chaptersMastered = chapters.filter((c) => c.mastered).length;
+      const combinedTotal = roadmapTotal + chaptersTotal;
+      const combinedDone = roadmapDone + chaptersMastered;
+      const combinedPercent = combinedTotal > 0 ? Math.round((combinedDone * 100) / combinedTotal) : standing?.label === 'Strong' ? 100 : 0;
+
+      const scored = topics.filter((t) => t.testScore != null);
+      const bestTestScore = scored.length
+        ? Math.max(...scored.map((t) => t.testScore ?? 0))
+        : null;
+      const trackedSkill = tracking?.skills.find((s) => s.skillName.toLowerCase() === skillName.toLowerCase());
+      const avgTestScore =
+        trackedSkill?.avgTestScore ??
+        (scored.length ? Math.round(scored.reduce((sum, t) => sum + (t.testScore ?? 0), 0) / scored.length) : null);
+
+      const remainingMinutes =
+        topics.filter((t) => t.status !== 'COMPLETED').reduce((sum, t) => sum + (t.estimatedMinutes || 30), 0) +
+        chapters.filter((c) => !c.mastered).length * CHAPTER_MINUTES;
+
+      const stages = STAGES.map((meta) => {
+        const inStage = topics.filter((t) => (t.programStage ?? 'FOUNDATION') === meta.stage);
+        const ch = chapters.filter((c) => c.level === meta.level);
+        return {
+          stage: meta.stage,
+          label: meta.title,
+          done: inStage.filter((t) => t.status === 'COMPLETED').length + ch.filter((c) => c.mastered).length,
+          total: inStage.length + ch.length,
+          inProgress: inStage.filter((t) => t.status === 'IN_PROGRESS').length,
+        };
+      });
+
+      const nextTopic = topics.find((t) => t.status !== 'COMPLETED') ?? null;
+
+      return {
+        name: skillName,
+        statusLabel: standing?.label ?? (row?.gap?.currentScore == null ? 'Not tested' : row.gap.currentScore >= 70 ? 'Strong' : 'Improve'),
+        baselineScore: row?.gap?.currentScore ?? trackedSkill?.baselineScore ?? null,
+        topics,
+        roadmapDone,
+        roadmapTotal,
+        roadmapInProgress,
+        chaptersMastered,
+        chaptersTotal,
+        combinedPercent,
+        bestTestScore,
+        avgTestScore,
+        remainingMinutes,
+        stages,
+        nextTopic,
+        subjectKey: link?.subjectKey ?? null,
+      };
+    });
+  }, [skillsList, rows, standings, links, plan.topics, tracking]);
+
+  const combinedTotals = useMemo(() => {
+    const totalItems = trackerSkills.reduce((s, k) => s + k.roadmapTotal + k.chaptersTotal, 0);
+    const doneItems = trackerSkills.reduce((s, k) => s + k.roadmapDone + k.chaptersMastered, 0);
+    const pct = totalItems > 0 ? Math.round((doneItems * 100) / totalItems) : plan.progress.percentComplete;
+    const streak = tracking?.currentStreakDays ?? 0;
+    const focus = trackerSkills
+      .filter((k) => k.roadmapDone < k.roadmapTotal || k.chaptersMastered < k.chaptersTotal)
+      .sort((a, b) => a.combinedPercent - b.combinedPercent)[0];
+    return { totalItems, doneItems, pct, streak, focus };
+  }, [trackerSkills, plan.progress.percentComplete, tracking]);
+
   const scoredTests = plan.topics.filter((t) => t.testScore != null);
   const avgTestScore = scoredTests.length
     ? Math.round(scoredTests.reduce((sum, t) => sum + (t.testScore ?? 0), 0) / scoredTests.length)
@@ -372,6 +497,16 @@ function JobSkillsOverview({
       document.getElementById(`skill-${idx + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
+
+  const openTracker = (tab: 'skills' | 'updates' = 'skills') => {
+    setTrackerInitialTab(tab);
+    setTrackerOpen(true);
+    void syncProgress();
+  };
+
+  const miniR = 19;
+  const miniC = 2 * Math.PI * miniR;
+  const miniOffset = miniC - (Math.max(0, Math.min(100, combinedTotals.pct)) / 100) * miniC;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
@@ -396,14 +531,14 @@ function JobSkillsOverview({
         />
       </div>
 
-      {/* Every Required Skill Card Grid */}
+      {/* Every Required Skill Card Grid + Live Learning Progress Tracker Box beside it */}
       {skillsList.length > 0 && (
         <div className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-[var(--text)]">Required Skills for this Job</h3>
               <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
-                Every skill listed by the admin on this job posting — click any skill to jump straight to its learning path.
+                Every skill listed by the admin on this job posting — click any skill to learn, or open your live progress tracker beside it.
               </p>
             </div>
             <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
@@ -415,15 +550,11 @@ function JobSkillsOverview({
             {skillsList.map((skill) => {
               const row = rows.find((r) => r.name.toLowerCase() === skill.toLowerCase());
               const standing = standings.find((s) => s.name.toLowerCase() === skill.toLowerCase());
+              const snap = trackerSkills.find((s) => s.name.toLowerCase() === skill.toLowerCase());
               const total = row?.topics.length ?? 0;
               const done = row?.completed ?? 0;
-              const pct = total > 0 ? Math.round((done * 100) / total) : standing?.label === 'Strong' ? 100 : 0;
-              const bestTest = row
-                ? row.topics.reduce<number | null>(
-                    (max, t) => (t.testScore != null ? Math.max(max ?? 0, t.testScore) : max),
-                    null,
-                  )
-                : null;
+              const pct = snap?.combinedPercent ?? (total > 0 ? Math.round((done * 100) / total) : standing?.label === 'Strong' ? 100 : 0);
+              const bestTest = snap?.bestTestScore ?? null;
               const score = row?.gap?.currentScore ?? null;
               const statusLabel = standing?.label ?? (score == null ? 'Not tested' : score >= 70 ? 'Strong' : 'Improve');
               const badgeCls =
@@ -473,9 +604,93 @@ function JobSkillsOverview({
                 </button>
               );
             })}
+
+            {/* Companion interactive Learning Progress Tracker box right beside the skill cards */}
+            <div className="group flex flex-col justify-between gap-2.5 rounded-xl border border-emerald-300/90 bg-gradient-to-br from-emerald-50/80 via-[var(--surface)] to-teal-50/50 p-3.5 text-left shadow-sm transition hover:border-emerald-500 hover:shadow-md dark:border-emerald-800/80 dark:from-emerald-950/40 dark:via-[var(--surface)] dark:to-teal-950/25">
+              <button
+                type="button"
+                onClick={() => openTracker('skills')}
+                className="flex items-center justify-between gap-3 text-left"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Activity size={13} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span className="truncate text-sm font-bold text-emerald-950 group-hover:text-emerald-700 dark:text-emerald-200 dark:group-hover:text-emerald-300">
+                      Track My Learning
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-[var(--textSecondary)]">
+                    {combinedTotals.focus
+                      ? `Next: ${combinedTotals.focus.name}`
+                      : 'All job skills mastered!'}
+                    {combinedTotals.streak > 0 ? ` · ${combinedTotals.streak}d streak` : ''}
+                  </p>
+                </div>
+
+                {/* Live Mini Progress Ring */}
+                <div className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center">
+                  <svg width="44" height="44" className="-rotate-90" aria-hidden="true">
+                    <circle
+                      cx="22"
+                      cy="22"
+                      r={miniR}
+                      fill="none"
+                      strokeWidth="4.5"
+                      className="stroke-emerald-200/70 dark:stroke-emerald-900/70"
+                    />
+                    <circle
+                      cx="22"
+                      cy="22"
+                      r={miniR}
+                      fill="none"
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      strokeDasharray={miniC}
+                      strokeDashoffset={miniOffset}
+                      className="stroke-emerald-600 transition-all duration-700 dark:stroke-emerald-400"
+                    />
+                  </svg>
+                  <span className="absolute text-[10px] font-extrabold text-emerald-900 tabular-nums dark:text-emerald-200">
+                    {combinedTotals.pct}%
+                  </span>
+                </div>
+              </button>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/60 pt-2 text-[11px] dark:border-emerald-900/50">
+                <button
+                  type="button"
+                  onClick={() => openTracker('updates')}
+                  className="rounded-md bg-white/80 px-2 py-0.5 font-bold text-emerald-800 ring-1 ring-emerald-200 transition hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+                >
+                  + Daily / Weekly Update
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTracker('skills')}
+                  className="inline-flex items-center gap-1 font-bold text-emerald-700 transition hover:translate-x-0.5 dark:text-emerald-400"
+                >
+                  Open tracker <ArrowRight size={12} />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
+
+      <SkillLearningTrackerDrawer
+        open={trackerOpen}
+        initialTab={trackerInitialTab}
+        onClose={() => setTrackerOpen(false)}
+        plan={plan}
+        skills={trackerSkills}
+        tracking={tracking}
+        syncing={syncing}
+        lastSyncedAt={lastSyncedAt}
+        onSync={() => void syncProgress()}
+        onOpenSkill={openOrScrollToSkill}
+        onOpenTopic={onOpenTopic}
+        onOpenTutorial={onOpenTutorial}
+      />
     </section>
   );
 }

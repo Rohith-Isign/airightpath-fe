@@ -26,6 +26,9 @@ import type {
   LearningPlan,
   LearningTier,
   LearningTopic,
+  LearningUpdate,
+  LearningUpdateCadence,
+  LearningUpdatePayload,
   LessonContent,
   ModuleEntitlement,
   PracticeQuestion,
@@ -184,6 +187,33 @@ export const learningService = {
       if (err instanceof LearningServiceError && err.isNotFound) return null;
       throw err;
     }
+  },
+
+  /** Live per-skill learning tracker, 30-day daily activity, streak, and test history for the signed-in candidate. */
+  async getMyProgress(jobPrefix: string): Promise<AdminCandidateLearningSummary | null> {
+    try {
+      const data = await call(() =>
+        api.get<AdminCandidateLearningSummary | '' | null>(R.PROGRESS, { ...QUIET, params: { jobPrefix } }),
+      );
+      return data && typeof data === 'object' ? data : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Candidate Daily & Weekly Learning Updates (LEARN tier). */
+  updates: {
+    list: (params?: { jobPrefix?: string; cadence?: LearningUpdateCadence }) =>
+      call(() => api.get<LearningUpdate[]>(R.UPDATES, { ...QUIET, params })),
+
+    create: (payload: LearningUpdatePayload) =>
+      call(() => api.post<LearningUpdate>(R.UPDATES, payload, QUIET)),
+
+    update: (id: string, payload: LearningUpdatePayload) =>
+      call(() => api.put<LearningUpdate>(R.UPDATE_BY_ID(id), payload, QUIET)),
+
+    remove: (id: string) =>
+      call(() => api.delete<void>(R.UPDATE_BY_ID(id), QUIET)),
   },
 
   generatePlan: (jobPrefix: string, regenerate = false) =>
@@ -453,6 +483,17 @@ export const learningService = {
           params: jobPrefix ? { email, jobPrefix } : { email },
         }),
       ),
+
+    getCandidateUpdates: (email: string, jobPrefix?: string) =>
+      call(() =>
+        api.get<LearningUpdate[]>(R.ADMIN_UPDATES, {
+          ...QUIET,
+          params: jobPrefix ? { email, jobPrefix } : { email },
+        }),
+      ),
+
+    reviewUpdate: (id: string, reviewerNote: string) =>
+      call(() => api.patch<LearningUpdate>(R.ADMIN_UPDATE_REVIEW(id), { reviewerNote }, QUIET)),
 
     getSupportRequests: (email?: string) =>
       call(() => api.get<CareerSupportRequest[]>(R.ADMIN_SUPPORT, { ...QUIET, params: email ? { email } : undefined })),
