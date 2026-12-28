@@ -161,7 +161,7 @@ export function LearningChatbot({
         aria-label="Open the AI learning assistant"
       >
         <MessageCircle size={18} />
-        {canTutor ? 'Ask AI Tutor' : 'Ask AI'}
+        Ask AI
       </button>
     );
   }
@@ -177,7 +177,7 @@ export function LearningChatbot({
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text)]">
               <Bot size={16} className="text-[var(--primary)]" />
-              {activeMode === 'tutor' ? 'AI Tutor' : 'Learning assistant'}
+              Ask AI
             </p>
             <p className="truncate text-xs text-[var(--textSecondary)]">
               {activeMode === 'tutor' ? tutorTitle : `Your results · ${jobTitle ?? jobPrefix}`}
@@ -278,7 +278,7 @@ export function LearningChatbot({
               void send();
             }
           }}
-          placeholder={activeMode === 'tutor' ? 'Ask the tutor…' : 'Ask about your results…'}
+          placeholder={activeMode === 'tutor' ? 'Ask AI about this topic…' : 'Ask AI about your results…'}
           className="flex-1 resize-none rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--primary)] focus:outline-none"
         />
         <button

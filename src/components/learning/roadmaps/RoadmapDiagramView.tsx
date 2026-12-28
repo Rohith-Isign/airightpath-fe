@@ -4,14 +4,12 @@ import {
   ArrowLeft,
   Bookmark,
   BookOpen,
-  Bot,
   Check,
   CheckCircle2,
   Download,
   Flag,
   FolderKanban,
   Map as MapIcon,
-  Send,
   Share2,
   SkipForward,
   SlidersHorizontal,
@@ -30,10 +28,9 @@ import type {
   TopicQuizResult,
 } from './roadmap.types';
 import { collectRoadmapNodes, computeRoadmapStats, QUIZ_PASS_PERCENT } from './roadmapStorage';
-import { resolveSkillDetail } from './skillDetails';
 import { getSectionNodes, RoadmapSectionWorkspace } from './RoadmapSectionWorkspace';
 
-type DetailTab = 'roadmap' | 'projects' | 'tutor';
+type DetailTab = 'roadmap' | 'projects';
 
 interface RoadmapDiagramViewProps {
   roadmap: RoadmapDefinition;
@@ -318,9 +315,6 @@ export function RoadmapDiagramView({
   const [showPersonalize, setShowPersonalize] = useState(false);
   const [filterRec, setFilterRec] = useState<NodeRecommendation | 'all'>('all');
   const [isSticky, setIsSticky] = useState(false);
-  const [tutorInput, setTutorInput] = useState('');
-  const [floatingInput, setFloatingInput] = useState('');
-  const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'assistant'; text: string }[]>([]);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const flatNodes = useMemo(() => collectRoadmapNodes(roadmap), [roadmap]);
@@ -331,12 +325,6 @@ export function RoadmapDiagramView({
   }, [initialTopicId]);
 
   useEffect(() => {
-    setChatHistory([
-      {
-        role: 'assistant',
-        text: `Hi! I'm your AI Tutor for ${roadmap.title}. Ask me about any topic on this roadmap — for example, "What order should I learn this?", "Explain Git branching", or "Give me interview questions".`,
-      },
-    ]);
     setTab('roadmap');
     setFilterRec('all');
   }, [roadmap.id, roadmap.title]);
@@ -430,57 +418,6 @@ export function RoadmapDiagramView({
     showToast(`Downloaded ${roadmap.title} checklist (.md)`, 'success');
   };
 
-  const answerQuestion = (rawQ: string) => {
-    const q = rawQ.trim();
-    if (!q) return;
-    const lower = q.toLowerCase();
-    const matched = flatNodes.find((node) => lower.includes(node.title.toLowerCase()));
-    let reply = '';
-    if (matched) {
-      const detail = resolveSkillDetail({
-        id: matched.id,
-        title: matched.title,
-        detailKey: matched.detailKey,
-        sectionTitle: matched.sectionTitle,
-        roadmapTitle: roadmap.title,
-        summary: matched.summary,
-        subjectKey: matched.subjectKey,
-        topicKey: matched.topicKey,
-        linkedRoadmapId: matched.linkedRoadmapId,
-      });
-      reply = `${detail.title}: ${detail.overview[0]}\n\nKey concepts to master:\n${detail.coreConcepts
-        .slice(0, 3)
-        .map((c) => `• ${c.title}: ${c.description}`)
-        .join('\n')}\n\nTip: Click "${matched.title}" on the Roadmap tab for commands, examples, and interview Q&As.`;
-    } else if (lower.includes('first') || lower.includes('start') || lower.includes('order')) {
-      const firstThree = roadmap.sections.slice(0, 3).map((s) => s.milestone.title);
-      reply = `Start at the top of the blue spine in this order:\n${firstThree.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n\nFocus on purple-checked (Personal Recommendation) topics first, and mark each one Learning → Done as you build small examples.`;
-    } else if (lower.includes('interview')) {
-      const sample = flatNodes.slice(0, 4).map((n) => `• Explain how ${n.title} works and a real use case.`);
-      reply = `Common ${roadmap.title} interview prompts:\n${sample.join('\n')}\n\nOpen any node on the diagram to expand its dedicated Interview Questions section.`;
-    } else {
-      reply = `Great question about "${q}" in ${roadmap.title}!\n\nYou are at ${stats.completed} of ${stats.total} done (${stats.percent}%). Focus on the next pending milestone on the diagram, practice with a project from the Projects tab, and click any topic box for full guides, code examples, and interview Q&As.`;
-    }
-
-    setChatHistory((prev) => [...prev, { role: 'user', text: q }, { role: 'assistant', text: reply }]);
-  };
-
-  const handleTutorSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!tutorInput.trim()) return;
-    answerQuestion(tutorInput);
-    setTutorInput('');
-  };
-
-  const handleFloatingSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!floatingInput.trim()) return;
-    answerQuestion(floatingInput);
-    setFloatingInput('');
-    setTab('tutor');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const milestoneProgress = [
     { label: 'Getting Started', icon: <Sprout size={13} />, reached: stats.percent >= 10 },
     { label: 'Halfway', icon: <Flag size={13} />, reached: stats.percent >= 50 },
@@ -520,12 +457,6 @@ export function RoadmapDiagramView({
           openNode(null);
           onOpenRoadmap(id);
         }}
-        onAskTutor={(prompt) => {
-          openNode(null);
-          answerQuestion(prompt);
-          setTab('tutor');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
       />
     );
   }
@@ -554,7 +485,6 @@ export function RoadmapDiagramView({
                   [
                     { id: 'roadmap', label: 'Roadmap' },
                     { id: 'projects', label: 'Projects' },
-                    { id: 'tutor', label: 'AI Tutor' },
                   ] as const
                 ).map((t) => (
                   <button
@@ -655,7 +585,6 @@ export function RoadmapDiagramView({
                 [
                   { id: 'roadmap', label: 'Roadmap', icon: <MapIcon size={16} /> },
                   { id: 'projects', label: 'Projects', icon: <FolderKanban size={16} /> },
-                  { id: 'tutor', label: 'AI Tutor', icon: <Bot size={16} /> },
                 ] as const
               ).map((t) => (
                 <button
@@ -993,99 +922,7 @@ export function RoadmapDiagramView({
             </div>
           </div>
         )}
-
-        {/* AI Tutor tab */}
-        {tab === 'tutor' && (
-          <div className="bg-[var(--background)] px-6 py-8 sm:px-10">
-            <div className="mx-auto max-w-3xl space-y-4">
-              <div className="flex flex-wrap gap-2">
-                {[
-                  'What order should I learn this roadmap?',
-                  'Give me interview questions',
-                  roadmap.id === 'frontend' ? 'Explain Git branching & merging' : `Explain ${flatNodes[1]?.title ?? roadmap.title}`,
-                ].map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => answerQuestion(prompt)}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text)] shadow-subtle transition hover:border-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                  >
-                    <Sparkles size={12} className="mr-1 inline text-amber-500" />
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-
-              <div className="scrollbar-thin min-h-[300px] max-h-[460px] space-y-3 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-subtle">
-                {chatHistory.map((msg, i) => (
-                  <div
-                    key={i}
-                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
-                    <div
-                      className={`max-w-[85%] whitespace-pre-line rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
-                        msg.role === 'user'
-                          ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                          : 'border border-[var(--border)] bg-[var(--background)] text-[var(--text)]'
-                      }`}
-                    >
-                      {msg.text}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <form onSubmit={handleTutorSubmit} className="flex gap-2.5">
-                <input
-                  type="text"
-                  value={tutorInput}
-                  onChange={(e) => setTutorInput(e.target.value)}
-                  placeholder={`Ask anything about ${roadmap.title}…`}
-                  className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm text-[var(--text)] outline-none focus:border-emerald-500"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-amber-300 shadow-sm transition hover:bg-slate-800 dark:bg-amber-400 dark:text-slate-950"
-                >
-                  <Send size={15} /> Send
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
       </div>
-
-      {/* Floating bottom AI Tutor pill — portaled & centered inside the content area */}
-      {tab === 'roadmap' &&
-        !selectedNodeId &&
-        createPortal(
-          <form
-            onSubmit={handleFloatingSubmit}
-            className="fixed bottom-5 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-2 rounded-full bg-slate-950/95 px-4 py-2.5 text-white shadow-[0_12px_32px_rgba(15,23,42,0.35)] ring-1 ring-white/10 backdrop-blur-md"
-            style={{ left: 'calc(50% + var(--sidebar-width, 0px) / 2)' }}
-          >
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-bold text-[#facc15]">
-              <Sparkles size={14} /> AI Tutor
-            </span>
-            <input
-              type="text"
-              value={floatingInput}
-              onChange={(e) => setFloatingInput(e.target.value)}
-              placeholder="Have a question? Type here"
-              className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder-slate-400 outline-none"
-            />
-            {floatingInput.trim() && (
-              <button
-                type="submit"
-                aria-label="Ask AI Tutor"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#facc15] text-slate-950 transition hover:bg-[#eab308]"
-              >
-                <Send size={13} />
-              </button>
-            )}
-          </form>,
-          document.body,
-        )}
 
     </div>
   );

@@ -327,7 +327,7 @@ export function DeveloperRoadmapsHub({
                       return (
                         <div
                           key={rm.id}
-                          className="group relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 shadow-subtle transition hover:-translate-y-[1px] hover:border-emerald-400 hover:shadow-card dark:hover:border-emerald-600"
+                          className="group relative flex h-full min-h-[64px] items-center justify-between gap-2 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 shadow-subtle transition hover:-translate-y-[1px] hover:border-emerald-400 hover:shadow-card dark:hover:border-emerald-600"
                         >
                           <button
                             type="button"

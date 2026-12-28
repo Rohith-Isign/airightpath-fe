@@ -194,6 +194,16 @@ export interface LearningJob {
   planOutdated: boolean;
 }
 
+/** Every active job created by an admin, with safe status flags for the candidate Job ID dropdown. */
+export interface LearningJobCatalogItem {
+  jobPrefix: string;
+  jobTitle: string;
+  keySkills: string[];
+  attempted: boolean;
+  resultsReleased: boolean;
+  hasPlan: boolean;
+}
+
 // ── Plan, topics, lessons ───────────────────────────────────────────────────
 
 export interface LearningTopic {
@@ -483,9 +493,16 @@ export interface AdminDailyActivity {
   practiceSolved: number;
 }
 
+export type LearningExamKind =
+  | TopicTestKind
+  | 'PRACTICE_MCQ'
+  | 'PRACTICE_CODING'
+  | 'REASSESSMENT'
+  | 'COMMUNICATION';
+
 export interface AdminTestAttempt {
   testId: string;
-  kind: TopicTestKind;
+  kind: LearningExamKind;
   topicTitle: string;
   skillName: string;
   score?: number | null;
@@ -493,6 +510,20 @@ export interface AdminTestAttempt {
   totalQuestions: number;
   passed?: boolean | null;
   submittedAt?: string | null;
+}
+
+export interface AdminTopicProgress {
+  topicId: string;
+  skillName: string;
+  stage: 'FOUNDATION' | 'INTERMEDIATE' | 'ADVANCED';
+  title: string;
+  status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+  baselineScore?: number | null;
+  bestTestScore?: number | null;
+  latestRetestScore?: number | null;
+  attemptsCount: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
 }
 
 export interface AdminCandidateLearningSummary {
@@ -513,8 +544,42 @@ export interface AdminCandidateLearningSummary {
   currentStreakDays: number;
   requiredSkills: string[];
   skills: AdminSkillProgress[];
+  topics?: AdminTopicProgress[];
   dailyActivity: AdminDailyActivity[];
   recentTests: AdminTestAttempt[];
+}
+
+// ── Daily and Weekly Learning Updates ───────────────────────────────────────
+
+export type LearningUpdateCadence = 'DAILY' | 'WEEKLY';
+
+export interface LearningUpdate {
+  id: string;
+  candidateEmail: string;
+  jobPrefix?: string | null;
+  cadence: LearningUpdateCadence;
+  periodDate: string;
+  topicsCovered: string;
+  challenges?: string | null;
+  nextSteps: string;
+  hoursSpent?: number | null;
+  confidenceLevel?: number | null;
+  reviewerNote?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearningUpdatePayload {
+  cadence: LearningUpdateCadence;
+  jobPrefix?: string | null;
+  periodDate: string;
+  topicsCovered: string;
+  challenges?: string | null;
+  nextSteps: string;
+  hoursSpent?: number | null;
+  confidenceLevel?: number | null;
 }
 
 /** Display helpers shared by Learn, Grow, Career and the admin dialog. */

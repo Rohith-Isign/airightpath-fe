@@ -56,7 +56,7 @@ const FEATURES: { icon: typeof BookOpen; title: string; text: string }[] = [
   {
     icon: MessageCircle,
     title: 'AI tutor on this topic',
-    text: 'Stuck? "Ask AI Tutor" answers about exactly this lesson.',
+    text: 'Stuck? "Ask AI" answers about exactly this lesson.',
   },
   { icon: Dumbbell, title: 'Practise until it sticks', text: 'Questions mark themselves, so you know straight away.' },
   { icon: TrendingUp, title: 'Your roadmap moves', text: 'Pass the topic test and this step is ticked off.' },

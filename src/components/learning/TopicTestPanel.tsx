@@ -344,20 +344,35 @@ export function TestRunner({
                       onClick={() => setAnswers((a) => ({ ...a, [q.id]: idx }))}
                       className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
                         isRight
-                          ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
+                          ? 'border-2 border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
                           : isWrongChoice
-                            ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40'
+                            ? 'border-2 border-rose-500 bg-rose-50 dark:bg-rose-950/40'
                             : isChosen
-                              ? 'border-[var(--primary)] bg-[var(--primary)]/10'
-                              : 'border-[var(--border)] hover:bg-[var(--surfaceHover)]'
+                              ? 'border-2 border-emerald-600 bg-emerald-50/70 shadow-sm dark:border-emerald-500 dark:bg-emerald-950/35'
+                              : 'border-[var(--border)] hover:border-emerald-300 hover:bg-[var(--surfaceHover)]'
                       }`}
                     >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold transition ${
+                          isRight || (isChosen && !done)
+                            ? 'bg-[#04AA6D] text-white'
+                            : isWrongChoice
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
                         {String.fromCharCode(65 + idx)}
                       </span>
-                      <span className="flex-1 leading-snug text-[var(--text)]">{option}</span>
-                      {isRight && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
-                      {isWrongChoice && <XCircle className="h-4 w-4 shrink-0 text-rose-600" />}
+                      <span className={`flex-1 leading-snug text-[var(--text)] ${isChosen && !done ? 'font-semibold' : ''}`}>
+                        {option}
+                      </span>
+                      {(isRight || (isChosen && !done)) && (
+                        <CheckCircle2
+                          className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                          aria-label={isRight ? 'Correct answer' : 'Selected'}
+                        />
+                      )}
+                      {isWrongChoice && <XCircle className="h-5 w-5 shrink-0 text-rose-600" aria-label="Incorrect answer" />}
                     </button>
                   );
                 })}
@@ -377,7 +392,7 @@ export function TestRunner({
       </ol>
 
       {!done && (
-        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-3.5 shadow-md backdrop-blur-sm">
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-lg dark:border-slate-700 dark:bg-slate-900 sm:pr-44">
           <span className="text-sm font-semibold text-[var(--textSecondary)] tabular-nums">
             {answered} of {test.questions.length} answered
           </span>

@@ -419,21 +419,23 @@ function TopicCard({
         </ul>
       )}
 
-      <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4 mt-4">
-        <button
-          type="button"
-          onClick={onLearn}
-          className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
-        >
-          <BookOpen size={14} /> {done ? 'Review Lesson' : started ? 'Continue Lesson' : 'Learn Topic'}
-        </button>
-        <button
-          type="button"
-          onClick={onMcq}
-          className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-        >
-          <ClipboardCheck size={14} /> {done ? 'Retake MCQ' : 'MCQ Exam'}
-        </button>
+      <div className="mt-auto pt-4">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4">
+          <button
+            type="button"
+            onClick={onLearn}
+            className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+          >
+            <BookOpen size={14} /> {done ? 'Review Lesson' : started ? 'Continue Lesson' : 'Learn Topic'}
+          </button>
+          <button
+            type="button"
+            onClick={onMcq}
+            className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+          >
+            <ClipboardCheck size={14} /> {done ? 'Retake MCQ' : 'MCQ Exam'}
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -484,21 +486,23 @@ function ChapterTopicCard({
         <p className="mt-1.5 text-sm leading-relaxed text-[var(--textSecondary)]">Covers: {chapter.focus}</p>
       )}
 
-      <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4 mt-4">
-        <button
-          type="button"
-          onClick={onExplain}
-          className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
-        >
-          <BookOpen size={14} /> Explanation
-        </button>
-        <button
-          type="button"
-          onClick={onPractice}
-          className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-        >
-          <ClipboardCheck size={14} /> {hasCoding ? 'MCQ & Coding' : 'MCQ Exam'}
-        </button>
+      <div className="mt-auto pt-4">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4">
+          <button
+            type="button"
+            onClick={onExplain}
+            className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+          >
+            <BookOpen size={14} /> Explanation
+          </button>
+          <button
+            type="button"
+            onClick={onPractice}
+            className="inline-flex flex-1 min-w-[115px] items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+          >
+            <ClipboardCheck size={14} /> {hasCoding ? 'MCQ & Coding' : 'MCQ Exam'}
+          </button>
+        </div>
       </div>
     </article>
   );

@@ -16,7 +16,6 @@ import {
   HelpCircle,
   Map as MapIcon,
   NotebookPen,
-  Sparkles,
   XCircle,
 } from 'lucide-react';
 import { BackBar } from '@/components/learning/BackBar';
@@ -100,7 +99,7 @@ export function RoadmapSectionWorkspace({
   onSaveNote,
   onOpenTutorial,
   onOpenRoadmap,
-  onAskTutor,
+  onAskTutor: _onAskTutor,
 }: RoadmapSectionWorkspaceProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLElement>(null);
@@ -422,7 +421,7 @@ export function RoadmapSectionWorkspace({
               {tab === 'lesson' && (
                 <div className="space-y-6">
                   {/* Optional shortcut actions */}
-                  {(detail.subjectKey && onOpenTutorial) || (detail.linkedRoadmapId && onOpenRoadmap) || onAskTutor ? (
+                  {(detail.subjectKey && onOpenTutorial) || (detail.linkedRoadmapId && onOpenRoadmap) ? (
                     <div className="flex flex-wrap gap-2">
                       {detail.subjectKey && onOpenTutorial && (
                         <button
@@ -440,15 +439,6 @@ export function RoadmapSectionWorkspace({
                           className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
                         >
                           <MapIcon size={14} /> Open Dedicated Roadmap
-                        </button>
-                      )}
-                      {onAskTutor && (
-                        <button
-                          type="button"
-                          onClick={() => onAskTutor(`Explain ${detail.title} clearly with a practical example.`)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-amber-300 transition hover:bg-slate-800"
-                        >
-                          <Sparkles size={14} /> Ask AI Tutor
                         </button>
                       )}
                     </div>
@@ -617,33 +607,35 @@ export function RoadmapSectionWorkspace({
                     </section>
                   )}
 
-                  {/* Free Resources */}
-                  <section className="space-y-2.5">
-                    <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--textSecondary)]">
-                      Free Resources
-                    </h2>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {detail.resources.map((res) => (
-                        <a
-                          key={res.url}
-                          href={res.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="group flex items-start justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 transition hover:border-emerald-400"
-                        >
-                          <div className="min-w-0">
-                            <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                              {res.type}
-                            </span>
-                            <p className="mt-0.5 text-sm font-semibold text-[var(--text)] group-hover:text-emerald-700">
-                              {res.title}
-                            </p>
-                          </div>
-                          <ExternalLink size={14} className="mt-1 shrink-0 text-[var(--textSecondary)]" />
-                        </a>
-                      ))}
-                    </div>
-                  </section>
+                  {/* Official Documentation (only curated direct docs; no Google searches) */}
+                  {detail.resources.length > 0 && (
+                    <section className="space-y-2.5">
+                      <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--textSecondary)]">
+                        Official Documentation
+                      </h2>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {detail.resources.map((res) => (
+                          <a
+                            key={res.url}
+                            href={res.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group flex h-full items-start justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 transition hover:border-emerald-400"
+                          >
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                                {res.type}
+                              </span>
+                              <p className="mt-0.5 text-sm font-semibold text-[var(--text)] group-hover:text-emerald-700">
+                                {res.title}
+                              </p>
+                            </div>
+                            <ExternalLink size={14} className="mt-1 shrink-0 text-[var(--textSecondary)]" />
+                          </a>
+                        ))}
+                      </div>
+                    </section>
+                  )}
 
                   {/* Bottom Step CTA */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500/35 bg-gradient-to-r from-emerald-50 to-teal-50/40 p-5 dark:from-emerald-950/35 dark:to-teal-950/20">

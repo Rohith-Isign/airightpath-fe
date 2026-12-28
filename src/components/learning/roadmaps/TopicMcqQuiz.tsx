@@ -290,12 +290,16 @@ export function TopicMcqQuiz({
                       >
                         {OPTION_LETTERS[optIdx] ?? optIdx + 1}
                       </span>
-                      <span className="flex-1 leading-snug">{opt}</span>
-                      {submitted && rightOption && (
-                        <CheckCircle2 size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span className={`flex-1 leading-snug ${selected && !submitted ? 'font-semibold' : ''}`}>{opt}</span>
+                      {((submitted && rightOption) || (!submitted && selected)) && (
+                        <CheckCircle2
+                          size={18}
+                          className="shrink-0 text-emerald-600 dark:text-emerald-400"
+                          aria-label={submitted ? 'Correct answer' : 'Selected'}
+                        />
                       )}
                       {submitted && selected && !rightOption && (
-                        <XCircle size={16} className="shrink-0 text-rose-600 dark:text-rose-400" />
+                        <XCircle size={18} className="shrink-0 text-rose-600 dark:text-rose-400" aria-label="Incorrect answer" />
                       )}
                     </button>
                   );

@@ -18,7 +18,6 @@ import {
   Lock,
   Map as MapIcon,
   SkipForward,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useMemo } from 'react';
@@ -90,7 +89,7 @@ export function SkillDetailDrawer({
   onClose,
   onOpenTutorial,
   onOpenRoadmap,
-  onAskTutor,
+  onAskTutor: _onAskTutor,
   onPrev,
   onNext,
   prevTitle,
@@ -146,8 +145,7 @@ export function SkillDetailDrawer({
 
   const hasActions =
     (detail.subjectKey && onOpenTutorial) ||
-    (detail.linkedRoadmapId && onOpenRoadmap) ||
-    Boolean(onAskTutor);
+    (detail.linkedRoadmapId && onOpenRoadmap);
 
   // Portal to document.body so the drawer always sits ABOVE the fixed Navbar and Sidebar.
   return createPortal(
@@ -336,19 +334,6 @@ export function SkillDetailDrawer({
                 >
                   <MapIcon size={15} />
                   <span>Open Roadmap</span>
-                </button>
-              )}
-              {onAskTutor && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onAskTutor(`Explain ${detail.title} clearly with a beginner-friendly example.`);
-                    onClose();
-                  }}
-                  className="inline-flex flex-1 min-w-[125px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-[13px] font-semibold text-amber-300 shadow-sm transition hover:bg-slate-800 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300"
-                >
-                  <Sparkles size={15} />
-                  <span>Ask AI Tutor</span>
                 </button>
               )}
             </div>
@@ -544,40 +529,66 @@ export function SkillDetailDrawer({
             </section>
           )}
 
-          {/* Free learning resources */}
-          <section className="space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--textSecondary)]">
-              Free Resources
-            </h3>
-            <ul className="space-y-2">
-              {detail.resources.map((res) => (
-                <li key={res.url}>
-                  <a
-                    href={res.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="group flex items-start justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 shadow-subtle transition hover:border-emerald-400 hover:shadow-card"
-                  >
-                    <div className="min-w-0">
-                      <span className="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        {res.type}
-                      </span>
-                      <p className="mt-1.5 text-sm font-semibold text-[var(--text)] group-hover:text-emerald-700 dark:group-hover:text-emerald-400">
-                        {res.title}
-                      </p>
-                      {res.description && (
-                        <p className="mt-0.5 text-xs text-[var(--textSecondary)]">{res.description}</p>
-                      )}
-                    </div>
-                    <ExternalLink
-                      size={15}
-                      className="mt-1 shrink-0 text-[var(--textSecondary)] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-emerald-600"
-                    />
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {/* Free learning resources (only curated official docs; no Google searches) */}
+          {detail.resources.length > 0 ? (
+            <section className="space-y-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--textSecondary)]">
+                Official Documentation
+              </h3>
+              <ul className="space-y-2">
+                {detail.resources.map((res) => (
+                  <li key={res.url}>
+                    <a
+                      href={res.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group flex items-start justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 shadow-subtle transition hover:border-emerald-400 hover:shadow-card"
+                    >
+                      <div className="min-w-0">
+                        <span className="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          {res.type}
+                        </span>
+                        <p className="mt-1.5 text-sm font-semibold text-[var(--text)] group-hover:text-emerald-700 dark:group-hover:text-emerald-400">
+                          {res.title}
+                        </p>
+                        {res.description && (
+                          <p className="mt-0.5 text-xs text-[var(--textSecondary)]">{res.description}</p>
+                        )}
+                      </div>
+                      <ExternalLink
+                        size={15}
+                        className="mt-1 shrink-0 text-[var(--textSecondary)] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-emerald-600"
+                      />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : (
+            detail.subjectKey &&
+            onOpenTutorial && (
+              <section className="space-y-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--textSecondary)]">
+                  Keep Learning in RightPath
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onOpenTutorial(detail.subjectKey!, detail.topicKey)}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 text-left shadow-subtle transition hover:border-emerald-400"
+                >
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                      In-App Tutorial
+                    </span>
+                    <p className="mt-0.5 text-sm font-semibold text-[var(--text)]">
+                      Open Interactive Guide &amp; Examples
+                    </p>
+                  </div>
+                  <ArrowRight size={15} className="shrink-0 text-emerald-600" />
+                </button>
+              </section>
+            )
+          )}
 
           {/* Complete topic CTA → MCQ Exam */}
           <section className="rounded-2xl border-2 border-emerald-500/35 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-teal-50/40 p-5 shadow-sm dark:from-emerald-950/40 dark:to-teal-950/20">
