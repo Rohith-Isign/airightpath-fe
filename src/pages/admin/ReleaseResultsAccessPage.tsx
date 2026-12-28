@@ -50,10 +50,7 @@ const PLAN_META: { key: 'learn' | 'grow' | 'career'; field: PlanField; label: st
 
 function extractCandidateName(app: JobApplicationDTO, fallbackEmail: string): string {
   const full = [app.firstName, app.lastName].filter(Boolean).join(' ').trim();
-  if (full) return full;
-  const userFull = [app.user?.firstName, app.user?.lastName].filter(Boolean).join(' ').trim();
-  if (userFull) return userFull;
-  return fallbackEmail.split('@')[0] ?? fallbackEmail;
+  return full || fallbackEmail.split('@')[0] || fallbackEmail;
 }
 
 function hasAnyResultReleased(row: CandidateJobAccessRow | null): boolean {

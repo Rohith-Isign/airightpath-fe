@@ -8,7 +8,6 @@ import {
   ArrowRight,
   Map as MapIcon,
   MessageCircle,
-  Mic,
   RefreshCw,
   Sparkles,
   Target,
@@ -35,7 +34,6 @@ import { MenuLink } from '@/components/learning/SkillTutorial';
 import type { SubjectView } from '@/types/practice.types';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
-import { SpeakWithAIPanel } from '@/components/learning/SpeakWithAIPanel';
 import { ConnectMentorPanel } from '@/components/learning/ConnectMentorPanel';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
