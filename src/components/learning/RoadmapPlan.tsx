@@ -656,6 +656,22 @@ function JobSkillsOverview({
                 </div>
               </button>
 
+              {/* One-line skill track: where you are · done · remaining */}
+              <div className="space-y-1.5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-emerald-200/70 dark:bg-emerald-900/70">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all duration-700 dark:bg-emerald-400"
+                    style={{ width: `${combinedTotals.pct}%` }}
+                  />
+                </div>
+                <p className="truncate text-[10.5px] font-semibold text-[var(--textSecondary)] tabular-nums">
+                  <span className="text-emerald-700 dark:text-emerald-400">{combinedTotals.doneItems} done</span>
+                  {' · '}
+                  <span>{Math.max(0, combinedTotals.totalItems - combinedTotals.doneItems)} left</span>
+                  {combinedTotals.focus ? ` · At: ${combinedTotals.focus.name}` : ' · Complete'}
+                </p>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/60 pt-2 text-[11px] dark:border-emerald-900/50">
                 <button
                   type="button"

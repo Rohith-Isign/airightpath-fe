@@ -567,12 +567,14 @@ export function CandidateLearningTracker({ email }: { email: string }) {
         )}
       </section>
 
-      {/* Recent Submitted Tests */}
+      {/* Recent Submitted Exams & Assessments (ALL Learning exam types) */}
       {current.recentTests.length > 0 && (
         <section className="space-y-2.5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Recent MCQ Assessments</h3>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            All Learning Exams &amp; Assessments ({current.recentTests.length})
+          </h3>
           <ul className="space-y-2">
-            {current.recentTests.slice(0, 15).map((t) => (
+            {current.recentTests.slice(0, 25).map((t) => (
               <li
                 key={t.testId}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900"
@@ -580,13 +582,15 @@ export function CandidateLearningTracker({ email }: { email: string }) {
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{t.topicTitle}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {t.skillName} · {t.kind}
+                    {t.skillName} · {t.kind.replace(/_/g, ' ')}
                     {t.submittedAt ? ` · ${formatDateTime(t.submittedAt)}` : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold text-slate-900 tabular-nums dark:text-white">
-                    {t.score ?? 0}% ({t.correctCount ?? 0}/{t.totalQuestions})
+                    {t.correctCount != null
+                      ? `${t.score ?? 0}% (${t.correctCount}/${t.totalQuestions})`
+                      : `${t.score ?? 0}%`}
                   </span>
                   {t.passed ? (
                     <Badge variant="success" size="sm">

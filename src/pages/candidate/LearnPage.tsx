@@ -39,6 +39,7 @@ import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import type { SkillLink } from '@/types/practice.types';
 import {
+  type LearningJobCatalogItem,
   type LearningModuleTab,
   type LearningPlan,
   type LearningTopic,
@@ -110,8 +111,13 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
           ? sectionParam
           : null;
 
-  // 1. Who am I, what can I use, which jobs have results.
+  // 1. Who am I, what can I use, which jobs have results, and every active admin-created Job ID.
   const dash = useCachedLoad('learn:dashboard', learningService.getDashboard);
+  const catalogLoad = useCachedLoad<LearningJobCatalogItem[]>(
+    'learn:job-catalog',
+    learningService.getJobCatalog,
+    60_000,
+  );
   // The skill map is requested together with the dashboard, not after it.
   useEffect(() => {
     if (searchParams.get('section') !== 'roadmap') {
@@ -123,6 +129,30 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const dashboard = dash.data;
   const access = dashboard?.access;
   const jobs = useMemo(() => dashboard?.jobs ?? [], [dashboard]);
+  /** Unified dropdown list: every active admin-created Job ID (with safe fallback to released jobs). */
+  const jobOptions = useMemo<LearningJobCatalogItem[]>(() => {
+    const map = new Map<string, LearningJobCatalogItem>();
+    for (const item of catalogLoad.data ?? []) {
+      map.set(item.jobPrefix, item);
+    }
+    for (const j of jobs) {
+      const existing = map.get(j.jobPrefix);
+      map.set(j.jobPrefix, {
+        jobPrefix: j.jobPrefix,
+        jobTitle: j.jobTitle,
+        keySkills: existing?.keySkills ?? [],
+        attempted: true,
+        resultsReleased: true,
+        hasPlan: j.hasPlan,
+      });
+    }
+    return Array.from(map.values());
+  }, [catalogLoad.data, jobs]);
+  const selectedDropdownPrefix = requestedJob || jobs[0]?.jobPrefix || jobOptions[0]?.jobPrefix || null;
+  const selectedCatalogJob = useMemo(
+    () => (selectedDropdownPrefix ? jobOptions.find((j) => j.jobPrefix === selectedDropdownPrefix) ?? null : null),
+    [jobOptions, selectedDropdownPrefix],
+  );
   const requestedJobAllowed = useMemo(
     () => !requestedJob || jobs.some((j) => j.jobPrefix === requestedJob),
     [jobs, requestedJob],
@@ -341,24 +371,77 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
           {learnSection === 'skills' ? (
             <JobReadySkills />
           ) : jobs.length === 0 || !requestedJobAllowed || !jobPrefix ? (
-            <EmptyState
-              icon={<Lock size={44} />}
-              title={
-                requestedJob && !requestedJobAllowed
-                  ? `Access not enabled for ${requestedJob}`
-                  : awaitingRelease > 0
-                    ? 'Waiting for administrator approval'
-                    : 'No released results yet'
-              }
-              description={
-                requestedJob && !requestedJobAllowed
-                  ? 'Your administrator has not released results or learning access for this job ID yet. Once access is granted, your results and roadmap will appear here.'
-                  : awaitingRelease > 0
-                    ? `You have ${awaitingRelease} job${awaitingRelease === 1 ? '' : 's'} awaiting release by your administrator. Results and your personal roadmap stay hidden until access is allowed.`
-                    : 'Once an administrator releases your assessment or interview results for a job ID, they will appear here so you can build your roadmap.'
-              }
-              action={{ label: 'View my results', onClick: () => navigate(ROUTES.CANDIDATE.RESULTS) }}
-            />
+            <div className="space-y-5">
+              {jobOptions.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--textSecondary)]">
+                      My Interview Roadmap
+                    </p>
+                    <p className="text-sm font-semibold text-[var(--text)]">
+                      Select any Job ID created by admin to check status and its required skills
+                    </p>
+                  </div>
+                  <JobIdDropdown
+                    options={jobOptions}
+                    value={selectedDropdownPrefix ?? ''}
+                    onChange={(prefix) =>
+                      setSearchParams(new URLSearchParams({ jobPrefix: prefix, section: 'roadmap' }))
+                    }
+                  />
+                </div>
+              )}
+
+              <EmptyState
+                icon={<Lock size={44} />}
+                title={
+                  selectedCatalogJob?.attempted && !selectedCatalogJob.resultsReleased
+                    ? `Awaiting admin approval for ${selectedCatalogJob.jobPrefix}`
+                    : selectedCatalogJob && !selectedCatalogJob.attempted
+                      ? `Not attempted yet: ${selectedCatalogJob.jobPrefix}`
+                      : requestedJob && !requestedJobAllowed
+                        ? `Access not enabled for ${requestedJob}`
+                        : awaitingRelease > 0
+                          ? 'Waiting for administrator approval'
+                          : 'No released results yet'
+                }
+                description={
+                  selectedCatalogJob?.attempted && !selectedCatalogJob.resultsReleased
+                    ? `You have attempted "${selectedCatalogJob.jobTitle}", and your results stay hidden until your administrator releases access. Once released, you can build your roadmap using its required skills.`
+                    : selectedCatalogJob && !selectedCatalogJob.attempted
+                      ? `Complete the assessment/interview for "${selectedCatalogJob.jobTitle}" and wait for administrator release to unlock your personalized skill-gap roadmap.`
+                      : requestedJob && !requestedJobAllowed
+                        ? 'Your administrator has not released results or learning access for this job ID yet. Once access is granted, your results and roadmap will appear here.'
+                        : awaitingRelease > 0
+                          ? `You have ${awaitingRelease} job${awaitingRelease === 1 ? '' : 's'} awaiting release by your administrator. Results and your personal roadmap stay hidden until access is allowed.`
+                          : 'Once an administrator releases your assessment or interview results for a job ID, they will appear here so you can build your roadmap.'
+                }
+                action={{ label: 'View my results', onClick: () => navigate(ROUTES.CANDIDATE.RESULTS) }}
+              />
+
+              {selectedCatalogJob && selectedCatalogJob.keySkills.length > 0 && (
+                <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+                  <h3 className="text-sm font-bold text-[var(--text)]">
+                    Required Skills Configured for {selectedCatalogJob.jobPrefix} · {selectedCatalogJob.jobTitle}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
+                    Start preparing these skills in Job-ready skills while waiting for your released results.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {selectedCatalogJob.keySkills.map((sk) => (
+                      <button
+                        key={sk}
+                        type="button"
+                        onClick={() => openSection('skills')}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                      >
+                        {sk} →
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
           ) : !job.data ? (
             job.error ? (
               <div className="rounded-lg border border-[var(--error)] p-3 text-sm text-[var(--error)]" role="alert">
@@ -375,6 +458,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
           ) : (
             <Roadmap
               jobs={jobs}
+              jobOptions={jobOptions}
               jobPrefix={jobPrefix!}
               onJob={(prefix) =>
                 setSearchParams(
@@ -681,8 +765,48 @@ function PlanModuleBody({
 }
 
 /** "My interview roadmap": the plan built from released results for one job. */
+function JobIdDropdown({
+  options,
+  value,
+  onChange,
+}: {
+  options: LearningJobCatalogItem[];
+  value: string;
+  onChange: (prefix: string) => void;
+}) {
+  return (
+    <label className="inline-flex max-w-full items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-sm">
+      <span className="shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
+        Job ID
+      </span>
+      <select
+        aria-label="Select job ID"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="min-w-[200px] max-w-[360px] bg-transparent pr-1 text-sm font-semibold text-[var(--text)] outline-none"
+      >
+        {options.map((j) => {
+          const status = j.hasPlan
+            ? 'Roadmap saved'
+            : j.resultsReleased
+              ? 'Results released'
+              : j.attempted
+                ? 'Awaiting approval'
+                : 'Not attempted';
+          return (
+            <option key={j.jobPrefix} value={j.jobPrefix}>
+              {j.jobPrefix} · {j.jobTitle} ({status})
+            </option>
+          );
+        })}
+      </select>
+    </label>
+  );
+}
+
 function Roadmap({
-  jobs,
+  jobs: _jobs,
+  jobOptions,
   jobPrefix,
   onJob,
   plan,
@@ -700,6 +824,7 @@ function Roadmap({
   onStatusChange,
 }: {
   jobs: { jobPrefix: string; jobTitle: string }[];
+  jobOptions: LearningJobCatalogItem[];
   jobPrefix: string;
   onJob: (prefix: string) => void;
   plan: LearningPlan | null;
@@ -761,20 +886,10 @@ function Roadmap({
     }
   };
 
+  void _jobs;
   const jobPicker =
-    jobs.length > 1 ? (
-      <select
-        aria-label="Job"
-        value={jobPrefix}
-        onChange={(e) => onJob(e.target.value)}
-        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
-      >
-        {jobs.map((j) => (
-          <option key={j.jobPrefix} value={j.jobPrefix}>
-            {j.jobTitle}
-          </option>
-        ))}
-      </select>
+    jobOptions.length >= 1 ? (
+      <JobIdDropdown options={jobOptions} value={jobPrefix} onChange={onJob} />
     ) : null;
 
   return (

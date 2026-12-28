@@ -23,6 +23,7 @@ import type {
   LearnChatMessage,
   LearningDashboard,
   LearningJob,
+  LearningJobCatalogItem,
   LearningPlan,
   LearningTier,
   LearningTopic,
@@ -175,6 +176,15 @@ export const learningService = {
   getDashboard: () => call(() => api.get<LearningDashboard>(R.DASHBOARD, QUIET)),
 
   getJobs: () => call(() => api.get<LearningJob[]>(R.JOBS, QUIET)),
+
+  /** All active admin-created Job IDs (safe metadata + status flags) for the roadmap dropdown. */
+  async getJobCatalog(): Promise<LearningJobCatalogItem[]> {
+    try {
+      return await call(() => api.get<LearningJobCatalogItem[]>(R.JOB_CATALOG, QUIET));
+    } catch {
+      return [];
+    }
+  },
 
   getSkillGaps: (jobPrefix: string) =>
     call(() => api.get<SkillGapReport>(R.SKILL_GAPS, { ...QUIET, params: { jobPrefix } })),

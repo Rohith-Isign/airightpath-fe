@@ -2,19 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity,
+  ArrowLeft,
   ArrowRight,
   Award,
-  BookOpen,
   CalendarDays,
   CheckCircle2,
   Circle,
   CircleDot,
   ClipboardList,
   Clock,
-  Flame,
   History,
   NotebookPen,
-  RefreshCw,
   Sparkles,
   Target,
   TrendingUp,
@@ -58,6 +56,54 @@ export interface TrackerSkillSnapshot {
 
 type TrackerTab = 'skills' | 'topics' | 'updates' | 'daily' | 'tests';
 type TopicFilter = 'ALL' | 'COMPLETED' | 'IN_PROGRESS' | 'NOT_STARTED';
+type ExamFilter = 'ALL' | 'ROADMAP' | 'SYLLABUS' | 'REASSESSMENT' | 'COMMUNICATION';
+
+function examKindMeta(kind: string): { label: string; cls: string; group: ExamFilter } {
+  switch (kind) {
+    case 'RETEST':
+      return {
+        label: 'Re-test',
+        cls: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300',
+        group: 'ROADMAP',
+      };
+    case 'FINAL':
+      return {
+        label: 'Final Exam',
+        cls: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300',
+        group: 'ROADMAP',
+      };
+    case 'PRACTICE_MCQ':
+      return {
+        label: 'Syllabus MCQ',
+        cls: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
+        group: 'SYLLABUS',
+      };
+    case 'PRACTICE_CODING':
+      return {
+        label: 'Coding Exam',
+        cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+        group: 'SYLLABUS',
+      };
+    case 'REASSESSMENT':
+      return {
+        label: 'Reassessment',
+        cls: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300',
+        group: 'REASSESSMENT',
+      };
+    case 'COMMUNICATION':
+      return {
+        label: 'Communication',
+        cls: 'bg-pink-100 text-pink-800 dark:bg-pink-950 dark:text-pink-300',
+        group: 'COMMUNICATION',
+      };
+    default:
+      return {
+        label: 'Topic Test',
+        cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+        group: 'ROADMAP',
+      };
+  }
+}
 
 interface SkillLearningTrackerDrawerProps {
   open: boolean;
@@ -174,7 +220,7 @@ export function SkillLearningTrackerDrawer({
   plan,
   skills,
   tracking,
-  syncing,
+  syncing: _syncing,
   lastSyncedAt,
   onSync,
   onOpenSkill,
@@ -184,6 +230,7 @@ export function SkillLearningTrackerDrawer({
   const [tab, setTab] = useState<TrackerTab>(initialTab);
   const [topicFilter, setTopicFilter] = useState<TopicFilter>('ALL');
   const [skillFilter, setSkillFilter] = useState<string>('ALL');
+  const [examFilter, setExamFilter] = useState<ExamFilter>('ALL');
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -324,9 +371,12 @@ export function SkillLearningTrackerDrawer({
         totalQuestions: t.totalQuestions,
         passed: Boolean(t.passed ?? (t.score ?? 0) >= 70),
         submittedAt: t.submittedAt,
-        topicId: plan.topics.find(
-          (tp) => tp.title === t.topicTitle && tp.skillName.toLowerCase() === t.skillName.toLowerCase(),
-        )?.id,
+        topicId:
+          t.kind === 'TOPIC' || t.kind === 'RETEST'
+            ? plan.topics.find(
+                (tp) => tp.title === t.topicTitle && tp.skillName.toLowerCase() === t.skillName.toLowerCase(),
+              )?.id
+            : undefined,
       }));
     }
     return plan.topics
@@ -374,122 +424,86 @@ export function SkillLearningTrackerDrawer({
       {/* Solid Opaque Top Header */}
       <header className="shrink-0 border-b border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                <Activity size={11} /> Live Skill Tracker
-              </span>
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {plan.jobPrefix}
-                {lastSyncedAt ? ` · Synced ${lastSyncedAt}` : ''}
-              </span>
-            </div>
-            <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
-              Learning Progress &amp; Mastery
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {plan.jobTitle ?? 'Personalized Job Roadmap'} · Shared live with your administrator as you complete topics &amp; tests
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={onSync}
-              disabled={syncing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-400"
-            >
-              <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
-              {syncing ? 'Syncing…' : 'Sync Progress'}
-            </button>
+          <div className="flex min-w-0 items-center gap-3.5">
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close learning tracker"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-300"
             >
-              <X size={15} /> Close
+              <ArrowLeft size={14} /> Back
             </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                  <Activity size={11} /> Live Skill Tracker
+                </span>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {plan.jobPrefix}
+                  {lastSyncedAt ? ` · Updated ${lastSyncedAt}` : ''}
+                </span>
+              </div>
+              <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
+                Learning Progress &amp; Mastery
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {plan.jobTitle ?? 'Personalized Job Roadmap'} · Shared live with your administrator as you complete topics &amp; tests
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close learning tracker"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+          >
+            <X size={15} /> Close
+          </button>
         </div>
       </header>
 
       {/* Independently Scrollable Full-Screen Body */}
       <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-7xl space-y-6 px-5 py-6 sm:px-8">
-          {/* Hero Grid: Readiness Summary + 4 Solid KPI Cards */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.45fr_1fr]">
-            <div className="flex flex-col gap-5 rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center dark:border-emerald-900/70 dark:bg-slate-900">
-              <CircularRing
-                percent={stats.combinedPercent}
-                size={108}
-                stroke={9}
-                label="Mastery"
-              />
-              <div className="min-w-0 flex-1 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                    <Sparkles size={14} /> Smart Next Step
-                  </p>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    <Clock size={12} /> {formatDuration(stats.remainingMinutes)}
+          {/* Full-width Readiness Summary */}
+          <div className="flex flex-col gap-5 rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center dark:border-emerald-900/70 dark:bg-slate-900">
+            <CircularRing
+              percent={stats.combinedPercent}
+              size={108}
+              stroke={9}
+              label="Mastery"
+            />
+            <div className="min-w-0 flex-1 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  <Sparkles size={14} /> Smart Next Step
+                </p>
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <Clock size={12} /> {formatDuration(stats.remainingMinutes)}
+                </span>
+              </div>
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200">{coachingLine}</p>
+
+              <div className="pt-1">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-500 dark:text-slate-400">
+                    Today’s Goal: 1 topic, 1 test, or 5 practice questions
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      stats.dailyGoalDone ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    {stats.dailyGoalDone ? 'Goal Complete ✓' : `${stats.dailyGoalPct}%`}
                   </span>
                 </div>
-                <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200">{coachingLine}</p>
-
-                <div className="pt-1">
-                  <div className="mb-1.5 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-500 dark:text-slate-400">
-                      Today’s Goal: 1 topic, 1 test, or 5 practice questions
-                    </span>
-                    <span
-                      className={`font-bold ${
-                        stats.dailyGoalDone ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
-                      }`}
-                    >
-                      {stats.dailyGoalDone ? 'Goal Complete ✓' : `${stats.dailyGoalPct}%`}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                    <div
-                      className="h-full rounded-full bg-emerald-600 transition-all duration-500"
-                      style={{ width: `${stats.dailyGoalPct}%` }}
-                    />
-                  </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all duration-500"
+                    style={{ width: `${stats.dailyGoalPct}%` }}
+                  />
                 </div>
               </div>
-            </div>
-
-            {/* 4 Solid KPI Cards */}
-            <div className="grid grid-cols-2 gap-3">
-              <KpiTile
-                icon={<BookOpen size={16} className="text-emerald-600 dark:text-emerald-400" />}
-                label="Topics Done"
-                value={`${stats.roadmapDone}/${stats.roadmapTotal}`}
-                hint={
-                  stats.chaptersTotal > 0
-                    ? `+${stats.chaptersMastered}/${stats.chaptersTotal} syllabus chapters`
-                    : `${stats.masteredSkills}/${skills.length} skills completed`
-                }
-              />
-              <KpiTile
-                icon={<Award size={16} className="text-amber-600 dark:text-amber-400" />}
-                label="Avg Test Score"
-                value={stats.avgTest != null ? `${stats.avgTest}%` : '—'}
-                hint={`${stats.testsPassed}/${stats.testsTaken} passed (70%+)`}
-              />
-              <KpiTile
-                icon={<Target size={16} className="text-blue-600 dark:text-blue-400" />}
-                label="Practice Solved"
-                value={stats.practiceAnswered > 0 ? `${stats.practiceCorrect}/${stats.practiceAnswered}` : '—'}
-                hint={stats.practiceAcc != null ? `${stats.practiceAcc}% accuracy` : 'Start practicing'}
-              />
-              <KpiTile
-                icon={<Flame size={16} className="text-orange-500" />}
-                label="Daily Streak"
-                value={`${stats.streakDays}d`}
-                hint={stats.streakDays > 0 ? 'Keep going!' : 'Start learning today'}
-              />
             </div>
           </div>
 
@@ -602,109 +616,107 @@ export function SkillLearningTrackerDrawer({
                       </div>
                     </div>
 
-                    {/* Progress bar */}
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                      <div
-                        className="h-full rounded-full bg-emerald-600 transition-all duration-700"
-                        style={{ width: `${skill.combinedPercent}%` }}
-                      />
-                    </div>
+                    {/* One-Line Visual Skill Track: Where you are · Completed · Not Completed */}
+                    {(() => {
+                      const totalItems = skill.roadmapTotal + skill.chaptersTotal;
+                      const completedItems = skill.roadmapDone + skill.chaptersMastered;
+                      const remainingItems = Math.max(0, totalItems - completedItems);
+                      const remainingPct = Math.max(0, 100 - skill.combinedPercent);
+                      const currentStageIdx = skill.stages.findIndex((st) => st.total > 0 && st.done < st.total);
+                      const activeStage =
+                        currentStageIdx >= 0 ? skill.stages[currentStageIdx] : null;
+                      const trackFillPct =
+                        complete || skill.stages.length === 0
+                          ? 100
+                          : Math.max(4, Math.min(100, skill.combinedPercent));
 
-                    {/* Basic / Intermediate / Advanced Stage Chips */}
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      {skill.stages.map((st) => {
-                        const stDone = st.total > 0 && st.done === st.total;
-                        return (
-                          <div
-                            key={st.stage}
-                            className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 ${
-                              stDone
-                                ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
-                                : st.inProgress > 0
-                                  ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
-                                  : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                            }`}
-                          >
-                            {stDone ? (
-                              <CheckCircle2 size={16} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
-                            ) : st.inProgress > 0 ? (
-                              <CircleDot size={16} className="shrink-0 text-amber-600 dark:text-amber-400" />
-                            ) : (
-                              <Circle size={16} className="shrink-0 text-slate-400" />
+                      return (
+                        <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                          {/* One-line clear summary */}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+                            <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900 dark:text-white">
+                              <span
+                                className={`h-2.5 w-2.5 rounded-full ${
+                                  complete ? 'bg-emerald-600' : 'bg-amber-500 animate-pulse'
+                                }`}
+                              />
+                              {complete
+                                ? `Completed: ${skill.name}`
+                                : `Where you are: ${activeStage?.label ?? 'Start'}`}
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600">|</span>
+                            <span className="font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                              ✓ {completedItems} completed ({skill.combinedPercent}%)
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600">|</span>
+                            <span className="font-bold text-slate-600 tabular-nums dark:text-slate-300">
+                              ○ {remainingItems} not completed ({remainingPct}%)
+                            </span>
+                            {skill.nextTopic && (
+                              <>
+                                <span className="text-slate-300 dark:text-slate-600">|</span>
+                                <span className="truncate font-semibold text-amber-700 dark:text-amber-300">
+                                  Next: {skill.nextTopic.title}
+                                </span>
+                              </>
                             )}
-                            <div>
-                              <span className="block text-xs font-bold">{st.label}</span>
-                              <span className="block text-[11px] tabular-nums opacity-85">
-                                {st.done}/{st.total} completed
-                              </span>
+                          </div>
+
+                          {/* Single-Line Visual Progress Track with Milestones */}
+                          <div className="relative pt-1">
+                            {/* Base track line */}
+                            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-600 transition-all duration-700"
+                                style={{ width: `${trackFillPct}%` }}
+                              />
+                            </div>
+
+                            {/* Milestone cards along the single track */}
+                            <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                              {skill.stages.map((st, idx) => {
+                                const stDone = st.total > 0 && st.done === st.total;
+                                const isCurrent = !complete && idx === currentStageIdx;
+                                const stRemaining = Math.max(0, st.total - st.done);
+                                return (
+                                  <div
+                                    key={st.stage}
+                                    className={`relative rounded-xl border px-3 py-2.5 transition ${
+                                      stDone
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                        : isCurrent
+                                          ? 'border-amber-400 bg-white text-slate-900 shadow-sm ring-2 ring-amber-400/20 dark:border-amber-600 dark:bg-slate-900 dark:text-white'
+                                          : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {isCurrent && (
+                                      <span className="absolute -top-3.5 left-3 whitespace-nowrap rounded-full bg-amber-500 px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider text-white shadow-sm">
+                                        You are here
+                                      </span>
+                                    )}
+                                    <div className="flex items-center gap-2">
+                                      {stDone ? (
+                                        <CheckCircle2 size={15} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                      ) : isCurrent ? (
+                                        <CircleDot size={15} className="shrink-0 text-amber-500" />
+                                      ) : (
+                                        <Circle size={15} className="shrink-0 text-slate-400" />
+                                      )}
+                                      <div className="min-w-0">
+                                        <span className="block truncate text-xs font-extrabold">{st.label}</span>
+                                        <span className="block text-[10.5px] tabular-nums opacity-85">
+                                          {st.done} done · {stRemaining} left
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Exact Roadmap Topics Checklist inside this Skill */}
-                    {skill.topics.length > 0 && (
-                      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-                        <div className="bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                          Topics &amp; Completion Status
                         </div>
-                        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {skill.topics.map((tp) => {
-                            const done = tp.status === 'COMPLETED';
-                            const active = tp.status === 'IN_PROGRESS';
-                            return (
-                              <li
-                                key={tp.id}
-                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-                              >
-                                <div className="flex min-w-0 items-center gap-2.5">
-                                  {done ? (
-                                    <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-                                  ) : active ? (
-                                    <CircleDot size={16} className="shrink-0 text-amber-500" />
-                                  ) : (
-                                    <Circle size={16} className="shrink-0 text-slate-300 dark:text-slate-600" />
-                                  )}
-                                  <div className="min-w-0">
-                                    <p className="truncate font-semibold text-slate-900 dark:text-white">
-                                      {tp.title}
-                                    </p>
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                      {stageLabel(tp.programStage)} ·{' '}
-                                      {done ? 'Completed' : active ? 'In Progress' : 'Not Started'}
-                                      {tp.testScore != null ? ` · Best Score: ${tp.testScore}%` : ''}
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onClose();
-                                      onOpenTopic(tp.id, 'lesson');
-                                    }}
-                                    className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-300"
-                                  >
-                                    {done ? 'Review' : 'Learn'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onClose();
-                                      onOpenTopic(tp.id, 'test');
-                                    }}
-                                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                                  >
-                                    {tp.testScore != null ? 'Retake Test' : 'Take Test'}
-                                  </button>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <button
@@ -945,77 +957,119 @@ export function SkillLearningTrackerDrawer({
             </div>
           )}
 
-          {/* TAB 4: Test History */}
-          {tab === 'tests' && (
-            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">MCQ Exam &amp; Retake History</h3>
-              </div>
-              {testHistory.length === 0 ? (
-                <p className="px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No MCQ tests submitted yet. Pass any topic test (70%+) to track your score here.
-                </p>
-              ) : (
-                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {testHistory.map((t) => (
-                    <li key={t.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-800 capitalize dark:bg-emerald-950 dark:text-emerald-300">
-                            {t.skillName}
-                          </span>
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            {t.kind === 'RETEST' ? 'Re-test' : t.kind === 'FINAL' ? 'Final Exam' : 'Topic Test'}
-                          </span>
-                          {t.submittedAt && (
-                            <span className="text-xs text-slate-500 dark:text-slate-400">
-                              · {formatTimestamp(t.submittedAt)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm font-bold text-slate-900 dark:text-white">{t.topicTitle}</p>
-                        {t.correctCount != null && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {t.correctCount} of {t.totalQuestions} questions correct
-                          </p>
-                        )}
-                      </div>
+          {/* TAB 4: Unified Learning Exam & Assessment History */}
+          {tab === 'tests' && (() => {
+            const filteredExams =
+              examFilter === 'ALL'
+                ? testHistory
+                : testHistory.filter((t) => examKindMeta(t.kind).group === examFilter);
+            return (
+              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                      All Learning Exams &amp; Assessment History
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Tracks roadmap MCQ tests, re-tests, final exams, syllabus MCQs, coding exams, reassessments, and communication tests.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'ALL', label: `All (${testHistory.length})` },
+                        { id: 'ROADMAP', label: 'Roadmap' },
+                        { id: 'SYLLABUS', label: 'Syllabus / Coding' },
+                        { id: 'REASSESSMENT', label: 'Reassessment' },
+                        { id: 'COMMUNICATION', label: 'Communication' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setExamFilter(f.id)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                          examFilter === f.id
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {filteredExams.length === 0 ? (
+                  <p className="px-5 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                    {testHistory.length === 0
+                      ? 'No exams submitted yet. Take any topic MCQ, coding problem, syllabus exam, or reassessment to see it here.'
+                      : 'No exams match this filter.'}
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredExams.map((t) => {
+                      const meta = examKindMeta(t.kind);
+                      return (
+                        <li key={t.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-700 capitalize dark:bg-slate-800 dark:text-slate-200">
+                                {t.skillName}
+                              </span>
+                              <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${meta.cls}`}>
+                                {meta.label}
+                              </span>
+                              {t.submittedAt && (
+                                <span className="text-xs text-slate-500 dark:text-slate-400">
+                                  · {formatTimestamp(t.submittedAt)}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-sm font-bold text-slate-900 dark:text-white">{t.topicTitle}</p>
+                            {t.correctCount != null && (
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {t.correctCount} of {t.totalQuestions} solved correctly
+                              </p>
+                            )}
+                          </div>
 
-                      <div className="flex shrink-0 items-center gap-3">
-                        <div className="text-right">
-                          <span
-                            className={`inline-flex items-center gap-1 text-lg font-extrabold tabular-nums ${
-                              t.passed
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {t.passed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
-                            {t.score}%
-                          </span>
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                            {t.passed ? 'Passed' : 'Retry Needed'}
-                          </span>
-                        </div>
-                        {t.topicId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClose();
-                              onOpenTopic(t.topicId!, 'test');
-                            }}
-                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                          >
-                            {t.passed ? 'Review' : 'Retake'}
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
+                          <div className="flex shrink-0 items-center gap-3">
+                            <div className="text-right">
+                              <span
+                                className={`inline-flex items-center gap-1 text-lg font-extrabold tabular-nums ${
+                                  t.passed
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {t.passed ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
+                                {t.score}%
+                              </span>
+                              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                {t.passed ? 'Passed' : 'Retry Needed'}
+                              </span>
+                            </div>
+                            {t.topicId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onOpenTopic(t.topicId!, 'test');
+                                }}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              >
+                                {t.passed ? 'Review' : 'Retake'}
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            );
+          })()}
         </div>
       </div>
     </div>,

@@ -242,6 +242,7 @@ export const ENDPOINTS = {
     MY_ACCESS: "/api/learning/access/me",
     DASHBOARD: "/api/learning/dashboard",
     JOBS: "/api/learning/jobs",
+    JOB_CATALOG: "/api/learning/job-catalog",
     SKILL_GAPS: "/api/learning/skill-gaps",
     PLAN: "/api/learning/plan",
     PROGRESS: "/api/learning/progress",

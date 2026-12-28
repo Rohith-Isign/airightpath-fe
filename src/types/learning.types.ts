@@ -162,6 +162,16 @@ export interface LearningJob {
   planOutdated: boolean;
 }
 
+/** Every active job created by an admin, with safe status flags for the candidate Job ID dropdown. */
+export interface LearningJobCatalogItem {
+  jobPrefix: string;
+  jobTitle: string;
+  keySkills: string[];
+  attempted: boolean;
+  resultsReleased: boolean;
+  hasPlan: boolean;
+}
+
 // ── Plan, topics, lessons ───────────────────────────────────────────────────
 
 export interface LearningTopic {
@@ -451,9 +461,16 @@ export interface AdminDailyActivity {
   practiceSolved: number;
 }
 
+export type LearningExamKind =
+  | TopicTestKind
+  | 'PRACTICE_MCQ'
+  | 'PRACTICE_CODING'
+  | 'REASSESSMENT'
+  | 'COMMUNICATION';
+
 export interface AdminTestAttempt {
   testId: string;
-  kind: TopicTestKind;
+  kind: LearningExamKind;
   topicTitle: string;
   skillName: string;
   score?: number | null;
