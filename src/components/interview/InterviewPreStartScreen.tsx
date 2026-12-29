@@ -54,10 +54,11 @@ function captureStepTitle(photoRequired: boolean, roomScanRequired: boolean): st
 }
 
 /** The QR link, shown as text for a phone whose camera will not scan it. */
-function ManualPairingLink({ url }: Readonly<{ url: string }>) {
+function ManualPairingLink({ url, disabled = false }: Readonly<{ url: string; disabled?: boolean }>) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
+    if (disabled) return;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -85,6 +86,7 @@ function ManualPairingLink({ url }: Readonly<{ url: string }>) {
           size="sm"
           variant="outline"
           onClick={copy}
+          disabled={disabled}
           leftIcon={copied ? <Check size={14} /> : <Copy size={14} />}
           className="flex-shrink-0 sm:w-auto"
         >
@@ -307,7 +309,8 @@ export function InterviewPreStartScreen({
             <button
               type="button"
               onClick={onToggleAudio}
-              className="flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/30"
+              disabled={starting}
+              className="flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-900/20 dark:text-blue-400 dark:hover:bg-blue-900/30"
               title={isSpeaking ? STRINGS.preStart.stopAudioHint : STRINGS.preStart.playAudioHint}
             >
               {isSpeaking ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -407,7 +410,7 @@ export function InterviewPreStartScreen({
                   variant="outline"
                   onClick={requestDevices}
                   isLoading={enablingDevices}
-                  disabled={micPermission === 'denied' && cameraPermission === 'denied'}
+                  disabled={starting || (micPermission === 'denied' && cameraPermission === 'denied')}
                   leftIcon={<Camera size={18} />}
                   className="w-full"
                 >
@@ -442,6 +445,7 @@ export function InterviewPreStartScreen({
                     persist
                     target={{ kind: 'interview', scheduleId }}
                     candidateEmail={candidateEmail}
+                    disabled={starting}
                     onReadyChange={onCapturesReadyChange}
                   />
                 ) : (
@@ -546,10 +550,11 @@ export function InterviewPreStartScreen({
                   afterwards; choosing to pair is what brings up the code. */}
               {!mobileRequired && !mobileVerified && !mobileConnected && (
                 <div className="space-y-3">
-                  <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-3">
+                  <label className={`flex items-start gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-3 ${starting ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
                     <input
                       type="checkbox"
                       checked={mobileSkipped}
+                      disabled={starting}
                       onChange={(e) => {
                         if (e.target.checked) setWantsPhone(false);
                         onMobileSkippedChange(e.target.checked);
@@ -564,7 +569,7 @@ export function InterviewPreStartScreen({
                     </span>
                   </label>
                   {!mobileSkipped && !wantsPhone && (
-                    <Button variant="outline" onClick={() => setWantsPhone(true)} leftIcon={<ScanLine size={16} />}>
+                    <Button variant="outline" disabled={starting} onClick={() => setWantsPhone(true)} leftIcon={<ScanLine size={16} />}>
                       {STRINGS.preStart.phone.usePhone}
                     </Button>
                   )}
@@ -597,7 +602,7 @@ export function InterviewPreStartScreen({
                   {/* The same link as text. A phone whose camera will not focus
                       on a QR code, or whose scanner is disabled by policy, had
                       no way in at all — the code was the only route offered. */}
-                  <ManualPairingLink url={mobileConnectUrl} />
+                  <ManualPairingLink url={mobileConnectUrl} disabled={starting} />
 
                   <p className="flex items-start gap-2 text-xs text-[var(--textTertiary)]">
                     <Lock size={12} className="mt-0.5 flex-shrink-0" />
@@ -656,10 +661,11 @@ export function InterviewPreStartScreen({
         <Card>
           <CardContent>
             <div className="space-y-4">
-              <label className="flex cursor-pointer items-start gap-3">
+              <label className={`flex items-start gap-3 ${starting ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
                 <input
                   type="checkbox"
                   checked={agreed}
+                  disabled={starting}
                   onChange={(e) => setAgreed(e.target.checked)}
                   className="mt-1 h-4 w-4 flex-shrink-0 rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--primary)]"
                 />
@@ -701,7 +707,7 @@ export function InterviewPreStartScreen({
                 className="w-full"
                 onClick={onStart}
                 isLoading={starting}
-                disabled={!canStart}
+                disabled={!canStart || starting}
               >
                 {mobileSkipped && !mobileVerified ? STRINGS.preStart.beginWithoutPhone : STRINGS.preStart.begin}
               </Button>
