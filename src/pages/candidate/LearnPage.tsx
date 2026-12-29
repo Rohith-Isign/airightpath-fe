@@ -7,12 +7,10 @@ import {
   CheckCircle2,
   Loader2,
   Lock,
-  ArrowRight,
   Map as MapIcon,
   MessageCircle,
   RefreshCw,
   Sparkles,
-  Target,
   Trophy,
   Users,
 } from 'lucide-react';
