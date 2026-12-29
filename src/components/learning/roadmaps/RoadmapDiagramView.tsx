@@ -894,7 +894,6 @@ export function RoadmapDiagramView({
                       >
                         {proj.difficulty}
                       </span>
-                      <span className="text-xs font-medium text-[var(--textSecondary)]">{proj.estimatedHours}</span>
                     </div>
                     <h3 className="mt-3 text-lg font-bold text-[var(--text)]">{proj.title}</h3>
                     <p className="mt-1.5 text-sm text-[var(--textSecondary)]">{proj.description}</p>

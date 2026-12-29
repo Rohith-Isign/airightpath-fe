@@ -9,13 +9,30 @@ import type {
   PlaygroundResult,
   PracticeHub,
   PracticeItemView,
+  PracticeRecordRow,
   SubjectView,
   TopicRow,
   SkillLink,
 } from '@/types/practice.types';
+import { APP_CONFIG } from '@/config/app.config';
+import type { CodeSubmissionResponse } from '@/types/compiler.types';
+import type {
+  AssignCodingTest,
+  AssignedCodingTest,
+  CodingTestAttempt,
+  CodingTestKind,
+  CodingTestPaper,
+  CodingTestResult,
+  CodingTestRun,
+  CodingTestSummary,
+} from '@/types/coding-test.types';
 import type { CommAttempt, CommAttemptSummary, CommSubmit, CommunicationHome } from '@/types/communication.types';
 import type {
   AdminCandidateLearningSummary,
+  AnswerSheet,
+  AnswerSheetView,
+  LearningConversation,
+  LearningConversationMessage,
   CareerSupportRequest,
   AccessPreview,
   BulkAccessRequest,
@@ -24,6 +41,8 @@ import type {
   CandidateAccessView,
   CandidateJobAccessRow,
   LearnChatMessage,
+  LearnerRow,
+  LearningAlert,
   LearningDashboard,
   LearningJob,
   LearningJobCatalogItem,
@@ -282,8 +301,12 @@ export const learningService = {
   startFinalTest: (jobPrefix: string) => call(() => api.post<TopicTest>(R.FINAL_TEST_START, { jobPrefix }, QUIET)),
 
   /** Unanswered questions may be left out; they count as wrong. */
-  submitTest: (testId: string, answers: Record<string, number>) =>
-    call(() => api.post<TopicTest>(R.TEST_SUBMIT, { testId, answers }, QUIET)),
+  /** `proctoring` only for the final test, which is taken on the proctored screen. */
+  submitTest: (
+    testId: string,
+    answers: Record<string, number>,
+    proctoring?: { warnings: number; endReason: string | null },
+  ) => call(() => api.post<TopicTest>(R.TEST_SUBMIT, { testId, answers, ...proctoring }, QUIET)),
 
   getAllNotes: () => call(() => api.get<TopicNote[]>(R.NOTES, QUIET)),
 
@@ -433,6 +456,51 @@ export const learningService = {
       call(() => api.post<CommAttempt>(R.COMM_SUBMIT(id), body, { ...QUIET, timeout: 240_000 })),
   },
 
+  /** Proctored coding tests, sat in the L1 exam screen. */
+  codingTests: {
+    summary: (jobPrefix: string) =>
+      call(() => api.get<CodingTestSummary>(R.CODING_TESTS, { ...QUIET, params: { jobPrefix } })),
+
+    /** Picks a paper, or hands back the unfinished one. Practice may first write new questions, which takes minutes. */
+    start: (jobPrefix: string, kind: CodingTestKind, topic?: string | null) =>
+      call(() =>
+        api.post<CodingTestAttempt>(
+          `${R.CODING_TESTS}/start`,
+          { jobPrefix, kind, topic: topic ?? null },
+          { ...QUIET, timeout: 420_000 },
+        ),
+      ),
+
+    /** Practice only: the same questions again, starting from the last code. */
+    retry: (id: string) => call(() => api.post<CodingTestAttempt>(R.CODING_TEST(id, 'retry'), null, QUIET)),
+
+    /** Finished tests on every job, newest first. */
+    results: () => call(() => api.get<CodingTestAttempt[]>(`${R.CODING_TESTS}/results`, QUIET)),
+
+    /** One finished test, with the code written and the marks. */
+    result: (id: string) => call(() => api.get<CodingTestResult>(R.CODING_TEST(id, 'result'), QUIET)),
+
+    /** Starts the clock and returns the questions. */
+    begin: (id: string) => call(() => api.post<CodingTestPaper>(R.CODING_TEST(id, 'begin'), null, QUIET)),
+
+    /** Unwrapped, like compilerService.runCode: the exam page reads the axios error to say what went wrong. */
+    run: (id: string, body: CodingTestRun, config?: Record<string, unknown>) =>
+      api.post<CodeSubmissionResponse>(R.CODING_TEST(id, 'run'), body, {
+        timeout: APP_CONFIG.COMPILE_TIMEOUT_MS,
+        ...config,
+      } as never),
+
+    /** Grades the whole paper on the server, so it can take a while. */
+    submit: (
+      id: string,
+      body: {
+        answers: { questionId: number; language: string; code: string }[];
+        endReason?: string;
+        warnings: number;
+      },
+    ) => call(() => api.post<CodingTestAttempt>(R.CODING_TEST(id, 'submit'), body, { timeout: 240_000 })),
+  },
+
   practice: {
     getHub: () => call(() => api.get<PracticeHub>(R.PRACTICE_HUB_HOME, QUIET)),
 
@@ -462,6 +530,7 @@ export const learningService = {
         api.post<PlaygroundResult>(R.HUB_PLAYGROUND, { language, code, input }, { ...QUIET, timeout: 90_000 }),
       ),
 
+
     getItem: (itemId: string) => call(() => api.get<PracticeItemView>(R.HUB_ITEM(itemId), QUIET)),
 
     answer: (itemId: string, selectedIndex: number) =>
@@ -476,7 +545,43 @@ export const learningService = {
       call(() => api.post<CodeRunResult>(R.HUB_SUBMIT(itemId), { language, code }, { ...QUIET, timeout: 120_000 })),
   },
 
+  alerts: {
+    list: () => call(() => api.get<LearningAlert[]>(R.ALERTS, QUIET)),
+    seen: () => call(() => api.post<void>(R.ALERTS_SEEN, null, QUIET)),
+  },
+
   admin: {
+    /** Every learner and their progress on each job. */
+    learners: () => call(() => api.get<LearnerRow[]>(R.ADMIN_LEARNERS, QUIET)),
+
+    /** Coding tests assigned to a candidate and the practice they took, with results, newest first. */
+    codingTests: (email: string) =>
+      call(() => api.get<AssignedCodingTest[]>(R.ADMIN_CODING_TESTS, { ...QUIET, params: { email } })),
+
+    assignCodingTest: (email: string, request: AssignCodingTest) =>
+      call(() =>
+        api.post<{ assigned: AssignedCodingTest; emailed: boolean }>(R.ADMIN_CODING_TESTS, request, {
+          ...QUIET,
+          params: { email },
+          timeout: 60_000,
+        }),
+      ),
+
+    /** The same questions again, as a new test. */
+    reassignCodingTest: (id: string) =>
+      call(() =>
+        api.post<{ assigned: AssignedCodingTest; emailed: boolean }>(`${R.ADMIN_CODING_TEST(id)}/assign-again`, null, {
+          ...QUIET,
+          timeout: 60_000,
+        }),
+      ),
+
+    codingTestResult: (id: string) =>
+      call(() => api.get<CodingTestResult>(`${R.ADMIN_CODING_TEST(id)}/result`, QUIET)),
+
+    /** Only a test the candidate has not opened. */
+    removeCodingTest: (id: string) => call(() => api.delete<void>(R.ADMIN_CODING_TEST(id), QUIET)),
+
     /** The Manage Access drawer: L1-L4 visibility, per-job overrides, Learn / Grow / Career. */
     getAccess: (email: string) =>
       call(() => api.get<CandidateAccessView>(R.ADMIN_ACCESS, { ...QUIET, params: { email } })),
@@ -504,6 +609,37 @@ export const learningService = {
           params: jobPrefix ? { email, jobPrefix } : { email },
         }),
       ),
+
+    /** The candidate's own work, for their profile: lists first, one entry in full by id. */
+    record: {
+      answers: (email: string) =>
+        call(() => api.get<AnswerSheet[]>(R.ADMIN_RECORD('answers'), { ...QUIET, params: { email } })),
+      answerSheet: (email: string, { id, kind }: Pick<AnswerSheet, 'id' | 'kind'>) =>
+        call(() => api.get<AnswerSheetView>(R.ADMIN_RECORD('answers', id), { ...QUIET, params: { email, kind } })),
+      notes: (email: string) =>
+        call(() => api.get<TopicNote[]>(R.ADMIN_RECORD('notes'), { ...QUIET, params: { email } })),
+      chats: (email: string) =>
+        call(() => api.get<LearningConversation[]>(R.ADMIN_RECORD('chats'), { ...QUIET, params: { email } })),
+      chat: (email: string, { topic, ref }: Pick<LearningConversation, 'topic' | 'ref'>) =>
+        call(() =>
+          api.get<LearningConversationMessage[]>(R.ADMIN_RECORD('chats', 'messages'), {
+            ...QUIET,
+            params: { email, topic, ref },
+          }),
+        ),
+      practice: (email: string) =>
+        call(() => api.get<PracticeRecordRow[]>(R.ADMIN_RECORD('practice'), { ...QUIET, params: { email } })),
+      practiceItem: (email: string, id: string) =>
+        call(() => api.get<PracticeItemView>(R.ADMIN_RECORD('practice', id), { ...QUIET, params: { email } })),
+      interviews: (email: string) =>
+        call(() => api.get<ProfessorSession[]>(R.ADMIN_RECORD('interviews'), { ...QUIET, params: { email } })),
+      interview: (email: string, id: string) =>
+        call(() => api.get<ProfessorSession>(R.ADMIN_RECORD('interviews', id), { ...QUIET, params: { email } })),
+      communication: (email: string) =>
+        call(() => api.get<CommAttemptSummary[]>(R.ADMIN_RECORD('communication'), { ...QUIET, params: { email } })),
+      communicationAttempt: (email: string, id: string) =>
+        call(() => api.get<CommAttempt>(R.ADMIN_RECORD('communication', id), { ...QUIET, params: { email } })),
+    },
 
     getCandidateUpdates: (email: string, jobPrefix?: string) =>
       call(() =>

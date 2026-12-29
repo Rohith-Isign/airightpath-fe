@@ -37,6 +37,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     Object.entries(theme).forEach(([key, value]) => {
       root.style.setProperty(`--${key}`, value);
     });
+    // Many components use --surface (card) and --surfaceHover, which the token sets
+    // do not define; without these they render transparent. Map them to real tokens.
+    const t = theme as Record<string, string>;
+    if (!t.surface) root.style.setProperty('--surface', isDark ? t.surface1 : t.background);
+    if (!t.surfaceHover) root.style.setProperty('--surfaceHover', isDark ? t.surface2 : t.surface1);
 
     if (isDark) {
       root.classList.add('dark');

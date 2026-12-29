@@ -24,6 +24,7 @@ const JobPostFormPage = lazy(() => import('@/pages/admin/JobPostFormPage').then(
 const CandidateDetailsPage = lazy(() => import('@/pages/admin/CandidateDetailsPage').then(module => ({ default: module.CandidateDetailsPage })));
 const UserListPage = lazy(() => import('@/pages/admin/UserListPage').then(module => ({ default: module.UserListPage })));
 const ReleaseResultsAccessPage = lazy(() => import('@/pages/admin/ReleaseResultsAccessPage').then(module => ({ default: module.ReleaseResultsAccessPage })));
+const LearningProgressPage = lazy(() => import('@/pages/admin/LearningProgressPage').then(module => ({ default: module.LearningProgressPage })));
 const MentorRequestsPage = lazy(() => import('@/pages/admin/MentorRequestsPage').then(module => ({ default: module.MentorRequestsPage })));
 const QuestionBankPage = lazy(() => import('@/pages/admin/QuestionBankPage').then(module => ({ default: module.QuestionBankPage })));
 const UserDetailsPage = lazy(() => import('@/pages/admin/UserDetailsPage').then(module => ({ default: module.UserDetailsPage })));
@@ -66,6 +67,7 @@ const ResultDetailPage = lazy(() => import('@/pages/candidate/ResultDetailPage')
 const LearnPage = lazy(() => import('@/pages/candidate/LearnPage').then(module => ({ default: module.LearnPage })));
 const GrowPage = lazy(() => import('@/pages/candidate/GrowPage').then(module => ({ default: module.GrowPage })));
 const CareerPage = lazy(() => import('@/pages/candidate/CareerPage').then(module => ({ default: module.CareerPage })));
+const CodingResultsPage = lazy(() => import('@/pages/candidate/CodingResultsPage').then(module => ({ default: module.CodingResultsPage })));
 const PracticeItemPage = lazy(() => import('@/pages/candidate/PracticeItemPage').then(module => ({ default: module.PracticeItemPage })));
 const MobileConnect = lazy(() => import('./pages/candidate/MobileConnect'));
 // Public pages
@@ -147,6 +149,7 @@ function App() {
           <Route path="candidates" element={<CandidateDetailsPage />} />
           <Route path="users" element={<UserListPage />} />
           <Route path="release-access" element={<ReleaseResultsAccessPage />} />
+          <Route path="learning-progress" element={<LearningProgressPage />} />
           <Route path="mentor-requests" element={<MentorRequestsPage />} />
           <Route path="question-bank" element={<QuestionBankPage />} />
           <Route path="users/:email" element={<UserDetailsPage />} />
@@ -231,6 +234,8 @@ function App() {
           <Route path="grow" element={<GrowPage />} />
           <Route path="career" element={<CareerPage />} />
           <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />
+          <Route path="learn/mistakes" element={<Navigate to="/candidate/learn" replace />} />
+          <Route path="learn/coding-results" element={<CodingResultsPage />} />
           <Route path="learn/communication" element={<Navigate to="/candidate/grow?section=communication" replace />} />
         </Route>
 

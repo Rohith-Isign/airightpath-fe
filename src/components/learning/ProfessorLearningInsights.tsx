@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
   Compass,
   Lightbulb,
   Map as MapIcon,
@@ -322,7 +321,7 @@ export function ProfessorLearningInsights({
                               <span>
                                 Score:{' '}
                                 <strong className="text-[var(--text)]">
-                                  {score == null ? 'Not assessed' : `${score}%`}
+                                  {score == null ? '—' : `${score}%`}
                                 </strong>{' '}
                                 / Target {target}%
                               </span>
@@ -430,9 +429,6 @@ export function ProfessorLearningInsights({
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--textSecondary)]">
                               <span>{t.skillName}</span>
-                              <span className="inline-flex items-center gap-0.5">
-                                <Clock size={11} /> {t.estimatedMinutes} min
-                              </span>
                               {t.baselineScore != null && <span>Baseline: {t.baselineScore}%</span>}
                               {t.testScore != null && <span>Test: {t.testScore}%</span>}
                             </div>
@@ -531,9 +527,6 @@ export function ProfessorLearningInsights({
                             {topic.skillName}
                           </Badge>
                         </div>
-                        <span className="text-[11px] text-[var(--textTertiary)]">
-                          ~{topic.estimatedMinutes} min
-                        </span>
                       </div>
 
                       <p className="text-xs leading-relaxed text-[var(--textSecondary)]">

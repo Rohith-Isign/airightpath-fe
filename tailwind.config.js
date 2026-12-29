@@ -1,3 +1,39 @@
+import plugin from 'tailwindcss/plugin';
+
+/**
+ * Tints of the theme's colours, such as `bg-[var(--primary)]/10`. Tailwind 3 cannot add opacity to a CSS variable and
+ * drops these classes without a word, so the soft backgrounds and borders written that way never appeared.
+ */
+const themeTints = plugin(({ matchUtilities }) => {
+  const tint = (declare) => [
+    (value, { modifier }) =>
+      /^var\(--/.test(value) && /^\d+$/.test(modifier ?? '')
+        ? declare(`color-mix(in srgb, ${value} ${modifier}%, transparent)`)
+        : null,
+    { type: 'any', values: {}, modifiers: 'any' },
+  ];
+  const utilities = {
+    bg: (c) => ({ backgroundColor: c }),
+    text: (c) => ({ color: c }),
+    border: (c) => ({ borderColor: c }),
+    ring: (c) => ({ '--tw-ring-color': c }),
+    from: (c) => ({
+      '--tw-gradient-from': `${c} var(--tw-gradient-from-position)`,
+      '--tw-gradient-to': 'transparent var(--tw-gradient-to-position)',
+      '--tw-gradient-stops': 'var(--tw-gradient-from), var(--tw-gradient-to)',
+    }),
+    via: (c) => ({
+      '--tw-gradient-to': 'transparent var(--tw-gradient-to-position)',
+      '--tw-gradient-stops': `var(--tw-gradient-from), ${c} var(--tw-gradient-via-position), var(--tw-gradient-to)`,
+    }),
+    to: (c) => ({ '--tw-gradient-to': `${c} var(--tw-gradient-to-position)` }),
+  };
+  for (const [name, declare] of Object.entries(utilities)) {
+    const [make, options] = tint(declare);
+    matchUtilities({ [name]: make }, options);
+  }
+});
+
 /** @type {import('tailwindcss').Config} */
 export default {
   // The app puts a `dark` class on <html> (ThemeContext). Without this, every `dark:` utility followed the
@@ -293,5 +329,5 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [themeTints],
 };

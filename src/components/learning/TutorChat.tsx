@@ -290,6 +290,9 @@ export function LearningChatbot({
           <Send size={16} />
         </button>
       </form>
+      <p className="px-3 pb-2 text-center text-[11px] text-[var(--textSecondary)]">
+        Your administrator can see these chats.
+      </p>
     </div>
   );
 }

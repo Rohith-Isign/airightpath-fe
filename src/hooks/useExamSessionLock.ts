@@ -10,7 +10,9 @@ import { ENV } from '@/config/env';
  * second tab is refused until the first is closed, or has stopped renewing (a crashed browser lets go within a minute).
  */
 
-export type ExamKind = 'interview' | 'assessment';
+export type ExamKind = 'interview' | 'assessment' | 'learning';
+/** Interviews and assessments are numbered; a learning coding test has a text id. */
+export type ExamId = number | string;
 
 const HEARTBEAT_MS = 15_000;
 
@@ -38,7 +40,7 @@ function newId(): string {
  * This tab's session id for an exam. The same for the whole page load, and kept across a reload of this tab, so a
  * reload gets its own hold back at once; any other tab or browser gets a different one.
  */
-export function examTabSessionId(kind: ExamKind, id: number): string {
+export function examTabSessionId(kind: ExamKind, id: ExamId): string {
   const key = `rp.examSession.${kind}.${id}`;
   const known = loaded.get(key);
   if (known) return known;
@@ -58,8 +60,12 @@ export function examTabSessionId(kind: ExamKind, id: number): string {
   return sessionId;
 }
 
-function paths(kind: ExamKind, id: number, sessionId: string) {
+function paths(kind: ExamKind, id: ExamId, sessionId: string) {
   const q = `sessionId=${encodeURIComponent(sessionId)}`;
+  if (kind === 'learning') {
+    const base = `/api/learning/coding-tests/${encodeURIComponent(id)}/session`;
+    return { heartbeat: `${base}/heartbeat?${q}`, release: `${base}/release?${q}` };
+  }
   return kind === 'interview'
     ? { heartbeat: `/api/interview/voice/${id}/heartbeat?${q}`, release: `/api/interview/voice/${id}/release?${q}` }
     : {
@@ -69,7 +75,7 @@ function paths(kind: ExamKind, id: number, sessionId: string) {
 }
 
 /** Gives the hold back, even as the tab closes (a keepalive request outlives the page). */
-export function releaseExamSession(kind: ExamKind, id: number, sessionId: string): void {
+export function releaseExamSession(kind: ExamKind, id: ExamId, sessionId: string): void {
   try {
     void fetch(`${ENV.API_BASE_URL}${paths(kind, id, sessionId).release}`, {
       method: 'POST',
@@ -84,7 +90,7 @@ export function releaseExamSession(kind: ExamKind, id: number, sessionId: string
 /** Renews (or takes) the hold. 'held', 'blocked' with the server's message, or 'unknown' when it could not be asked. */
 export async function examHeartbeat(
   kind: ExamKind,
-  id: number,
+  id: ExamId,
   sessionId: string,
 ): Promise<{ result: 'held' | 'blocked' | 'unknown'; message?: string }> {
   try {
@@ -108,7 +114,7 @@ export function useExamSessionLock({
   kind,
   id,
   enabled = true,
-}: Readonly<{ kind: ExamKind; id: number | null | undefined; enabled?: boolean }>) {
+}: Readonly<{ kind: ExamKind; id: ExamId | null | undefined; enabled?: boolean }>) {
   const [status, setStatus] = useState<ExamLockStatus>('checking');
   const [message, setMessage] = useState<string | null>(null);
   const sessionRef = useRef<string | null>(null);

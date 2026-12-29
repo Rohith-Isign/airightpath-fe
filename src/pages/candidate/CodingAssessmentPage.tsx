@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
@@ -28,6 +28,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/Toast';
 import { assessmentService } from '@/services/assessment.service';
+import { learningService } from '@/services/learning.service';
 import { compilerService } from '@/services/compiler.service';
 import { extractApiError } from '@/services/api.service';
 import { useTimer } from '@/hooks/useTimer';
@@ -67,7 +68,9 @@ import {
 } from '@/utils/compiler.utils';
 import type { Assessment, CodingQuestion, RawCodingQuestion } from '@/types/assessment.types';
 
-import type { CodeSubmissionResponse, CodeErrorInfo } from '@/types/compiler.types';
+import type { CodeSubmissionRequest, CodeSubmissionResponse, CodeErrorInfo } from '@/types/compiler.types';
+import type { CodingTestRun, LearningExam } from '@/types/coding-test.types';
+import { CODING_TEST_TITLE, learningExamAsAssessment } from '@/utils/learning-exam.utils';
 
 // ── Constants ────────────────────────────────────────────────────────
 const MONACO_LANG_MAP: Record<string, string> = {
@@ -95,9 +98,16 @@ export function CodingAssessmentPage() {
   const { showToast } = useToast();
 
   const navState = location.state as
-    | { assessment?: Assessment; durationMinutes?: number }
+    | { assessment?: Assessment; durationMinutes?: number; learningExam?: LearningExam }
     | null;
-  const assessment = navState?.assessment;
+  // Learning mode: a coding test from the learning roadmap. Same screen and proctoring; the paper, runs and result
+  // go to the learning endpoints, never to the L1 tables.
+  const learningExam = navState?.learningExam;
+  const assessment = useMemo(
+    () => (learningExam ? learningExamAsAssessment(learningExam, user?.email) : navState?.assessment),
+    [learningExam, navState?.assessment, user?.email],
+  );
+  const backTo = learningExam?.returnTo ?? ROUTES.CANDIDATE.ASSESSMENTS;
   // The instructions screen already counted the paper and told the candidate
   // how long they get; honour that number rather than deriving a second one.
   const agreedDurationMinutes = navState?.durationMinutes;
@@ -109,7 +119,9 @@ export function CodingAssessmentPage() {
   const [language, setLanguage] = useState('java');
   const [loading, setLoading] = useState(true);
   // The exam runs in one browser tab at a time; the paper is only loaded once this tab holds it.
-  const examLock = useExamSessionLock({ kind: 'assessment', id: assessment?.id });
+  const examLock = useExamSessionLock(
+    learningExam ? { kind: 'learning', id: learningExam.attempt.id } : { kind: 'assessment', id: assessment?.id },
+  );
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -212,6 +224,28 @@ export function CodingAssessmentPage() {
   const secondsLeftRef = useRef(0);
   secondsLeftRef.current = secondsLeft;
   const examDurationSecondsRef = useRef(0);
+  const totalWarningsRef = useRef(0);
+  totalWarningsRef.current = totalWarnings;
+
+  /** Sends code to the runner this exam uses. */
+  const runOnServer = (
+    data: CodeSubmissionRequest,
+    mode: CodingTestRun['mode'],
+    config?: Record<string, unknown>,
+  ) =>
+    learningExam
+      ? learningService.codingTests.run(
+          learningExam.attempt.id,
+          {
+            questionId: Number(data.questionId),
+            language: data.language,
+            code: data.script,
+            customInput: mode === 'RUN' ? data.customInput : undefined,
+            mode,
+          },
+          config,
+        )
+      : compilerService.runCode(data, config);
 
   // ── Monaco editor helpers ─────────────────────────────────────────
   const handleEditorMount: OnMount = (editor, monaco) => {
@@ -305,6 +339,28 @@ export function CodingAssessmentPage() {
         langs[currentQ.id] = language;
       }
 
+      if (learningExam) {
+        const result = await learningService.codingTests.submit(learningExam.attempt.id, {
+          // An untouched template is left out, so it cannot replace code saved before a reload.
+          answers: qs
+            .filter((q) => codes[q.id]?.trim() && !isSkeletonCode(codes[q.id]))
+            .map((q) => ({ questionId: q.id, language: langs[q.id] || 'java', code: codes[q.id] })),
+          endReason: autoSubmitReason,
+          warnings: totalWarningsRef.current,
+        });
+        showToast(
+          `${CODING_TEST_TITLE[result.kind]}: you scored ${result.score}% (${result.testsPassed} of ${result.testsTotal} test cases passed).`,
+          result.passed ? 'success' : 'info',
+        );
+        await exitFullscreen();
+        // Straight to the marked paper: their code and the score of each question.
+        navigate(`${ROUTES.CANDIDATE.LEARN_CODING_RESULTS}?test=${encodeURIComponent(result.id)}`, {
+          replace: true,
+          state: { backTo },
+        });
+        return;
+      }
+
       // Recorded with the answers: whether the candidate submitted or the exam
       // ended itself, why, and how much of the clock was still unused. The
       // result screens can only report what the exam page knew at this moment.
@@ -368,13 +424,16 @@ export function CodingAssessmentPage() {
   // ── Initialize exam ───────────────────────────────────────────────
   useEffect(() => {
     async function initExam() {
-      if (!assessment?.id || initRef.current || examLock.status !== 'held') return;
+      if (!assessment || (!learningExam && !assessment.id) || initRef.current || examLock.status !== 'held') return;
       initRef.current = true;
       setLoading(true);
       setError(null);
       try {
-        const res = await assessmentService.fetchQuestions(assessment.id);
-        const raw = res.data.questions;
+        const paper = learningExam ? await learningService.codingTests.begin(learningExam.attempt.id) : null;
+        const paperReceivedAt = Date.now();
+        const raw = paper
+          ? paper.questionsJson
+          : (await assessmentService.fetchQuestions(assessment.id)).data.questions;
 
         let parsed: RawCodingQuestion[];
         if (!raw) throw new Error('No questions found for this assessment.');
@@ -390,16 +449,34 @@ export function CodingAssessmentPage() {
 
         const initialStatuses: Record<number, QuestionStatus> = {};
         normalized.forEach((q) => { initialStatuses[q.id] = 'not_started'; });
+        // Learning: code saved before a reload, or brought over from the last try, is put back in the editor.
+        const kept = (paper?.answers ?? []).filter((a) => a.code?.trim() && a.questionId in initialStatuses);
+        if (kept.length > 0) {
+          const codes = Object.fromEntries(kept.map((a) => [a.questionId, a.code]));
+          const langs = Object.fromEntries(kept.map((a) => [a.questionId, a.language]));
+          kept.forEach((a) => {
+            initialStatuses[a.questionId] = 'in_progress';
+          });
+          setCodePerQuestion(codes);
+          setLangPerQuestion(langs);
+          const first = normalized[0].id;
+          if (codes[first]) {
+            setCode(codes[first]);
+            setLanguage(langs[first]);
+          }
+        }
         setQuestionStatus(initialStatuses);
 
         // Now that the paper is counted, set the clock: per-question time x
         // questions, unless the instructions screen already fixed a duration.
-        const minutes = computeExamMinutes({
-          type: assessment.assessmentType,
-          questionCount: normalized.length,
-          minutesPerQuestion: assessment.minutesPerQuestion,
-          durationMinutes: agreedDurationMinutes ?? assessment.durationMinutes,
-        });
+        const minutes = paper
+          ? paper.attempt.durationMinutes
+          : computeExamMinutes({
+              type: assessment.assessmentType,
+              questionCount: normalized.length,
+              minutesPerQuestion: assessment.minutesPerQuestion,
+              durationMinutes: agreedDurationMinutes ?? assessment.durationMinutes,
+            });
         examDurationSecondsRef.current = minutes * 60;
         resetTimer(minutes * 60);
 
@@ -407,7 +484,7 @@ export function CodingAssessmentPage() {
         await beginProctoring();
 
         let attended: Awaited<ReturnType<typeof assessmentService.markAttended>> | null = null;
-        if (user?.email) {
+        if (user?.email && !paper) {
           attended = await assessmentService.markAttended({
             assessmentId: assessment.id,
             candidateEmail: user.email,
@@ -425,7 +502,10 @@ export function CodingAssessmentPage() {
         const startedAt = attended?.data?.examStartedAt
           ? parseServerInstant(attended.data.examStartedAt)
           : null;
-        if (startedAt && !Number.isNaN(startedAt.getTime())) {
+        if (paper) {
+          // The learning server says how much time is left, counted from when it sent the paper.
+          startTimerAt(paperReceivedAt + paper.secondsLeft * 1000);
+        } else if (startedAt && !Number.isNaN(startedAt.getTime())) {
           startTimerAt(startedAt.getTime() + minutes * 60_000);
         } else {
           startTimer();
@@ -541,7 +621,7 @@ export function CodingAssessmentPage() {
     clearEditorMarkers();
     setActiveOutputTab('output');
     try {
-      const res = await compilerService.runCode(
+      const res = await runOnServer(
         {
           language,
           script: code,
@@ -554,6 +634,7 @@ export function CodingAssessmentPage() {
           jobPrefix: assessment?.jobPrefix,
           createdAt: new Date().toISOString(),
         },
+        'RUN',
         { _skipErrorToast: true },
       );
       processCompilerResponse(res.data);
@@ -613,7 +694,7 @@ export function CodingAssessmentPage() {
       setCodePerQuestion((prev) => ({ ...prev, [currentQ.id]: code }));
       setLangPerQuestion((prev) => ({ ...prev, [currentQ.id]: language }));
 
-      await compilerService.runCode({
+      await runOnServer({
         language,
         script: code,
         customInput: '',
@@ -622,7 +703,7 @@ export function CodingAssessmentPage() {
         userEmail: user.email,
         jobPrefix: assessment.jobPrefix,
         createdAt: new Date().toISOString(),
-      });
+      }, 'SAVE');
 
       setQuestionStatus((prev) => ({ ...prev, [currentQ.id]: 'saved' }));
       showToast(MESSAGES.exam.questionSaved(currentIndex + 1), 'success');
@@ -664,7 +745,7 @@ export function CodingAssessmentPage() {
       setCodePerQuestion((prev) => ({ ...prev, [currentQ.id]: code }));
       setLangPerQuestion((prev) => ({ ...prev, [currentQ.id]: language }));
 
-      const res = await compilerService.runCode({
+      const res = await runOnServer({
         language,
         script: code,
         assessmentId: assessment.id,
@@ -673,7 +754,7 @@ export function CodingAssessmentPage() {
         jobPrefix: assessment.jobPrefix,
         testCases: currentQ.testCases,
         createdAt: new Date().toISOString(),
-      });
+      }, 'SUBMIT');
 
       processCompilerResponse(res.data);
       setQuestionStatus((prev) => ({ ...prev, [currentQ.id]: 'submitted' }));
@@ -718,15 +799,15 @@ export function CodingAssessmentPage() {
     return (
       <div className="text-center py-16">
         <p className="text-lg text-[var(--textSecondary)]">No assessment data found.</p>
-        <Button className="mt-4" onClick={() => navigate(ROUTES.CANDIDATE.ASSESSMENTS)}>
-          Back to Assessments
+        <Button className="mt-4" onClick={() => navigate(backTo)}>
+          {learningExam ? 'Back to roadmap' : 'Back to Assessments'}
         </Button>
       </div>
     );
   }
 
   if (examLock.status === 'blocked') {
-    return <ExamOpenElsewhere message={examLock.message} onBack={() => navigate(ROUTES.CANDIDATE.ASSESSMENTS)} />;
+    return <ExamOpenElsewhere message={examLock.message} onBack={() => navigate(backTo)} />;
   }
 
   if (loading) {
@@ -747,8 +828,8 @@ export function CodingAssessmentPage() {
           <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
           <h2 className="text-xl font-bold text-[var(--text)] mb-2">Failed to Load Exam</h2>
           <p className="text-[var(--textSecondary)] mb-6">{error}</p>
-          <Button onClick={() => navigate(ROUTES.CANDIDATE.ASSESSMENTS)}>
-            Back to Assessments
+          <Button onClick={() => navigate(backTo)}>
+            {learningExam ? 'Back to roadmap' : 'Back to Assessments'}
           </Button>
         </div>
       </div>
@@ -825,8 +906,10 @@ export function CodingAssessmentPage() {
       <div className="flex-shrink-0 z-10 bg-[var(--cardBg)] border-b border-[var(--border)] px-4 py-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Badge variant={assessment.assessmentType === 'CODING_EXPERT' ? 'error' : 'warning'}>
-              {assessmentTypeBadgeLabel(assessment.assessmentType)}
+            <Badge variant={!learningExam && assessment.assessmentType === 'CODING_EXPERT' ? 'error' : 'warning'}>
+              {learningExam
+                ? CODING_TEST_TITLE[learningExam.attempt.kind].toUpperCase()
+                : assessmentTypeBadgeLabel(assessment.assessmentType)}
             </Badge>
             <span className="text-sm text-[var(--textSecondary)]">{assessment.jobPrefix}</span>
 

@@ -497,6 +497,7 @@ export type LearningExamKind =
   | TopicTestKind
   | 'PRACTICE_MCQ'
   | 'PRACTICE_CODING'
+  | 'CODING_TEST'
   | 'REASSESSMENT'
   | 'COMMUNICATION';
 
@@ -624,6 +625,92 @@ export interface TestQuestion {
   explanation?: string | null;
 }
 
+/** Admin → candidate profile: a finished test, or the quick questions answered inside one topic. */
+export interface AnswerSheet {
+  id: string;
+  kind: 'TOPIC' | 'RETEST' | 'FINAL' | 'REASSESSMENT' | 'QUICK';
+  title: string;
+  jobPrefix?: string | null;
+  score?: number | null;
+  correct: number;
+  total: number;
+  /** Null for quick questions, which have no pass mark. */
+  passed?: boolean | null;
+  answeredAt?: string | null;
+}
+
+/** One row of the candidate's learning alerts. TEST stays until it is taken; the others until seen. */
+export interface LearningAlert {
+  id: string;
+  type: 'TEST' | 'FEEDBACK' | 'MENTOR' | 'ACCESS';
+  title: string;
+  detail?: string | null;
+  jobPrefix?: string | null;
+  at: string;
+  /** TEST only: the last date to start it. */
+  dueAt?: string | null;
+}
+
+export type LearnerStatus = 'STUCK' | 'INACTIVE' | 'ACTIVE' | 'NOT_STARTED' | 'COMPLETED';
+
+/** One candidate on one job, for the admin. `jobPrefix` is empty when they have Learn but no roadmap. */
+export interface LearnerRow {
+  email: string;
+  name: string;
+  jobPrefix: string;
+  jobTitle?: string | null;
+  learnOn: boolean;
+  hasPlan: boolean;
+  topicsTotal: number;
+  topicsCompleted: number;
+  percentComplete: number;
+  averageTestScore?: number | null;
+  lastWeeklyScore?: number | null;
+  bestFinalCodingScore?: number | null;
+  bestFinalTestScore?: number | null;
+  waitingTests: number;
+  missedTests: number;
+  lastActiveAt?: string | null;
+  status: LearnerStatus;
+  stuckOn?: string | null;
+  skills: { name: string; topicsCompleted: number; topicsTotal: number; averageScore?: number | null }[];
+}
+
+export interface AnswerSheetView {
+  sheet: AnswerSheet;
+  /** False when only the score was saved, so what they chose is unknown. */
+  answersKept: boolean;
+  questions: {
+    topic?: string | null;
+    prompt: string;
+    options: string[];
+    selectedIndex?: number | null;
+    correctIndex: number;
+    explanation?: string | null;
+  }[];
+  /** The coding part of a final test; each opens as a practice question. */
+  coding: { itemId: string; title: string }[];
+  /** Proctored tests only. */
+  warnings?: number | null;
+  /** Why a proctored test ended itself; null when the candidate submitted it. */
+  endReason?: string | null;
+}
+
+/** One conversation with the AI tutor or assistant; `topic` and `ref` together identify it. */
+export interface LearningConversation {
+  topic: string;
+  ref: string;
+  title: string;
+  questions: number;
+  lastAt: string;
+}
+
+export interface LearningConversationMessage {
+  role: 'candidate' | 'assistant';
+  content: string;
+  at: string;
+}
+
 export interface TopicTestScore {
   topicId: string;
   topicTitle: string;
@@ -652,6 +739,19 @@ export interface TopicTest {
   topicScores: TopicTestScore[];
   createdAt: string;
   submittedAt?: string | null;
+  /** Final test only: the coding part, solved in the practice editor against hidden tests. */
+  coding?: FinalCodingTask[];
+  /** Final test only: coding problems that must be solved to pass. */
+  codingToPass?: number;
+}
+
+export interface FinalCodingTask {
+  itemId: string;
+  title: string;
+  skill: string;
+  subjectTitle: string;
+  difficulty: string;
+  status: 'NOT_STARTED' | 'ATTEMPTED' | 'SOLVED';
 }
 
 /** Interview round / assessment labels for the results journey: L1 assessment, then the L2-L4 interviews. */

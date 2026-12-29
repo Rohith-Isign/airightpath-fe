@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
-  Clock,
   Edit3,
   Loader2,
   MessageSquareText,
@@ -218,12 +217,10 @@ export function LearningUpdatesPanel({
   const stats = useMemo(() => {
     const daily = items.filter((i) => i.cadence === 'DAILY').length;
     const weekly = items.filter((i) => i.cadence === 'WEEKLY').length;
-    const totalHours = items.reduce((sum, i) => sum + (i.hoursSpent ?? 0), 0);
     return {
       total: items.length,
       daily,
       weekly,
-      hours: Math.round(totalHours * 10) / 10,
     };
   }, [items]);
 
@@ -235,11 +232,10 @@ export function LearningUpdatesPanel({
   return (
     <div className="space-y-6">
       {/* Top KPI Summary */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <SummaryTile label="Total Updates" value={`${stats.total}`} sub="Saved in history" />
         <SummaryTile label="Daily Logs" value={`${stats.daily}`} sub="Day-by-day check-ins" />
         <SummaryTile label="Weekly Reviews" value={`${stats.weekly}`} sub="Week summaries" />
-        <SummaryTile label="Hours Logged" value={`${stats.hours}h`} sub="Total training time" />
       </div>
 
       {/* Main Split Grid: Submit Form + Submission History */}
@@ -291,8 +287,8 @@ export function LearningUpdatesPanel({
             })}
           </div>
 
-          {/* Date + Hours */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Date */}
+          <div>
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">
                 {cadence === 'DAILY' ? 'Date' : 'Week Starting'}
@@ -303,22 +299,6 @@ export function LearningUpdatesPanel({
                 value={periodDate}
                 onChange={(e) => setPeriodDate(e.target.value)}
                 required
-                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">
-                Hours Spent <span className="font-normal text-slate-400">(optional)</span>
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max={cadence === 'DAILY' ? 24 : 168}
-                value={hoursSpent}
-                onChange={(e) => setHoursSpent(e.target.value)}
-                placeholder={cadence === 'DAILY' ? 'e.g. 2.5' : 'e.g. 12'}
                 className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
@@ -514,11 +494,6 @@ export function LearningUpdatesPanel({
                           <Calendar size={12} className="text-slate-400" />
                           {formatPeriodLabel(item.cadence, item.periodDate)}
                         </span>
-                        {item.hoursSpent != null && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                            <Clock size={11} /> {item.hoursSpent}h
-                          </span>
-                        )}
                         {item.confidenceLevel != null && (
                           <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                             Confidence {item.confidenceLevel}/5

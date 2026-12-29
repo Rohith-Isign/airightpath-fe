@@ -23,6 +23,7 @@ export const ROUTES = {
     USERS: '/admin/users',
     RELEASE_ACCESS: '/admin/release-access',
     MENTOR_REQUESTS: '/admin/mentor-requests',
+    LEARNING_PROGRESS: '/admin/learning-progress',
     QUESTION_BANK: '/admin/question-bank',
     userDetail: (email: string) => `/admin/users/${encodeURIComponent(email)}`,
     ATS: '/admin/ats',
@@ -84,6 +85,7 @@ export const ROUTES = {
       `/candidate/learn/roadmap${jobPrefix ? `?jobPrefix=${encodeURIComponent(jobPrefix)}` : ''}`,
     /** Learn → Job-ready skills, a page of its own. */
     LEARN_SKILLS: '/candidate/learn/skills',
+    LEARN_CODING_RESULTS: '/candidate/learn/coding-results',
     GROW: '/candidate/grow',
     growForJob: (jobPrefix: string) => `/candidate/grow?jobPrefix=${encodeURIComponent(jobPrefix)}`,
     CAREER: '/candidate/career',

@@ -354,7 +354,7 @@ export function TopicMcqQuiz({
             <button
               type="button"
               onClick={handleRetake}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 dark:bg-emerald-600"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:opacity-90"
             >
               <RotateCcw size={14} /> Retake Exam
             </button>

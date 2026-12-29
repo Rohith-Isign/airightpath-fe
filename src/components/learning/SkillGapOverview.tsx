@@ -10,7 +10,7 @@ import type {
 } from '@/types/learning.types';
 
 const PRIORITY_VARIANT = { HIGH: 'error', MEDIUM: 'warning', LOW: 'info' } as const;
-const STATUS_LABEL = { WEAK: 'Weak', PARTIAL: 'Partly shown', NOT_ASSESSED: 'Not assessed' } as const;
+const STATUS_LABEL = { WEAK: 'Weak', PARTIAL: 'Partly shown', NOT_ASSESSED: 'To improve' } as const;
 
 function stageLabel(stage: string): string {
   return stage.replace(/_/g, ' ').replace(/\bL(\d)\b/, 'L$1');
@@ -21,7 +21,7 @@ function stageLabel(stage: string): string {
  *
  * Business rules shown here:
  * - Every gap lists the evidence it came from (question numbers, what was missed).
- * - "Not assessed" is shown without a score: the interview never tested it, which
+ * - "To improve" is shown without a score: the interview never tested it, which
  *   is a gap in coverage, not a low mark.
  * - Sources say how many questions went unanswered and whether a person reviewed
  *   the result, so the candidate can see how solid the evidence is.
@@ -155,7 +155,7 @@ function GapCard({ gap }: { gap: SkillGapItem }) {
 
       {notAssessed ? (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-[var(--textSecondary)]">
-          <AlertTriangle size={12} /> No score — this was never tested, so it is shown apart from low marks.
+          <AlertTriangle size={12} /> The role needs this skill. Learn it and pass its topic tests.
         </p>
       ) : (
         <div className="mt-3 space-y-1">

@@ -2,15 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
+  Check,
+  ChevronDown,
   CheckCircle2,
   Loader2,
   Lock,
-  ArrowRight,
   Map as MapIcon,
   MessageCircle,
   RefreshCw,
   Sparkles,
-  Target,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ROUTES } from '@/config/routes';
+import { LearnHub } from '@/components/learning/LearnHub';
 import { SkillGapOverview } from '@/components/learning/SkillGapOverview';
 import { JobReadySkills } from '@/components/learning/JobReadySkills';
 import { CommunicationPage } from '@/pages/candidate/CommunicationPage';
@@ -97,6 +98,8 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   const showFinal = searchParams.get('view') === 'final';
   /** A tutorial chapter opened inside the roadmap's skill view (?skill=Java&chapter=java-oop). */
   const chapterKey = searchParams.get('chapter');
+  /** Optional topic highlighted when navigating Overview → Skill Roadmap → Lesson. */
+  const focusTopicId = searchParams.get('focusTopic');
   const sectionParam = searchParams.get('section');
   /**
    * Learn's section is its path: /learn is the hub that offers the two, and each
@@ -266,6 +269,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     next.delete('view');
     next.delete('skill');
     next.delete('chapter');
+    next.delete('focusTopic');
     next.set('section', 'roadmap');
     if (id) {
       next.set('topic', id);
@@ -280,10 +284,15 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
   };
 
   /**
-   * A skill tab opens that skill's tutorial inside the roadmap: its chapters Basic → Advanced,
-   * or one chapter. Home (null) goes back to the roadmap overview.
+   * A skill tab opens that skill's roadmap (Basic → Intermediate → Advanced) first,
+   * optionally highlighting one topic before opening its lesson/exam.
    */
-  const openSkill = (skill: string | null, chapter: string | null = null, tab?: 'lesson' | 'test') => {
+  const openSkill = (
+    skill: string | null,
+    chapter: string | null = null,
+    tab?: 'lesson' | 'test',
+    highlightTopicId?: string | null,
+  ) => {
     if (!skill) return openTopic(null);
     const next = new URLSearchParams(searchParams);
     next.delete('view');
@@ -292,6 +301,8 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
     next.set('skill', skill);
     if (chapter) next.set('chapter', chapter);
     else next.delete('chapter');
+    if (highlightTopicId) next.set('focusTopic', highlightTopicId);
+    else next.delete('focusTopic');
     if (tab === 'test') next.set('tab', 'test');
     else next.delete('tab');
     setSearchParams(next);
@@ -365,7 +376,11 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
       ) : !learnOn ? (
         <LockedModule requiredTier="LEARN" />
       ) : onHub ? (
-        <LearnHub hasResults={jobs.length > 0} awaitingRelease={awaitingRelease} onOpen={openSection} />
+        <LearnHub
+          dashboard={dashboard}
+          onRoadmap={() => openSection('roadmap')}
+          onSkills={() => openSection('skills')}
+        />
       ) : (
         <>
           {learnSection === 'skills' ? (
@@ -475,6 +490,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
               initialTopicTab={topicTabParam}
               activeSkill={activeSkill}
               chapterKey={chapterKey}
+              focusTopicId={focusTopicId}
               showFinal={showFinal}
               onGenerate={generate}
               openTopic={openTopic}
@@ -765,6 +781,22 @@ function PlanModuleBody({
 }
 
 /** "My interview roadmap": the plan built from released results for one job. */
+const JOB_STATUS: Record<string, { label: string; cls: string }> = {
+  saved: { label: 'Roadmap saved', cls: 'bg-[var(--success)]/12 text-[var(--success)]' },
+  released: { label: 'Results released', cls: 'bg-[var(--primary)]/10 text-[var(--primary)]' },
+  waiting: { label: 'Awaiting release', cls: 'bg-[var(--warning)]/15 text-[var(--warning)]' },
+  none: { label: 'Not attempted', cls: 'bg-[var(--border)] text-[var(--textSecondary)]' },
+};
+
+function jobStatus(j: LearningJobCatalogItem) {
+  return JOB_STATUS[j.hasPlan ? 'saved' : j.resultsReleased ? 'released' : j.attempted ? 'waiting' : 'none'];
+}
+
+/**
+ * The job picker opposite the roadmap title: the chosen job's title, its ID and
+ * status, and a list that opens below without covering the page's figures.
+ * Keyboard: Enter / Space opens, arrows move, Escape closes.
+ */
 function JobIdDropdown({
   options,
   value,
@@ -774,33 +806,94 @@ function JobIdDropdown({
   value: string;
   onChange: (prefix: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const current = options.find((o) => o.jobPrefix === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  if (!current) return null;
+  const choose = (prefix: string) => {
+    setOpen(false);
+    if (prefix !== value) onChange(prefix);
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') setOpen(false);
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setActive((i) => Math.min(options.length - 1, i + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((i) => Math.max(0, i - 1));
+    } else if ((e.key === 'Enter' || e.key === ' ') && open) {
+      e.preventDefault();
+      choose(options[active].jobPrefix);
+    }
+  };
+  const st = jobStatus(current);
+
   return (
-    <label className="inline-flex max-w-full items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-sm">
-      <span className="shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
-        Job ID
-      </span>
-      <select
-        aria-label="Select job ID"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="min-w-[200px] max-w-[360px] bg-transparent pr-1 text-sm font-semibold text-[var(--text)] outline-none"
+    <div ref={boxRef} className="relative w-full sm:w-[340px]" onKeyDown={onKey}>
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          setActive(Math.max(0, options.indexOf(current)));
+          setOpen((o) => !o);
+        }}
+        className="flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left shadow-sm transition hover:border-[var(--primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
       >
-        {options.map((j) => {
-          const status = j.hasPlan
-            ? 'Roadmap saved'
-            : j.resultsReleased
-              ? 'Results released'
-              : j.attempted
-                ? 'Awaiting approval'
-                : 'Not attempted';
-          return (
-            <option key={j.jobPrefix} value={j.jobPrefix}>
-              {j.jobPrefix} · {j.jobTitle} ({status})
-            </option>
-          );
-        })}
-      </select>
-    </label>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
+            Job · {current.jobPrefix}
+          </span>
+          <span className="block truncate text-sm font-semibold text-[var(--text)]">{current.jobTitle}</span>
+        </span>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${st.cls}`}>{st.label}</span>
+        <ChevronDown size={16} className={`shrink-0 text-[var(--textSecondary)] transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          aria-label="Select job"
+          className="absolute right-0 z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl sm:w-[380px]"
+        >
+          {options.map((j, i) => {
+            const s = jobStatus(j);
+            const selected = j.jobPrefix === current.jobPrefix;
+            return (
+              <li key={j.jobPrefix} role="option" aria-selected={selected}>
+                <button
+                  type="button"
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => choose(j.jobPrefix)}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition ${
+                    i === active ? 'bg-[var(--surfaceHover)]' : ''
+                  }`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-[var(--text)]">{j.jobTitle}</span>
+                    <span className="block text-xs text-[var(--textSecondary)]">{j.jobPrefix}</span>
+                  </span>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${s.cls}`}>{s.label}</span>
+                  {selected && <Check size={15} className="shrink-0 text-[var(--primary)]" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -816,6 +909,7 @@ function Roadmap({
   initialTopicTab,
   activeSkill,
   chapterKey,
+  focusTopicId,
   showFinal,
   onGenerate,
   openTopic,
@@ -834,10 +928,11 @@ function Roadmap({
   initialTopicTab: 'lesson' | 'test';
   activeSkill: string | null;
   chapterKey: string | null;
+  focusTopicId: string | null;
   showFinal: boolean;
   onGenerate: (regenerate: boolean) => Promise<void>;
   openTopic: (id: string | null, tab?: 'lesson' | 'test') => void;
-  openSkill: (skill: string | null, chapter?: string | null, tab?: 'lesson' | 'test') => void;
+  openSkill: (skill: string | null, chapter?: string | null, tab?: 'lesson' | 'test', highlightTopicId?: string | null) => void;
   openFinal: () => void;
   onStatusChange: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }) {
@@ -871,8 +966,16 @@ function Roadmap({
     60_000,
   );
   void chapterKey;
-  // Technical skills first, soft skills (communication…) last; the same order everywhere on the roadmap.
-  const skillOrder = useMemo(() => (plan ? orderSkills(plan.topics, report?.gaps) : []), [plan, report]);
+  // Technical skills first, soft skills last; strictly match the Job ID's required skills when configured.
+  const skillOrder = useMemo(() => {
+    if (!plan) return [];
+    const ordered = orderSkills(plan.topics, report?.gaps);
+    const req = report?.requiredSkills ?? [];
+    if (req.length === 0) return ordered;
+    const reqSet = new Set(req.map((s) => s.trim().toLowerCase()));
+    const matched = ordered.filter((s) => reqSet.has(s.trim().toLowerCase()));
+    return matched.length > 0 ? matched : ordered;
+  }, [plan, report]);
 
   const build = async (regenerate: boolean) => {
     setBuilding(true);
@@ -920,7 +1023,7 @@ function Roadmap({
                   {[
                     'Where you are in each skill',
                     'What to learn, Basics → Advanced',
-                    'Lessons, practice and tests, week by week',
+                    'Lessons, practice and tests, step by step',
                   ].map((t) => (
                     <li key={t} className="flex items-start gap-2 rounded-xl bg-[var(--primary)]/10 px-3 py-2">
                       <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> {t}
@@ -964,7 +1067,9 @@ function Roadmap({
             links={links}
             headerRight={jobPicker}
             onOpenTopic={openTopic}
-            onOpenChapter={(skill, chapter) => openSkill(skill, chapter ?? null)}
+            onOpenChapter={(skill, chapter, highlightTopicId) =>
+              openSkill(skill, chapter ?? null, undefined, highlightTopicId ?? null)
+            }
             onFinal={openFinal}
           />
         </div>
@@ -1012,6 +1117,7 @@ function Roadmap({
               plan={plan}
               gap={report?.gaps.find((g) => g.skillName.toLowerCase() === activeSkill.toLowerCase())}
               subject={skillSubject ?? null}
+              focusTopicId={focusTopicId}
               onBackToRoadmap={() => openTopic(null)}
               onOpenTopic={(id, tab) => openTopic(id, tab ?? 'lesson')}
               onOpenChapter={(tKey, tab) => openSkill(activeSkill, tKey, tab === 'practice' ? 'test' : 'lesson')}
@@ -1024,78 +1130,6 @@ function Roadmap({
 }
 
 type LearnSection = 'skills' | 'roadmap';
-
-/**
- * Learn's front door: the two things it offers, and nothing else. The content of
- * each opens at its own address, so the candidate chooses before they read.
- */
-function LearnHub({
-  hasResults,
-  awaitingRelease,
-  onOpen,
-}: {
-  hasResults: boolean;
-  awaitingRelease: number;
-  onOpen: (s: LearnSection) => void;
-}) {
-  const waiting = !hasResults && awaitingRelease > 0;
-  const cards: {
-    key: LearnSection;
-    label: string;
-    hint: string;
-    body: string;
-    cta: string;
-    icon: ReactElement;
-  }[] = [
-    {
-      key: 'roadmap',
-      label: 'My interview roadmap',
-      hint: hasResults
-        ? 'Built from your released results'
-        : waiting
-          ? 'Waiting for admin access'
-          : 'Requires admin-released results',
-      body: hasResults
-        ? 'See your released results for each job ID, exact skill gaps from your interview transcript, and a permanent step-by-step roadmap to master every required job skill.'
-        : waiting
-          ? 'Your results are in, but the administrator has not granted access yet. Once approved for a job ID, your results and roadmap builder will unlock here.'
-          : 'Once an administrator releases your assessment or interview results for a job ID, you can view them and build your personal roadmap here.',
-      cta: hasResults ? 'Open my roadmap' : 'Check access',
-      icon: <MapIcon size={22} />,
-    },
-    {
-      key: 'skills',
-      label: 'Job-ready skills',
-      hint: 'Developer roadmaps · Step-by-step paths',
-      body: 'Explore interactive step-by-step developer roadmaps for every role and skill — Frontend, React, Backend, Git, DevOps, AI & more. Click any skill node for deep guides, commands, and interview Q&As.',
-      cta: 'Explore roadmaps',
-      icon: <Target size={22} />,
-    },
-  ];
-  return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {cards.map((c) => (
-        <button
-          key={c.key}
-          type="button"
-          onClick={() => onOpen(c.key)}
-          className="group flex h-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
-        >
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
-            {c.icon}
-          </span>
-          <span className="mt-4 text-lg font-bold text-[var(--text)]">{c.label}</span>
-          <span className="mt-0.5 text-xs font-semibold uppercase tracking-wide text-[var(--primary)]">{c.hint}</span>
-          <span className="mt-3 flex-1 text-sm leading-relaxed text-[var(--textSecondary)]">{c.body}</span>
-          <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[var(--primary)]">
-            {c.cta}
-            <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /**
  * The roadmap's skill tabs: Home, one tab per skill in study order, and the final test.

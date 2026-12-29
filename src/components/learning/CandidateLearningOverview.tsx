@@ -701,7 +701,7 @@ export function CandidateLearningOverview() {
                             </Badge>
                           </div>
                           <p className="text-[11px] font-medium text-[var(--primary)]">
-                            {topic.skillName} · ~{topic.estimatedMinutes} min
+                            {topic.skillName}
                           </p>
                           <p className="line-clamp-2 text-xs text-[var(--textSecondary)]">
                             {topic.conceptSummary || topic.objectives.slice(0, 2).join(' · ')}
@@ -813,7 +813,7 @@ export function CandidateLearningOverview() {
                             </Badge>
                           </div>
                           <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
-                            ~{task.estimatedMinutes} min practice &amp; topic assessment
+                            Practice &amp; topic assessment
                           </p>
                         </div>
                         <Button size="sm" variant="outline" onClick={task.onOpen}>

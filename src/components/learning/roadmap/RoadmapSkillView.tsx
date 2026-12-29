@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Circle,
   ClipboardCheck,
-  Clock,
   Flag,
   Layers,
   Sparkles,
@@ -49,6 +48,7 @@ interface RoadmapSkillViewProps {
   plan: LearningPlan;
   gap?: SkillGapItem;
   subject?: SubjectView | null;
+  focusTopicId?: string | null;
   onBackToRoadmap: () => void;
   onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
   onOpenChapter?: (topicKey: string, tab?: 'lesson' | 'practice') => void;
@@ -66,11 +66,23 @@ export function RoadmapSkillView({
   plan,
   gap,
   subject = null,
+  focusTopicId = null,
   onBackToRoadmap,
   onOpenTopic,
   onOpenChapter,
 }: RoadmapSkillViewProps) {
   const [stageFilter, setStageFilter] = useState<StageKey>('ALL');
+
+  useEffect(() => {
+    if (!focusTopicId) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(`roadmap-topic-${focusTopicId}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [focusTopicId]);
 
   const topics = useMemo(
     () =>
@@ -126,7 +138,7 @@ export function RoadmapSkillView({
       : gapScore != null && gapScore < 70
         ? { label: 'Needs Improvement', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' }
         : gap?.status === 'NOT_ASSESSED'
-          ? { label: 'Job Required · Not Assessed Yet', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' }
+          ? { label: 'Job Required · To Improve', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' }
           : { label: 'On Track', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' };
 
   return (
@@ -321,6 +333,7 @@ export function RoadmapSkillView({
                         key={topic.id}
                         topic={topic}
                         index={idx + 1}
+                        highlighted={Boolean(focusTopicId && topic.id === focusTopicId)}
                         stageBadge={meta.badgeClass}
                         stageLabel={meta.label}
                         accentBorder={meta.accentBorder}
@@ -354,6 +367,7 @@ export function RoadmapSkillView({
 function TopicCard({
   topic,
   index,
+  highlighted = false,
   stageBadge,
   stageLabel,
   accentBorder,
@@ -362,6 +376,7 @@ function TopicCard({
 }: {
   topic: LearningTopic;
   index: number;
+  highlighted?: boolean;
   stageBadge: string;
   stageLabel: string;
   accentBorder: string;
@@ -373,18 +388,25 @@ function TopicCard({
 
   return (
     <article
-      className={`flex h-full flex-col rounded-2xl border bg-[var(--surface)] p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
-        done ? 'border-emerald-300 dark:border-emerald-800' : accentBorder
+      id={`roadmap-topic-${topic.id}`}
+      className={`flex h-full flex-col rounded-2xl border bg-[var(--surface)] p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md scroll-mt-24 ${
+        highlighted
+          ? 'border-2 border-emerald-500 ring-4 ring-emerald-500/15'
+          : done
+            ? 'border-emerald-300 dark:border-emerald-800'
+            : accentBorder
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${stageBadge}`}>
             {stageLabel} · #{index}
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--textSecondary)]">
-            <Clock size={12} /> ~{topic.estimatedMinutes || 30} min
-          </span>
+          {highlighted && (
+            <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+              Selected Topic
+            </span>
+          )}
         </div>
 
         {done ? (

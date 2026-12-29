@@ -250,9 +250,15 @@ export function TestRunner({
   onNextTopic,
   onRetake,
   retaking = false,
+  onSubmit = learningService.submitTest,
+  autoSubmit = false,
 }: {
   test: TopicTest;
   onSubmitted: (t: TopicTest) => void;
+  /** Sends the answers; the proctored final test adds its own record to them. */
+  onSubmit?: (testId: string, answers: Record<string, number>) => Promise<TopicTest>;
+  /** Turned on to submit what is answered so far, without asking. */
+  autoSubmit?: boolean;
   onReadLesson?: () => void;
   onBackToTopics?: () => void;
   onNextTopic?: () => void;
@@ -274,15 +280,15 @@ export function TestRunner({
   const answered = Object.keys(answers).length;
   const unanswered = test.questions.length - answered;
 
-  const submit = async () => {
-    if (unanswered > 0 && !confirming) {
+  const submit = async (force = false) => {
+    if (unanswered > 0 && !confirming && !force) {
       setConfirming(true);
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      onSubmitted(await learningService.submitTest(test.id, answers));
+      onSubmitted(await onSubmit(test.id, answers));
     } catch (err) {
       setError(errorText(err, 'Could not submit the test. Your answers are still here — try again.'));
     } finally {
@@ -290,6 +296,12 @@ export function TestRunner({
       setConfirming(false);
     }
   };
+
+  useEffect(() => {
+    if (autoSubmit && !done) void submit(true);
+    // once, when it is turned on; if sending fails the button below still works
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSubmit]);
 
   return (
     <div className="space-y-5">
@@ -407,7 +419,7 @@ export function TestRunner({
                 Keep answering
               </Button>
             )}
-            <Button isLoading={submitting} onClick={submit}>
+            <Button isLoading={submitting} onClick={() => void submit()}>
               {confirming ? 'Submit anyway' : 'Submit exam'}
             </Button>
           </div>
@@ -465,7 +477,13 @@ function TestResult({
                 test.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-800 dark:text-amber-300'
               }`}
             >
-              {test.passed ? 'Exam Passed · Topic Completed' : 'Not Passed Yet · Read & Retake'}
+              {test.kind === 'FINAL'
+                ? test.passed
+                  ? 'Final test passed'
+                  : 'Final test not passed yet'
+                : test.passed
+                  ? 'Exam Passed · Topic Completed'
+                  : 'Not Passed Yet · Read & Retake'}
             </p>
             <p className="mt-0.5 text-2xl font-extrabold text-[var(--text)] tabular-nums">
               {score}% <span className="text-sm font-semibold text-[var(--textSecondary)]">({test.passMark}% required)</span>

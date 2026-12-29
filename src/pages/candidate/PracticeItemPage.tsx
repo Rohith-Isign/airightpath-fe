@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
 import {
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   Play,
   RotateCcw,
   Send,
+  Trophy,
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -22,6 +23,7 @@ import { RichText } from '@/components/learning/RichText';
 import { LockedModule } from '@/components/learning/LockedModule';
 import { BadgeIcon, DifficultyChip, KindChip, StatusIcon } from '@/components/practice/PracticeWidgets';
 import { BackBar } from '@/components/learning/BackBar';
+import { ChapterTest } from '@/components/practice/ChapterTest';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { ROUTES } from '@/config/routes';
 import { LearningServiceError, learningService } from '@/services/learning.service';
@@ -33,7 +35,10 @@ import {
   type Badge,
   type CodeRunResult,
   type CodingView,
+  type ItemSummary,
   type PracticeItemView,
+  type PracticeStatus,
+  type SubjectView,
 } from '@/types/practice.types';
 
 /**
@@ -61,6 +66,24 @@ export function PracticeItemPage() {
     learningService.practice.getItem(itemId),
   );
   const item = data ?? null;
+  /** The questions of the open chapter test, fixed when it opens so that saving answers does not change them. */
+  const [test, setTest] = useState<{ items: ItemSummary[]; round: number } | null>(null);
+  const [params, setParams] = useSearchParams();
+  // The chapter's question list: progress across questions and the final result.
+  const subjectKey = data?.subjectKey ?? null;
+  const subject = useCachedLoad<SubjectView>(subjectKey ? `practice:subject:${subjectKey}` : null, () =>
+    learningService.practice.getSubject(subjectKey!),
+  );
+  // ?retake=1, from the test history: straight into the chapter test.
+  const retakeTopic = params.get('retake') ? data?.topicKey : null;
+  const subjectData = subject.data;
+  useEffect(() => {
+    if (!retakeTopic || !subjectData) return;
+    const items = toRetake(subjectData.topics.find((t) => t.key === retakeTopic)?.items ?? []);
+    if (items.length > 0) setTest({ items, round: 0 });
+    setParams({}, { replace: true });
+  }, [retakeTopic, subjectData, setParams]);
+
   const locked = loadError instanceof LearningServiceError && loadError.isLocked;
   const error =
     loadError && !locked
@@ -101,6 +124,23 @@ export function PracticeItemPage() {
 
   const pathLink = ROUTES.CANDIDATE.learnSkills(item.subjectKey, item.topicKey);
   const isCoding = item.kind === 'CODING';
+  const topicRow = subject.data?.topics.find((t) => t.key === item.topicKey);
+  const topicItems = [...(topicRow?.items ?? [])].sort((a, b) => a.position - b.position);
+  const mcqItems = topicItems.filter((q) => q.kind === 'MCQ');
+  const openTest = toRetake(mcqItems);
+  const isRetake = openTest.some((q) => q.status === 'ATTEMPTED');
+  const startTest = () => setTest({ items: openTest, round: 0 });
+  const codingNext = topicItems.find((q) => q.kind === 'CODING' && q.status !== 'SOLVED');
+  // Keeps the chapter list in step with an answer, without refetching it.
+  const markStatus = (id: string, status: PracticeStatus) => {
+    if (!subject.data) return;
+    subject.setData({
+      ...subject.data,
+      topics: subject.data.topics.map((t) =>
+        t.key !== item.topicKey ? t : { ...t, items: t.items.map((q) => (q.id === id ? { ...q, status } : q)) },
+      ),
+    });
+  };
 
   return (
     <div
@@ -159,7 +199,54 @@ export function PracticeItemPage() {
       </header>
 
       {item.kind === 'MCQ' && item.mcq ? (
-        <McqPanel key={item.id} item={item} onAnswered={(next, badges) => (setItem(next), celebrate(badges))} />
+        <>
+          <McqProgress
+            items={mcqItems}
+            currentId={item.id}
+            onOpen={(id) => navigate(ROUTES.CANDIDATE.practiceItem(id))}
+            onTest={isRetake || openTest.length >= 2 ? startTest : undefined}
+            testCount={openTest.length}
+            retake={isRetake}
+          />
+          {test && (
+            <ChapterTest
+              key={test.round}
+              items={test.items}
+              topicTitle={item.topicTitle}
+              onRetake={(ids) =>
+                setTest({ items: test.items.filter((q) => ids.includes(q.id)), round: test.round + 1 })
+              }
+              onClose={() => {
+                setTest(null);
+                void reload();
+                // Answers are saved together, so the list is read again rather than pieced together.
+                void subject.reload();
+              }}
+              onAnswered={markStatus}
+            />
+          )}
+          <McqPanel
+            key={`${item.id}:${item.attempts}`}
+            item={item}
+            onAnswered={(next, badges) => {
+              setItem(next);
+              celebrate(badges);
+              markStatus(next.id, next.status);
+            }}
+          />
+          {item.mcq.selectedIndex != null &&
+            mcqItems.length > 0 &&
+            mcqItems.every((q) => q.status !== 'NOT_STARTED') && (
+              <McqResult
+                items={mcqItems}
+                topicTitle={item.topicTitle}
+                onOpen={(id) => navigate(ROUTES.CANDIDATE.practiceItem(id))}
+                onChapter={() => navigate(pathLink)}
+                onRetake={startTest}
+                onCoding={codingNext ? () => navigate(ROUTES.CANDIDATE.practiceItem(codingNext.id)) : undefined}
+              />
+            )}
+        </>
       ) : item.coding ? (
         <CodingPanel key={item.id} item={item} coding={item.coding} onSubmitted={reload} onBadges={celebrate} />
       ) : null}
@@ -178,6 +265,11 @@ function BackToPath() {
   );
 }
 
+/** The chapter's MCQs not answered right yet. */
+function toRetake(items: ItemSummary[]) {
+  return items.filter((q) => q.kind === 'MCQ' && q.status !== 'SOLVED').sort((a, b) => a.position - b.position);
+}
+
 // ── MCQ ─────────────────────────────────────────────────────────────────────
 
 function McqPanel({
@@ -192,6 +284,21 @@ function McqPanel({
   const answered = mcq.selectedIndex != null;
   const [choice, setChoice] = useState<number | null>(mcq.selectedIndex ?? null);
   const [saving, setSaving] = useState(false);
+  const submitRef = useRef<() => Promise<void>>(async () => {});
+
+  // Keys A–D (or 1–4) pick an option, Enter checks it.
+  useEffect(() => {
+    if (answered) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && /input|textarea|select/i.test(e.target.tagName)) return;
+      const k = e.key.toLowerCase();
+      const idx = /^[a-z]$/.test(k) ? k.charCodeAt(0) - 97 : /^[1-9]$/.test(k) ? Number(k) - 1 : -1;
+      if (idx >= 0 && idx < mcq.options.length) setChoice((c) => (c === idx ? null : idx));
+      else if (e.key === 'Enter' && choice != null && !saving) void submitRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [answered, choice, saving, mcq.options.length]);
 
   const submit = async () => {
     if (choice == null) return;
@@ -202,7 +309,7 @@ function McqPanel({
         {
           ...item,
           status: r.item.status,
-          attempts: 1,
+          attempts: item.attempts + 1,
           mcq: { ...mcq, selectedIndex: choice, correctIndex: r.correctIndex, explanation: r.explanation },
         },
         r.newBadges,
@@ -214,9 +321,11 @@ function McqPanel({
     }
   };
 
+  submitRef.current = submit;
+
   return (
     <div className="max-w-3xl space-y-5">
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-5">
         <RichText text={mcq.prompt} />
       </div>
       <div className="space-y-2" role="radiogroup" aria-label="Options">
@@ -242,11 +351,21 @@ function McqPanel({
                       : 'border-[var(--border)] hover:bg-[var(--surfaceHover)]'
               }`}
             >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-xs font-bold text-[var(--textSecondary)]">
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+                  isSelected && !answered
+                    ? 'border-[var(--success)] bg-[var(--success)] text-white'
+                    : 'border-[var(--border)] text-[var(--textSecondary)]'
+                }`}
+              >
                 {String.fromCharCode(65 + i)}
               </span>
               <span className="flex-1 whitespace-pre-wrap text-[var(--text)]">{opt}</span>
-              {isSelected && !answered && <CheckCircle2 size={18} className="text-[var(--success)]" aria-hidden="true" />}
+              {isSelected && !answered && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--success)]">
+                  <CheckCircle2 size={18} aria-hidden="true" /> Selected
+                </span>
+              )}
               {isCorrect && <CheckCircle2 size={18} className="text-[var(--success)]" />}
               {isWrongPick && <XCircle size={18} className="text-[var(--error)]" />}
             </button>
@@ -263,7 +382,11 @@ function McqPanel({
               Clear selection
             </Button>
           )}
-          <span className="text-xs text-[var(--textSecondary)]">Your first answer counts — think it through.</span>
+          <span className="text-xs text-[var(--textSecondary)]">
+            {choice == null
+              ? 'Pick an option. Click it again to unselect.'
+              : 'Click the option again to unselect.'}
+          </span>
         </div>
       ) : (
         <div
@@ -284,6 +407,160 @@ function McqPanel({
         </div>
       )}
     </div>
+  );
+}
+
+// ── Chapter progress and result ─────────────────────────────────────────
+
+/** One dot per MCQ in the chapter: answered right, wrong, or still open; click to jump. */
+function McqProgress({
+  items,
+  currentId,
+  onOpen,
+  onTest,
+  testCount,
+  retake,
+}: {
+  items: ItemSummary[];
+  currentId: string;
+  onOpen: (id: string) => void;
+  onTest?: () => void;
+  testCount: number;
+  retake: boolean;
+}) {
+  if (items.length < 2) return null;
+  const index = items.findIndex((q) => q.id === currentId);
+  const done = items.filter((q) => q.status !== 'NOT_STARTED').length;
+  const right = items.filter((q) => q.status === 'SOLVED').length;
+  return (
+    <div className="max-w-3xl space-y-2 rounded-xl border border-[var(--border)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="font-semibold text-[var(--text)]">
+          Question {index + 1} of {items.length}
+        </span>
+        <span className="text-xs text-[var(--textSecondary)]">
+          {done} answered · <span className="font-semibold text-[var(--success)]">{right} correct</span>
+        </span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-[var(--border)]">
+        <div
+          className="h-full rounded-full bg-[var(--primary)] transition-all"
+          style={{ width: `${(done / items.length) * 100}%` }}
+        />
+      </div>
+      {onTest && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--primary)]/5 px-3 py-2">
+          <span className="text-xs text-[var(--textSecondary)]">
+            {retake
+              ? `Take the test again: ${testCount} question${testCount === 1 ? '' : 's'} not right yet.`
+              : `Exam practice: answer the ${testCount} open questions together.`}
+          </span>
+          <Button size="sm" onClick={onTest}>
+            {retake ? 'Retake test' : 'Take chapter test'}
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5" aria-label="Questions in this chapter">
+        {items.map((q, i) => (
+          <button
+            key={q.id}
+            type="button"
+            onClick={() => onOpen(q.id)}
+            aria-current={q.id === currentId ? 'step' : undefined}
+            title={`Question ${i + 1}: ${STATUS_LABEL[q.status]}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-full border text-xs font-semibold transition ${
+              q.status === 'SOLVED'
+                ? 'border-[var(--success)] bg-[var(--success)] text-white'
+                : q.status === 'ATTEMPTED'
+                  ? 'border-[var(--error)] bg-[var(--error)] text-white'
+                  : 'border-[var(--border)] text-[var(--textSecondary)] hover:border-[var(--primary)]'
+            } ${q.id === currentId ? 'ring-2 ring-[var(--primary)] ring-offset-2 ring-offset-[var(--background)]' : ''}`}
+          >
+            {i + 1}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const PASS_MARK = 70;
+
+/** Shown once every MCQ in the chapter is answered: score, pass or revise, and what to review. */
+function McqResult({
+  items,
+  topicTitle,
+  onOpen,
+  onChapter,
+  onCoding,
+  onRetake,
+}: {
+  items: ItemSummary[];
+  topicTitle: string;
+  onOpen: (id: string) => void;
+  onChapter: () => void;
+  onCoding?: () => void;
+  onRetake: () => void;
+}) {
+  const right = items.filter((q) => q.status === 'SOLVED').length;
+  const wrong = items.filter((q) => q.status === 'ATTEMPTED');
+  const score = Math.round((right / items.length) * 100);
+  const passed = score >= PASS_MARK;
+  return (
+    <section
+      aria-live="polite"
+      className={`max-w-3xl space-y-4 rounded-2xl border-2 p-5 ${
+        passed ? 'border-[var(--success)]' : 'border-[var(--warning)]'
+      }`}
+    >
+      <div className="flex flex-wrap items-center gap-4">
+        <div
+          className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full border-4 ${
+            passed ? 'border-[var(--success)] text-[var(--success)]' : 'border-[var(--warning)] text-[var(--warning)]'
+          }`}
+        >
+          <span className="text-2xl font-extrabold">{score}%</span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 text-lg font-bold text-[var(--text)]">
+            {passed && <Trophy size={18} className="text-[var(--success)]" />}
+            {passed ? 'Chapter practice complete!' : 'Not passed yet. Revise and take the test again.'}
+          </p>
+          <p className="text-sm text-[var(--textSecondary)]">
+            {topicTitle}: {right} of {items.length} correct · {wrong.length} wrong · pass mark {PASS_MARK}%
+          </p>
+        </div>
+      </div>
+      {wrong.length > 0 && (
+        <div>
+          <p className="text-sm font-semibold text-[var(--text)]">Review these</p>
+          <ul className="mt-1 space-y-1">
+            {wrong.map((q) => (
+              <li key={q.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(q.id)}
+                  className="inline-flex items-center gap-1.5 text-sm text-[var(--error)] hover:underline"
+                >
+                  <XCircle size={14} /> Q{items.indexOf(q) + 1}. {q.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {wrong.length > 0 && <Button onClick={onRetake}>Retake test</Button>}
+        {onCoding && (
+          <Button variant={wrong.length > 0 ? 'outline' : 'primary'} onClick={onCoding}>
+            Try the coding problems
+          </Button>
+        )}
+        <Button variant={onCoding || wrong.length > 0 ? 'outline' : 'primary'} onClick={onChapter}>
+          {passed ? 'Back to chapter' : 'Re-read the chapter'}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -448,9 +725,7 @@ function CodingPanel({
       </div>
 
       {/* Editor */}
-      <div
-        className="space-y-3 xl:flex xl:min-h-0 xl:min-w-0 xl:flex-col xl:gap-3 xl:space-y-0"
-      >
+      <div className="space-y-3 xl:flex xl:min-h-0 xl:min-w-0 xl:flex-col xl:gap-3 xl:space-y-0">
         <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] xl:flex xl:min-h-0 xl:flex-[3] xl:flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2 xl:shrink-0">
             <select

@@ -1076,7 +1076,7 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
                                 ? 'Completed'
                                 : topic.status === 'IN_PROGRESS'
                                   ? 'In progress'
-                                  : `~${topic.estimatedMinutes} min`}
+                                  : 'Not started'}
                             </span>
                             {topic.status === 'COMPLETED' && (
                               <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />

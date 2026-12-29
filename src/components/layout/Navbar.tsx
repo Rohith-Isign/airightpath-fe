@@ -10,6 +10,7 @@ import {
   Menu,
   ClipboardList,
   Video,
+  GraduationCap,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -17,6 +18,7 @@ import { useProfileImage } from '@/contexts/ProfileImageContext';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { usePendingAssessments } from '@/contexts/PendingAssessmentsContext';
 import { usePendingInterviews } from '@/contexts/PendingInterviewsContext';
+import { useLearningAlerts } from '@/contexts/LearningAlertsContext';
 import { useRbac } from '@/hooks/useRbac';
 import { ROUTES } from '@/config/routes';
 import { formatName, formatDate, formatRelativeTime } from '@/utils/format.utils';
@@ -26,6 +28,7 @@ import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
 import { assessmentTypeLabel } from '@/utils/exam-duration.utils';
 import type { Assessment } from '@/types/assessment.types';
 import type { InterviewSchedule } from '@/types/interview.types';
+import type { LearningAlert } from '@/types/learning.types';
 
 /** Absolute date plus the relative gap — "Aug 20, 2026" alone reads as trivia. */
 function deadlineLabel(deadline: string): string {
@@ -54,7 +57,8 @@ interface PendingNotification {
   icon: ReactNode;
   title: string;
   subtitle: string;
-  deadline: string;
+  /** Absent for news, such as feedback, and for a test with no last date. */
+  deadline?: string;
   route: string;
 }
 
@@ -85,10 +89,28 @@ function interviewNotification(interview: InterviewSchedule): PendingNotificatio
   };
 }
 
+const LEARNING_ROUTE: Record<LearningAlert['type'], (jobPrefix?: string) => string> = {
+  TEST: ROUTES.CANDIDATE.learnRoadmap,
+  FEEDBACK: ROUTES.CANDIDATE.learnRoadmap,
+  MENTOR: () => `${ROUTES.CANDIDATE.CAREER}?section=mentor`,
+  ACCESS: () => ROUTES.CANDIDATE.LEARN,
+};
+
+function learningNotification(alert: LearningAlert): PendingNotification {
+  return {
+    key: `learning-${alert.id}`,
+    icon: <GraduationCap size={16} className="mt-0.5 flex-shrink-0" />,
+    title: alert.title,
+    subtitle: [alert.type === 'TEST' ? alert.jobPrefix : null, alert.detail].filter(Boolean).join(' · '),
+    deadline: alert.dueAt ?? undefined,
+    route: LEARNING_ROUTE[alert.type](alert.jobPrefix ?? undefined),
+  };
+}
+
 /** Soonest deadline first; an unparseable one sinks rather than jumping the queue. */
 function byDeadline(a: PendingNotification, b: PendingNotification): number {
-  const left = new Date(a.deadline).getTime();
-  const right = new Date(b.deadline).getTime();
+  const left = new Date(a.deadline ?? '').getTime();
+  const right = new Date(b.deadline ?? '').getTime();
   if (Number.isNaN(left)) return Number.isNaN(right) ? 0 : 1;
   if (Number.isNaN(right)) return -1;
   return left - right;
@@ -108,6 +130,7 @@ export function Navbar() {
   const { toggleMobile } = useSidebar();
   const { pending } = usePendingAssessments();
   const { pending: pendingInterviews } = usePendingInterviews();
+  const { tests: learningTests, news: learningNews, unseen: unseenNews, markSeen } = useLearningAlerts();
   const { roles, hasAnyRole } = useRbac();
 
   const notifications = useMemo(
@@ -115,10 +138,13 @@ export function Navbar() {
       [
         ...pending.map(assessmentNotification),
         ...pendingInterviews.map(interviewNotification),
+        ...learningTests.map(learningNotification),
+        ...learningNews.map(learningNotification),
       ].sort(byDeadline),
-    [pending, pendingInterviews]
+    [pending, pendingInterviews, learningTests, learningNews]
   );
-  const notificationCount = notifications.length;
+  // News stays listed after the bell is opened, but no longer counts.
+  const notificationCount = notifications.length - learningNews.length + unseenNews;
   const navigate = useNavigate();
 
   const profileRef = useRef<HTMLDivElement>(null);
@@ -229,9 +255,9 @@ export function Navbar() {
           {/* Notifications */}
           <div ref={notifRef} className="relative">
             <button
-              onClick={() => { setShowNotifications(!showNotifications); setShowThemeMenu(false); setShowProfileMenu(false); }}
+              onClick={() => { setShowNotifications(!showNotifications); setShowThemeMenu(false); setShowProfileMenu(false); markSeen(); }}
               className="navbar-action-btn relative"
-              title={notificationCount > 0 ? `${notificationCount} item${notificationCount === 1 ? '' : 's'} to complete` : 'Notifications'}
+              title={notificationCount > 0 ? `${notificationCount} notification${notificationCount === 1 ? '' : 's'}` : 'Notifications'}
               aria-label={notificationCount > 0 ? `Notifications, ${notificationCount} unread` : 'Notifications'}
             >
               <Bell size={18} />
@@ -253,7 +279,7 @@ export function Navbar() {
                   )}
                 </div>
 
-                {notificationCount === 0 ? (
+                {notifications.length === 0 ? (
                   <div className="px-4 py-10 text-center text-[var(--textTertiary)] text-[0.8125rem]">
                     All caught up
                   </div>
@@ -276,15 +302,17 @@ export function Navbar() {
                           {/* The deadline is the reason this is a notification
                               at all, so it gets the emphasis — and turns red
                               once it is close enough to act on today. */}
-                          <span
-                            className={`block text-[0.6875rem] mt-0.5 ${
-                              isDueSoon(notification.deadline)
-                                ? 'text-[var(--error)] font-semibold'
-                                : 'text-[var(--textSecondary)]'
-                            }`}
-                          >
-                            {deadlineLabel(notification.deadline)}
-                          </span>
+                          {notification.deadline && (
+                            <span
+                              className={`block text-[0.6875rem] mt-0.5 ${
+                                isDueSoon(notification.deadline)
+                                  ? 'text-[var(--error)] font-semibold'
+                                  : 'text-[var(--textSecondary)]'
+                              }`}
+                            >
+                              {deadlineLabel(notification.deadline)}
+                            </span>
+                          )}
                         </span>
                       </button>
                     ))}
