@@ -36,15 +36,40 @@ export interface CodingTestSummary {
   lastWeekly?: CodingTestAttempt | null;
   bestFinal?: CodingTestAttempt | null;
   /** Assigned by the admin and still to be taken, or in progress. */
+  openPractice?: CodingTestAttempt | null;
   openWeekly?: CodingTestAttempt | null;
   openFinal?: CodingTestAttempt | null;
+  /** Practice questions not given to this candidate yet, and those already done. */
+  practiceLeft: number;
+  practiceDone: number;
 }
 
-/** Admin → Manage Access: one weekly or final test given to a candidate. */
+export interface CodingQuestionReview {
+  questionId: number;
+  title: string;
+  description: string;
+  difficulty?: string;
+  language?: string | null;
+  /** Null when the question was left unanswered. */
+  code?: string | null;
+  testsPassed: number;
+  testsTotal: number;
+}
+
+/** A finished test: the questions, the code written, and the marks. */
+export interface CodingTestResult {
+  test: CodingTestAttempt;
+  warnings?: number | null;
+  endReason?: string | null;
+  questions: CodingQuestionReview[];
+}
+
+/** Admin → Manage Access: one test given to a candidate, or a practice they took. */
 export interface AssignedCodingTest {
   test: CodingTestAttempt;
   state: 'SCHEDULED' | 'OPEN' | 'IN_PROGRESS' | 'MISSED' | 'SUBMITTED';
-  assignedBy: string;
+  /** Null for practice. */
+  assignedBy?: string | null;
   questionTitles: string[];
   warnings?: number | null;
   endReason?: string | null;

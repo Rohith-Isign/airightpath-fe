@@ -44,6 +44,7 @@ export function CodingTestAssign({
   jobs,
   learnOn,
   onPickFromBank,
+  onViewResult,
 }: Readonly<{
   candidateEmail: string;
   candidateName: string;
@@ -52,6 +53,8 @@ export function CodingTestAssign({
   learnOn: boolean;
   /** The dialog shows the question bank over itself, and hands the chosen paper back. */
   onPickFromBank: (jobPrefix: string, onUse: (file: File) => void) => void;
+  /** The dialog shows the marked paper over itself. */
+  onViewResult: (testId: string) => void;
 }>) {
   const { showToast } = useToast();
   const [tests, setTests] = useState<AssignedCodingTest[]>([]);
@@ -297,7 +300,7 @@ export function CodingTestAssign({
             )}
           </div>
 
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="max-w-xs">
             <Input
               type="number"
               label="Minutes per question"
@@ -307,6 +310,9 @@ export function CodingTestAssign({
               onChange={(e) => setMinutes(e.target.value)}
               helperText={minutesOk ? `${minutesEach * QUESTIONS} minutes in total` : 'Enter 5 to 120'}
             />
+          </div>
+          {/* Side by side only where each date and time pair has room for both of its fields. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-3">
             <DateTimeInput label="Opens (optional)" value={opensAt} onChange={setOpensAt} />
             <DateTimeInput label="Start before (optional)" value={dueAt} onChange={setDueAt} error={windowError} />
           </div>
@@ -339,7 +345,7 @@ export function CodingTestAssign({
       )}
       {tests.length > 0 && (
         <div className="border-t border-[var(--border)] pt-3">
-          <p className="mb-2 text-xs font-semibold text-[var(--text)]">Assigned tests and results</p>
+          <p className="mb-2 text-xs font-semibold text-[var(--text)]">Coding tests and results</p>
           <ul className="max-h-60 space-y-1.5 overflow-y-auto">
             {tests.map(({ test, state, warnings, endReason }) => (
               <li
@@ -348,7 +354,7 @@ export function CodingTestAssign({
               >
                 <span className="min-w-0">
                   <span className="font-semibold text-[var(--text)]">{CODING_TEST_TITLE[test.kind]}</span> ·{' '}
-                  {test.jobPrefix} · assigned {formatDateTime(test.createdAt)}
+                  {test.jobPrefix} · {test.kind === 'PRACTICE' ? 'taken' : 'assigned'} {formatDateTime(test.createdAt)}
                   {state === 'SCHEDULED' && test.opensAt && ` · opens ${formatDateTime(test.opensAt)}`}
                   {state !== 'SUBMITTED' && test.dueAt && ` · start before ${formatDateTime(test.dueAt)}`}
                   {!!warnings && ` · ${warnings} warning${warnings === 1 ? '' : 's'}`}
@@ -363,6 +369,15 @@ export function CodingTestAssign({
                   <Badge size="sm" variant={state === 'SUBMITTED' && !test.passed ? 'warning' : STATE[state].variant}>
                     {state === 'SUBMITTED' ? (test.passed ? 'Passed' : 'Not passed') : STATE[state].label}
                   </Badge>
+                  {state === 'SUBMITTED' && (
+                    <button
+                      type="button"
+                      onClick={() => onViewResult(test.id)}
+                      className="font-semibold text-[var(--primary)] hover:underline"
+                    >
+                      View code
+                    </button>
+                  )}
                   {!test.startedAt && (
                     <button
                       type="button"

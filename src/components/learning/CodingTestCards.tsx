@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarCheck, Code2, Loader2, ShieldCheck, Trophy, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Code2, History, Loader2, ShieldCheck, Trophy, type LucideIcon } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { ROUTES } from '@/config/routes';
 import { useCachedLoad } from '@/hooks/useCachedLoad';
@@ -10,7 +10,12 @@ import { formatDateTime } from '@/utils/format.utils';
 import type { CodingTestAttempt, CodingTestKind, LearningExam } from '@/types/coding-test.types';
 
 const CARDS: { kind: CodingTestKind; icon: LucideIcon; what: string; action: string }[] = [
-  { kind: 'PRACTICE', icon: Code2, what: 'Practise any time, with new questions each time', action: 'Start practice' },
+  {
+    kind: 'PRACTICE',
+    icon: Code2,
+    what: 'Practise any time. Questions are never repeated',
+    action: 'Start practice',
+  },
   { kind: 'WEEKLY', icon: CalendarCheck, what: 'Assigned to you by your administrator', action: 'Start weekly test' },
   {
     kind: 'FINAL',
@@ -50,6 +55,7 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
   };
 
   const assigned: Partial<Record<CodingTestKind, CodingTestAttempt | null>> = {
+    PRACTICE: data?.openPractice,
     WEEKLY: data?.openWeekly,
     FINAL: data?.openFinal,
   };
@@ -59,7 +65,7 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
       {CARDS.map(({ kind, icon: Icon, what, action }) => {
         const result = results[kind];
         const open = assigned[kind];
-        const waiting = kind !== 'PRACTICE' && !open;
+        const waiting = !open && kind !== 'PRACTICE';
         const running = !!open?.startedAt;
         const busy = starting === kind;
         return (
@@ -89,8 +95,15 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
                 )}
               </div>
               <p className="text-xs text-[var(--textSecondary)]">
-                {busy ? 'This can take a minute or two when new questions are being written.' : what}
+                {busy && kind === 'PRACTICE' && !open && !data?.practiceLeft
+                  ? 'Writing new questions for you. This can take a few minutes, please keep this page open.'
+                  : what}
               </p>
+              {kind === 'PRACTICE' && data && !open && data.practiceLeft > 0 && (
+                <p className="text-xs text-[var(--text)]">
+                  {data.practiceLeft} new question{data.practiceLeft === 1 ? '' : 's'} left
+                </p>
+              )}
               {open && (
                 <p className="text-xs text-[var(--text)]">
                   {open.questionCount} questions · {open.durationMinutes} min
@@ -118,7 +131,13 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
                   'Not assigned yet'
                 ) : (
                   <>
-                    {busy ? 'Preparing your questions…' : running ? 'Continue test' : action}{' '}
+                    {busy
+                      ? kind === 'PRACTICE'
+                        ? 'Preparing questions…'
+                        : 'Opening…'
+                      : running
+                        ? 'Continue test'
+                        : action}{' '}
                     {busy ? <Loader2 size={12} className="animate-spin" /> : <ArrowRight size={12} />}
                   </>
                 )}
@@ -127,6 +146,26 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
           </button>
         );
       })}
+      <button
+        type="button"
+        onClick={() =>
+          navigate(ROUTES.CANDIDATE.LEARN_CODING_RESULTS, { state: { backTo: here.pathname + here.search } })
+        }
+        className="group flex h-full flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-sm"
+      >
+        <div className="space-y-2">
+          <span className="flex items-center gap-1.5 text-sm font-bold text-[var(--text)]">
+            <History size={15} className="shrink-0 text-[var(--primary)]" />
+            My coding results
+          </span>
+          <p className="text-xs text-[var(--textSecondary)]">
+            Every coding test you have finished, with your code and the score of each question
+          </p>
+        </div>
+        <span className="inline-flex items-center justify-end gap-1 border-t border-[var(--border)]/70 pt-2 text-[11px] font-bold text-[var(--primary)]">
+          View results <ArrowRight size={12} />
+        </span>
+      </button>
     </>
   );
 }

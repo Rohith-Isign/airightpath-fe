@@ -22,6 +22,7 @@ import type {
   CodingTestAttempt,
   CodingTestKind,
   CodingTestPaper,
+  CodingTestResult,
   CodingTestRun,
   CodingTestSummary,
 } from '@/types/coding-test.types';
@@ -450,11 +451,17 @@ export const learningService = {
     summary: (jobPrefix: string) =>
       call(() => api.get<CodingTestSummary>(R.CODING_TESTS, { ...QUIET, params: { jobPrefix } })),
 
-    /** Picks a paper, or hands back the unfinished one. New questions may be written first, which can take minutes. */
+    /** Picks a paper, or hands back the unfinished one. Practice may first write new questions, which takes minutes. */
     start: (jobPrefix: string, kind: CodingTestKind) =>
       call(() =>
-        api.post<CodingTestAttempt>(`${R.CODING_TESTS}/start`, { jobPrefix, kind }, { ...QUIET, timeout: 300_000 }),
+        api.post<CodingTestAttempt>(`${R.CODING_TESTS}/start`, { jobPrefix, kind }, { ...QUIET, timeout: 420_000 }),
       ),
+
+    /** Finished tests on every job, newest first. */
+    results: () => call(() => api.get<CodingTestAttempt[]>(`${R.CODING_TESTS}/results`, QUIET)),
+
+    /** One finished test, with the code written and the marks. */
+    result: (id: string) => call(() => api.get<CodingTestResult>(R.CODING_TEST(id, 'result'), QUIET)),
 
     /** Starts the clock and returns the questions. */
     begin: (id: string) => call(() => api.post<CodingTestPaper>(R.CODING_TEST(id, 'begin'), null, QUIET)),
@@ -524,7 +531,7 @@ export const learningService = {
   },
 
   admin: {
-    /** Weekly and final coding tests assigned to a candidate, with results, newest first. */
+    /** Coding tests assigned to a candidate and the practice they took, with results, newest first. */
     codingTests: (email: string) =>
       call(() => api.get<AssignedCodingTest[]>(R.ADMIN_CODING_TESTS, { ...QUIET, params: { email } })),
 
@@ -536,6 +543,9 @@ export const learningService = {
           timeout: 60_000,
         }),
       ),
+
+    codingTestResult: (id: string) =>
+      call(() => api.get<CodingTestResult>(`${R.ADMIN_CODING_TEST(id)}/result`, QUIET)),
 
     /** Only a test the candidate has not opened. */
     removeCodingTest: (id: string) => call(() => api.delete<void>(R.ADMIN_CODING_TEST(id), QUIET)),

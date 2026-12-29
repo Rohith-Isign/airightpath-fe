@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CodingTestAssign } from '@/components/admin/CodingTestAssign';
+import { CodingResultView } from '@/components/learning/CodingResultView';
 import { QuestionBankPicker } from '@/components/admin/QuestionBankPicker';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -202,6 +203,7 @@ function ManageAccessDialog({
   const [savedOverrides, setSavedOverrides] = useState<JobResultVisibility[]>([]);
   const [jobs, setJobs] = useState<JobOption[]>([]);
   const [requests, setRequests] = useState<CareerSupportRequest[]>([]);
+  const [resultId, setResultId] = useState<string | null>(null);
   const [bankPick, setBankPick] = useState<{ jobPrefix: string; onUse: (file: File) => void } | null>(null);
 
   const fail = useCallback(
@@ -290,8 +292,8 @@ function ManageAccessDialog({
     <>
       <Modal
         isOpen
-        // Escape closes the question bank when it is open on top, not this dialog with it.
-        onClose={() => !bankPick && onClose()}
+        // Escape closes the window open on top, not this dialog with it.
+        onClose={() => !bankPick && !resultId && onClose()}
         size="xl"
         title="Manage learning access"
         footer={
@@ -467,6 +469,7 @@ function ManageAccessDialog({
                 jobs={jobs}
                 learnOn={saved.learnEnabled && !current?.expired}
                 onPickFromBank={(jobPrefix, onUse) => setBankPick({ jobPrefix, onUse })}
+                onViewResult={setResultId}
               />
             </Step>
 
@@ -492,6 +495,11 @@ function ManageAccessDialog({
           </div>
         )}
       </Modal>
+      {resultId && (
+        <Modal isOpen size="xl" title={`Coding result: ${candidateName}`} onClose={() => setResultId(null)}>
+          <CodingResultView load={() => learningService.admin.codingTestResult(resultId)} />
+        </Modal>
+      )}
       {bankPick && (
         <QuestionBankPicker
           isOpen

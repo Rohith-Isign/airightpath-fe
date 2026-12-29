@@ -353,7 +353,11 @@ export function CodingAssessmentPage() {
           result.passed ? 'success' : 'info',
         );
         await exitFullscreen();
-        navigate(backTo, { replace: true });
+        // Straight to the marked paper: their code and the score of each question.
+        navigate(`${ROUTES.CANDIDATE.LEARN_CODING_RESULTS}?test=${encodeURIComponent(result.id)}`, {
+          replace: true,
+          state: { backTo },
+        });
         return;
       }
 
