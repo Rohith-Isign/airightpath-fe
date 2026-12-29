@@ -639,6 +639,43 @@ export interface AnswerSheet {
   answeredAt?: string | null;
 }
 
+/** One row of the candidate's learning alerts. TEST stays until it is taken; the others until seen. */
+export interface LearningAlert {
+  id: string;
+  type: 'TEST' | 'FEEDBACK' | 'MENTOR' | 'ACCESS';
+  title: string;
+  detail?: string | null;
+  jobPrefix?: string | null;
+  at: string;
+  /** TEST only: the last date to start it. */
+  dueAt?: string | null;
+}
+
+export type LearnerStatus = 'STUCK' | 'INACTIVE' | 'ACTIVE' | 'NOT_STARTED' | 'COMPLETED';
+
+/** One candidate on one job, for the admin. `jobPrefix` is empty when they have Learn but no roadmap. */
+export interface LearnerRow {
+  email: string;
+  name: string;
+  jobPrefix: string;
+  jobTitle?: string | null;
+  learnOn: boolean;
+  hasPlan: boolean;
+  topicsTotal: number;
+  topicsCompleted: number;
+  percentComplete: number;
+  averageTestScore?: number | null;
+  lastWeeklyScore?: number | null;
+  bestFinalCodingScore?: number | null;
+  bestFinalTestScore?: number | null;
+  waitingTests: number;
+  missedTests: number;
+  lastActiveAt?: string | null;
+  status: LearnerStatus;
+  stuckOn?: string | null;
+  skills: { name: string; topicsCompleted: number; topicsTotal: number; averageScore?: number | null }[];
+}
+
 export interface AnswerSheetView {
   sheet: AnswerSheet;
   /** False when only the score was saved, so what they chose is unknown. */
@@ -653,6 +690,10 @@ export interface AnswerSheetView {
   }[];
   /** The coding part of a final test; each opens as a practice question. */
   coding: { itemId: string; title: string }[];
+  /** Proctored tests only. */
+  warnings?: number | null;
+  /** Why a proctored test ended itself; null when the candidate submitted it. */
+  endReason?: string | null;
 }
 
 /** One conversation with the AI tutor or assistant; `topic` and `ref` together identify it. */

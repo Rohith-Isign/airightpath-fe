@@ -648,10 +648,10 @@ export function SkillDetailDrawer({
               <button
                 type="button"
                 onClick={onNext}
-                className="group flex min-w-0 items-center gap-2.5 rounded-xl bg-slate-900 px-4 py-2 text-right text-white shadow-sm transition hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                className="group flex min-w-0 items-center gap-2.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-right text-white shadow-sm transition hover:opacity-90"
               >
                 <div className="min-w-0">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-300 dark:text-emerald-100">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-white/80">
                     Next
                   </span>
                   <span className="block max-w-[160px] truncate text-xs font-semibold">

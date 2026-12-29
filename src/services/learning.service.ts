@@ -41,6 +41,8 @@ import type {
   CandidateAccessView,
   CandidateJobAccessRow,
   LearnChatMessage,
+  LearnerRow,
+  LearningAlert,
   LearningDashboard,
   LearningJob,
   LearningJobCatalogItem,
@@ -299,8 +301,12 @@ export const learningService = {
   startFinalTest: (jobPrefix: string) => call(() => api.post<TopicTest>(R.FINAL_TEST_START, { jobPrefix }, QUIET)),
 
   /** Unanswered questions may be left out; they count as wrong. */
-  submitTest: (testId: string, answers: Record<string, number>) =>
-    call(() => api.post<TopicTest>(R.TEST_SUBMIT, { testId, answers }, QUIET)),
+  /** `proctoring` only for the final test, which is taken on the proctored screen. */
+  submitTest: (
+    testId: string,
+    answers: Record<string, number>,
+    proctoring?: { warnings: number; endReason: string | null },
+  ) => call(() => api.post<TopicTest>(R.TEST_SUBMIT, { testId, answers, ...proctoring }, QUIET)),
 
   getAllNotes: () => call(() => api.get<TopicNote[]>(R.NOTES, QUIET)),
 
@@ -539,7 +545,15 @@ export const learningService = {
       call(() => api.post<CodeRunResult>(R.HUB_SUBMIT(itemId), { language, code }, { ...QUIET, timeout: 120_000 })),
   },
 
+  alerts: {
+    list: () => call(() => api.get<LearningAlert[]>(R.ALERTS, QUIET)),
+    seen: () => call(() => api.post<void>(R.ALERTS_SEEN, null, QUIET)),
+  },
+
   admin: {
+    /** Every learner and their progress on each job. */
+    learners: () => call(() => api.get<LearnerRow[]>(R.ADMIN_LEARNERS, QUIET)),
+
     /** Coding tests assigned to a candidate and the practice they took, with results, newest first. */
     codingTests: (email: string) =>
       call(() => api.get<AssignedCodingTest[]>(R.ADMIN_CODING_TESTS, { ...QUIET, params: { email } })),

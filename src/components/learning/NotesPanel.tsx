@@ -102,6 +102,7 @@ export function NotesPanel({ topicId }: { topicId: string }) {
           Save note
         </Button>
       </div>
+      <p className="text-xs text-[var(--textSecondary)]">Your administrator can see your notes.</p>
     </div>
   );
 }

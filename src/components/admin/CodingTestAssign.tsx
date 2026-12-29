@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarCheck, Database, Sparkles, Trash2, Trophy, X } from 'lucide-react';
-import { AssignAgainButton, canAssignAgain, isOpenTest } from '@/components/admin/AssignAgainButton';
+import { AssignAgainButton } from '@/components/admin/AssignAgainButton';
 import { Badge } from '@/components/ui/Badge';
 import { CodingOutcome } from '@/components/learning/CodingResultView';
 import { Button } from '@/components/ui/Button';
@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { assessmentService } from '@/services/assessment.service';
 import { learningService } from '@/services/learning.service';
-import { CODING_TEST_TITLE, codingTestName } from '@/utils/learning-exam.utils';
+import { CODING_TEST_TITLE, canAssignAgain, codingTestName, isOpenTest } from '@/utils/learning-exam.utils';
 import { formatDateTime } from '@/utils/format.utils';
 import type { RawCodingQuestion } from '@/types/assessment.types';
 import type { AssignedCodingTest } from '@/types/coding-test.types';

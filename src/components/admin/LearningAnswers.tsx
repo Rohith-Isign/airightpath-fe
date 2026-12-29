@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Loader2 } from 'lucide-react';
-import { AssignAgainButton, canAssignAgain } from '@/components/admin/AssignAgainButton';
+import { AssignAgainButton } from '@/components/admin/AssignAgainButton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { CodingOutcome, CodingResultView } from '@/components/learning/CodingResultView';
 import { learningService } from '@/services/learning.service';
-import { codingTestName } from '@/utils/learning-exam.utils';
+import { canAssignAgain, codingTestName } from '@/utils/learning-exam.utils';
 import { formatDateTime } from '@/utils/format.utils';
 import type { AssignedCodingTest } from '@/types/coding-test.types';
 import type { CommAttempt, CommAttemptSummary, CommResult } from '@/types/communication.types';
@@ -206,7 +206,7 @@ export function TestsTab({ email }: Readonly<{ email: string }>) {
 }
 
 function SheetAnswers({ email, view }: Readonly<{ email: string; view: AnswerSheetView }>) {
-  const { sheet, answersKept, questions, coding } = view;
+  const { sheet, answersKept, questions, coding, warnings, endReason } = view;
   return (
     <div className="space-y-5">
       <p className="text-xs text-[var(--textSecondary)]">
@@ -214,6 +214,14 @@ function SheetAnswers({ email, view }: Readonly<{ email: string; view: AnswerShe
           ? `${sheet.correct} of ${sheet.total} questions answered correctly`
           : 'This was taken before answers were saved, so only the questions, correct answers and score are available.'}
       </p>
+      {warnings != null && (
+        <p
+          className={`text-xs font-semibold ${warnings > 0 || endReason ? 'text-[var(--warning)]' : 'text-[var(--success)]'}`}
+        >
+          Proctored · {count(warnings, 'warning')}
+          {endReason ? ` · Submitted automatically: ${endReason}` : ''}
+        </p>
+      )}
       {questions.map((q, i) => (
         <div key={i} className="space-y-2">
           <Text label={`Question ${i + 1}${q.topic ? ` · ${q.topic}` : ''}`}>{q.prompt}</Text>

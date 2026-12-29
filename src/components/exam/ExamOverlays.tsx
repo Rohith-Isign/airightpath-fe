@@ -31,7 +31,13 @@ export function DesktopRequiredOverlay() {
 export function CameraRequiredOverlay({
   message,
   onRetry,
-}: Readonly<{ message: string | null; onRetry: () => void }>) {
+  onLeave,
+}: Readonly<{
+  message: string | null;
+  onRetry: () => void;
+  /** Offers a way out, for a test that can be started later. */
+  onLeave?: () => void;
+}>) {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-sm">
       <div className="text-center p-8 rounded-2xl bg-[var(--cardBg)] border border-[var(--border)] max-w-md mx-4 shadow-2xl">
@@ -43,6 +49,11 @@ export function CameraRequiredOverlay({
         <Button onClick={onRetry} leftIcon={<Camera size={16} />}>
           Enable Camera &amp; Retry
         </Button>
+        {onLeave && (
+          <Button variant="outline" className="ml-2" onClick={onLeave}>
+            Not now
+          </Button>
+        )}
       </div>
     </div>
   );

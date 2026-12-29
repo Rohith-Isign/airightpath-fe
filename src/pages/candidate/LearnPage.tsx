@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ROUTES } from '@/config/routes';
+import { LearnHub } from '@/components/learning/LearnHub';
 import { SkillGapOverview } from '@/components/learning/SkillGapOverview';
 import { JobReadySkills } from '@/components/learning/JobReadySkills';
 import { CommunicationPage } from '@/pages/candidate/CommunicationPage';
@@ -377,7 +378,11 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
       ) : !learnOn ? (
         <LockedModule requiredTier="LEARN" />
       ) : onHub ? (
-        <LearnHub hasResults={jobs.length > 0} awaitingRelease={awaitingRelease} onOpen={openSection} />
+        <LearnHub
+          dashboard={dashboard}
+          onRoadmap={() => openSection('roadmap')}
+          onSkills={() => openSection('skills')}
+        />
       ) : (
         <>
           {learnSection === 'skills' ? (
@@ -1127,78 +1132,6 @@ function Roadmap({
 }
 
 type LearnSection = 'skills' | 'roadmap';
-
-/**
- * Learn's front door: the two things it offers, and nothing else. The content of
- * each opens at its own address, so the candidate chooses before they read.
- */
-function LearnHub({
-  hasResults,
-  awaitingRelease,
-  onOpen,
-}: {
-  hasResults: boolean;
-  awaitingRelease: number;
-  onOpen: (s: LearnSection) => void;
-}) {
-  const waiting = !hasResults && awaitingRelease > 0;
-  const cards: {
-    key: LearnSection;
-    label: string;
-    hint: string;
-    body: string;
-    cta: string;
-    icon: ReactElement;
-  }[] = [
-    {
-      key: 'roadmap',
-      label: 'My interview roadmap',
-      hint: hasResults
-        ? 'Built from your released results'
-        : waiting
-          ? 'Waiting for admin access'
-          : 'Requires admin-released results',
-      body: hasResults
-        ? 'See your released results for each job ID, exact skill gaps from your interview transcript, and a permanent step-by-step roadmap to master every required job skill.'
-        : waiting
-          ? 'Your results are in, but the administrator has not granted access yet. Once approved for a job ID, your results and roadmap builder will unlock here.'
-          : 'Once an administrator releases your assessment or interview results for a job ID, you can view them and build your personal roadmap here.',
-      cta: hasResults ? 'Open my roadmap' : 'Check access',
-      icon: <MapIcon size={22} />,
-    },
-    {
-      key: 'skills',
-      label: 'Job-ready skills',
-      hint: 'Developer roadmaps · Step-by-step paths',
-      body: 'Explore interactive step-by-step developer roadmaps for every role and skill — Frontend, React, Backend, Git, DevOps, AI & more. Click any skill node for deep guides, commands, and interview Q&As.',
-      cta: 'Explore roadmaps',
-      icon: <Target size={22} />,
-    },
-  ];
-  return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {cards.map((c) => (
-        <button
-          key={c.key}
-          type="button"
-          onClick={() => onOpen(c.key)}
-          className="group flex h-full flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
-        >
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
-            {c.icon}
-          </span>
-          <span className="mt-4 text-lg font-bold text-[var(--text)]">{c.label}</span>
-          <span className="mt-0.5 text-xs font-semibold uppercase tracking-wide text-[var(--primary)]">{c.hint}</span>
-          <span className="mt-3 flex-1 text-sm leading-relaxed text-[var(--textSecondary)]">{c.body}</span>
-          <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[var(--primary)]">
-            {c.cta}
-            <ArrowRight size={16} className="transition group-hover:translate-x-0.5" />
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /**
  * The roadmap's skill tabs: Home, one tab per skill in study order, and the final test.

@@ -20,6 +20,7 @@ import {
   ChevronDown,
   LifeBuoy,
   ShieldCheck,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { useSidebar } from "@/contexts/SidebarContext";
@@ -162,6 +163,11 @@ const adminNavItems: NavItem[] = [
     label: "Release Results & Plans",
     icon: <ShieldCheck size={18} />,
     path: ROUTES.ADMIN.RELEASE_ACCESS,
+  },
+  {
+    label: "Learning Progress",
+    icon: <TrendingUp size={18} />,
+    path: ROUTES.ADMIN.LEARNING_PROGRESS,
   },
   {
     label: "Mentor Requests",

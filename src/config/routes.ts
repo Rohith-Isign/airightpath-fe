@@ -23,6 +23,7 @@ export const ROUTES = {
     USERS: '/admin/users',
     RELEASE_ACCESS: '/admin/release-access',
     MENTOR_REQUESTS: '/admin/mentor-requests',
+    LEARNING_PROGRESS: '/admin/learning-progress',
     QUESTION_BANK: '/admin/question-bank',
     userDetail: (email: string) => `/admin/users/${encodeURIComponent(email)}`,
     ATS: '/admin/ats',
