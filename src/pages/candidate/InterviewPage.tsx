@@ -1785,15 +1785,15 @@ export function InterviewPage() {
               className="w-full"
               onClick={handleStartInterview}
               disabled={voiceInterview.state === 'starting' || beginning}
+              leftIcon={
+                voiceInterview.state === 'starting' || beginning ? (
+                  <Loader2 size={18} className="animate-spin" />
+                ) : undefined
+              }
             >
-              {voiceInterview.state === 'starting' || beginning ? (
-                <>
-                  <Loader2 size={18} className="animate-spin mr-2" />
-                  Restoring Session...
-                </>
-              ) : (
-                'Resume Interview'
-              )}
+              {voiceInterview.state === 'starting' || beginning
+                ? 'Restoring Session...'
+                : 'Resume Interview'}
             </Button>
           </div>
         </div>
