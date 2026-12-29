@@ -17,6 +17,8 @@ import type {
 import { APP_CONFIG } from '@/config/app.config';
 import type { CodeSubmissionResponse } from '@/types/compiler.types';
 import type {
+  AssignCodingTest,
+  AssignedCodingTest,
   CodingTestAttempt,
   CodingTestKind,
   CodingTestPaper,
@@ -522,6 +524,22 @@ export const learningService = {
   },
 
   admin: {
+    /** Weekly and final coding tests assigned to a candidate, with results, newest first. */
+    codingTests: (email: string) =>
+      call(() => api.get<AssignedCodingTest[]>(R.ADMIN_CODING_TESTS, { ...QUIET, params: { email } })),
+
+    assignCodingTest: (email: string, request: AssignCodingTest) =>
+      call(() =>
+        api.post<{ assigned: AssignedCodingTest; emailed: boolean }>(R.ADMIN_CODING_TESTS, request, {
+          ...QUIET,
+          params: { email },
+          timeout: 60_000,
+        }),
+      ),
+
+    /** Only a test the candidate has not opened. */
+    removeCodingTest: (id: string) => call(() => api.delete<void>(R.ADMIN_CODING_TEST(id), QUIET)),
+
     /** The Manage Access drawer: L1-L4 visibility, per-job overrides, Learn / Grow / Career. */
     getAccess: (email: string) =>
       call(() => api.get<CandidateAccessView>(R.ADMIN_ACCESS, { ...QUIET, params: { email } })),

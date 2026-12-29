@@ -1,3 +1,5 @@
+import type { RawCodingQuestion } from '@/types/assessment.types';
+
 export type CodingTestKind = 'PRACTICE' | 'WEEKLY' | 'FINAL';
 
 /** One proctored learning coding test. The questions come separately, once its clock starts. */
@@ -13,7 +15,11 @@ export interface CodingTestAttempt {
   testsTotal?: number | null;
   passed?: boolean | null;
   createdAt: string;
+  startedAt?: string | null;
   submittedAt?: string | null;
+  /** Assigned tests: can be opened from, and must be started by. */
+  opensAt?: string | null;
+  dueAt?: string | null;
 }
 
 export interface CodingTestPaper {
@@ -26,11 +32,31 @@ export interface CodingTestPaper {
 export interface CodingTestSummary {
   jobPrefix: string;
   passMark: number;
-  weeklyDone: boolean;
   lastPractice?: CodingTestAttempt | null;
   lastWeekly?: CodingTestAttempt | null;
   bestFinal?: CodingTestAttempt | null;
-  practiceCount: number;
+  /** Assigned by the admin and still to be taken, or in progress. */
+  openWeekly?: CodingTestAttempt | null;
+  openFinal?: CodingTestAttempt | null;
+}
+
+/** Admin → Manage Access: one weekly or final test given to a candidate. */
+export interface AssignedCodingTest {
+  test: CodingTestAttempt;
+  state: 'SCHEDULED' | 'OPEN' | 'IN_PROGRESS' | 'MISSED' | 'SUBMITTED';
+  assignedBy: string;
+  questionTitles: string[];
+  warnings?: number | null;
+  endReason?: string | null;
+}
+
+export interface AssignCodingTest {
+  jobPrefix: string;
+  kind: 'WEEKLY' | 'FINAL';
+  questions: RawCodingQuestion[];
+  minutesPerQuestion: number;
+  opensAt: string | null;
+  dueAt: string | null;
 }
 
 export interface CodingTestRun {

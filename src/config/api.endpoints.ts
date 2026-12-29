@@ -290,6 +290,8 @@ export const ENDPOINTS = {
     ADMIN_ACCESS_PREVIEW: "/api/learning/admin/access/preview",
     ADMIN_ACCESS_BY_JOB: "/api/learning/admin/access/by-job",
     ADMIN_ACCESS_BULK: "/api/learning/admin/access/bulk",
+    ADMIN_CODING_TESTS: '/api/learning/admin/coding-tests',
+    ADMIN_CODING_TEST: (id: string) => `/api/learning/admin/coding-tests/${seg(id)}`,
     ADMIN_PROGRESS: "/api/learning/admin/progress",
     ADMIN_UPDATES: "/api/learning/admin/updates",
     ADMIN_UPDATE_REVIEW: (id: string) => `/api/learning/admin/updates/${seg(id)}/review`,
