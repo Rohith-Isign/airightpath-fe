@@ -14,6 +14,15 @@ import type {
   TopicRow,
   SkillLink,
 } from '@/types/practice.types';
+import { APP_CONFIG } from '@/config/app.config';
+import type { CodeSubmissionResponse } from '@/types/compiler.types';
+import type {
+  CodingTestAttempt,
+  CodingTestKind,
+  CodingTestPaper,
+  CodingTestRun,
+  CodingTestSummary,
+} from '@/types/coding-test.types';
 import type { CommAttempt, CommAttemptSummary, CommSubmit, CommunicationHome } from '@/types/communication.types';
 import type {
   AdminCandidateLearningSummary,
@@ -432,6 +441,38 @@ export const learningService = {
     /** Grades the attempt; speaking and writing are evaluated by the AI. */
     submit: (id: string, body: CommSubmit) =>
       call(() => api.post<CommAttempt>(R.COMM_SUBMIT(id), body, { ...QUIET, timeout: 240_000 })),
+  },
+
+  /** Proctored coding tests, sat in the L1 exam screen. */
+  codingTests: {
+    summary: (jobPrefix: string) =>
+      call(() => api.get<CodingTestSummary>(R.CODING_TESTS, { ...QUIET, params: { jobPrefix } })),
+
+    /** Picks a paper, or hands back the unfinished one. New questions may be written first, which can take minutes. */
+    start: (jobPrefix: string, kind: CodingTestKind) =>
+      call(() =>
+        api.post<CodingTestAttempt>(`${R.CODING_TESTS}/start`, { jobPrefix, kind }, { ...QUIET, timeout: 300_000 }),
+      ),
+
+    /** Starts the clock and returns the questions. */
+    begin: (id: string) => call(() => api.post<CodingTestPaper>(R.CODING_TEST(id, 'begin'), null, QUIET)),
+
+    /** Unwrapped, like compilerService.runCode: the exam page reads the axios error to say what went wrong. */
+    run: (id: string, body: CodingTestRun, config?: Record<string, unknown>) =>
+      api.post<CodeSubmissionResponse>(R.CODING_TEST(id, 'run'), body, {
+        timeout: APP_CONFIG.COMPILE_TIMEOUT_MS,
+        ...config,
+      } as never),
+
+    /** Grades the whole paper on the server, so it can take a while. */
+    submit: (
+      id: string,
+      body: {
+        answers: { questionId: number; language: string; code: string }[];
+        endReason?: string;
+        warnings: number;
+      },
+    ) => call(() => api.post<CodingTestAttempt>(R.CODING_TEST(id, 'submit'), body, { timeout: 240_000 })),
   },
 
   practice: {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Shield,
@@ -38,7 +38,9 @@ import { MESSAGES } from '@/config/messages';
 import { computeExamMinutes, formatDurationLabel } from '@/utils/exam-duration.utils';
 import { formatDateTime } from '@/utils/format.utils';
 import { useNow } from '@/hooks/useNow';
+import { CODING_TEST_TITLE, learningExamAsAssessment } from '@/utils/learning-exam.utils';
 import type { Assessment } from '@/types/assessment.types';
+import type { LearningExam } from '@/types/coding-test.types';
 
 /** Face checks on this screen run fast — the candidate is waiting on them. */
 const CHECK_INTERVAL_MS = 1000;
@@ -58,7 +60,13 @@ export function ExamInstructionsPage() {
   const { showToast } = useToast();
   const { user } = useAuth();
 
-  const assessment = (location.state as { assessment?: Assessment })?.assessment;
+  const navState = location.state as { assessment?: Assessment; learningExam?: LearningExam } | null;
+  // A coding test from the learning roadmap: same rules and checks, its own paper and endpoints.
+  const learningExam = navState?.learningExam;
+  const assessment = useMemo(
+    () => (learningExam ? learningExamAsAssessment(learningExam, user?.email) : navState?.assessment),
+    [learningExam, navState?.assessment, user?.email],
+  );
   const photoConfig = PROCTORING_CONFIG.identityPhoto;
   const noiseConfig = PROCTORING_CONFIG.noise;
   const faceCheckEnabled = PROCTORING_CONFIG.eyeDetection.enabled;
@@ -80,7 +88,9 @@ export function ExamInstructionsPage() {
   const [modelsTimedOut, setModelsTimedOut] = useState(false);
 
   /** Questions in this paper — drives the exam clock. Null while unknown. */
-  const [questionCount, setQuestionCount] = useState<number | null>(null);
+  const [questionCount, setQuestionCount] = useState<number | null>(
+    learningExam?.attempt.questionCount ?? null,
+  );
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -120,12 +130,14 @@ export function ExamInstructionsPage() {
     };
   }, [assessment?.id]);
 
-  const durationMinutes = computeExamMinutes({
-    type: assessment?.assessmentType,
-    questionCount,
-    minutesPerQuestion: assessment?.minutesPerQuestion,
-    durationMinutes: assessment?.durationMinutes,
-  });
+  const durationMinutes = learningExam
+    ? learningExam.attempt.durationMinutes
+    : computeExamMinutes({
+        type: assessment?.assessmentType,
+        questionCount,
+        minutesPerQuestion: assessment?.minutesPerQuestion,
+        durationMinutes: assessment?.durationMinutes,
+      });
 
   // ── Face detection ────────────────────────────────────────────────
   // Models are ~1 MB; fetching them while the candidate reads the rules means
@@ -263,7 +275,9 @@ export function ExamInstructionsPage() {
 
     // durationMinutes rides along so the exam clock matches the number the
     // candidate just agreed to, even if the paper reloads differently.
-    navigate(route, { state: { assessment, durationMinutes, questionCount } });
+    navigate(route, {
+      state: learningExam ? { learningExam } : { assessment, durationMinutes, questionCount },
+    });
   };
 
   const handlePhotoStatusChange = useCallback((next: IdentityPhotoStatus) => {
@@ -293,7 +307,10 @@ export function ExamInstructionsPage() {
       <div>
         <h1 className="text-3xl font-bold text-[var(--text)]">Exam Instructions</h1>
         <p className="mt-1 text-[var(--textSecondary)]">
-          {assessment.assessmentType} Assessment - {assessment.jobPrefix}
+          {learningExam
+            ? CODING_TEST_TITLE[learningExam.attempt.kind]
+            : `${assessment.assessmentType} Assessment`}{' '}
+          - {assessment.jobPrefix}
         </p>
       </div>
 
@@ -318,7 +335,9 @@ export function ExamInstructionsPage() {
               {
                 icon: <Camera size={18} />,
                 // Only promise the photo where it is actually taken.
-                text: photoConfig.required
+                text: photoConfig.required && learningExam
+                  ? 'You take one photo before the test to check your camera and face are clear. It is not stored. Your camera then stays on throughout.'
+                  : photoConfig.required
                   ? 'We take one photo of you before the exam to confirm your identity. Your camera then stays on throughout.'
                   : 'Your camera must remain on throughout the exam. Face detection is active.',
               },
@@ -496,6 +515,7 @@ export function ExamInstructionsPage() {
             <ExamIdentityCheck
               videoRef={videoRef}
               target={{ kind: 'assessment', assessmentId: assessment.id }}
+              persist={!learningExam}
               candidateEmail={user?.email ?? assessment.candidateEmail}
               faceStatus={faceStatus}
               faceCheckEnabled={faceCheckAvailable}

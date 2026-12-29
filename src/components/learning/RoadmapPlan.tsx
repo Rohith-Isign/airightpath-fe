@@ -16,6 +16,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
+import { CodingTestCards } from '@/components/learning/CodingTestCards';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { learningService } from '@/services/learning.service';
 import type {
@@ -644,6 +645,8 @@ function JobSkillsOverview({
                 </button>
               );
             })}
+
+            {plan.jobPrefix && <CodingTestCards jobPrefix={plan.jobPrefix} />}
 
             {/* Companion interactive Learning Progress Tracker box right beside the skill cards */}
             <div className="group flex flex-col justify-between gap-2.5 rounded-xl border border-emerald-300/90 bg-gradient-to-br from-emerald-50/80 via-[var(--surface)] to-teal-50/50 p-3.5 text-left shadow-sm transition hover:border-emerald-500 hover:shadow-md dark:border-emerald-800/80 dark:from-emerald-950/40 dark:via-[var(--surface)] dark:to-teal-950/25">
