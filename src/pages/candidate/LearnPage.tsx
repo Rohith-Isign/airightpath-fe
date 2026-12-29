@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
+  Check,
+  ChevronDown,
   CheckCircle2,
   Loader2,
   Lock,
@@ -785,6 +787,22 @@ function PlanModuleBody({
 }
 
 /** "My interview roadmap": the plan built from released results for one job. */
+const JOB_STATUS: Record<string, { label: string; cls: string }> = {
+  saved: { label: 'Roadmap saved', cls: 'bg-[var(--success)]/12 text-[var(--success)]' },
+  released: { label: 'Results released', cls: 'bg-[var(--primary)]/10 text-[var(--primary)]' },
+  waiting: { label: 'Awaiting release', cls: 'bg-[var(--warning)]/15 text-[var(--warning)]' },
+  none: { label: 'Not attempted', cls: 'bg-[var(--border)] text-[var(--textSecondary)]' },
+};
+
+function jobStatus(j: LearningJobCatalogItem) {
+  return JOB_STATUS[j.hasPlan ? 'saved' : j.resultsReleased ? 'released' : j.attempted ? 'waiting' : 'none'];
+}
+
+/**
+ * The job picker opposite the roadmap title: the chosen job's title, its ID and
+ * status, and a list that opens below without covering the page's figures.
+ * Keyboard: Enter / Space opens, arrows move, Escape closes.
+ */
 function JobIdDropdown({
   options,
   value,
@@ -794,33 +812,94 @@ function JobIdDropdown({
   value: string;
   onChange: (prefix: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const current = options.find((o) => o.jobPrefix === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  if (!current) return null;
+  const choose = (prefix: string) => {
+    setOpen(false);
+    if (prefix !== value) onChange(prefix);
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') setOpen(false);
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setActive((i) => Math.min(options.length - 1, i + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((i) => Math.max(0, i - 1));
+    } else if ((e.key === 'Enter' || e.key === ' ') && open) {
+      e.preventDefault();
+      choose(options[active].jobPrefix);
+    }
+  };
+  const st = jobStatus(current);
+
   return (
-    <label className="inline-flex max-w-full items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-sm">
-      <span className="shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
-        Job ID
-      </span>
-      <select
-        aria-label="Select job ID"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="min-w-[200px] max-w-[360px] bg-transparent pr-1 text-sm font-semibold text-[var(--text)] outline-none"
+    <div ref={boxRef} className="relative w-full sm:w-[340px]" onKeyDown={onKey}>
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => {
+          setActive(Math.max(0, options.indexOf(current)));
+          setOpen((o) => !o);
+        }}
+        className="flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left shadow-sm transition hover:border-[var(--primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
       >
-        {options.map((j) => {
-          const status = j.hasPlan
-            ? 'Roadmap saved'
-            : j.resultsReleased
-              ? 'Results released'
-              : j.attempted
-                ? 'Awaiting approval'
-                : 'Not attempted';
-          return (
-            <option key={j.jobPrefix} value={j.jobPrefix}>
-              {j.jobPrefix} · {j.jobTitle} ({status})
-            </option>
-          );
-        })}
-      </select>
-    </label>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">
+            Job · {current.jobPrefix}
+          </span>
+          <span className="block truncate text-sm font-semibold text-[var(--text)]">{current.jobTitle}</span>
+        </span>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${st.cls}`}>{st.label}</span>
+        <ChevronDown size={16} className={`shrink-0 text-[var(--textSecondary)] transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          aria-label="Select job"
+          className="absolute right-0 z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl sm:w-[380px]"
+        >
+          {options.map((j, i) => {
+            const s = jobStatus(j);
+            const selected = j.jobPrefix === current.jobPrefix;
+            return (
+              <li key={j.jobPrefix} role="option" aria-selected={selected}>
+                <button
+                  type="button"
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => choose(j.jobPrefix)}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition ${
+                    i === active ? 'bg-[var(--surfaceHover)]' : ''
+                  }`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-[var(--text)]">{j.jobTitle}</span>
+                    <span className="block text-xs text-[var(--textSecondary)]">{j.jobPrefix}</span>
+                  </span>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${s.cls}`}>{s.label}</span>
+                  {selected && <Check size={15} className="shrink-0 text-[var(--primary)]" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 

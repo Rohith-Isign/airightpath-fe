@@ -652,6 +652,19 @@ export interface TopicTest {
   topicScores: TopicTestScore[];
   createdAt: string;
   submittedAt?: string | null;
+  /** Final test only: the coding part, solved in the practice editor against hidden tests. */
+  coding?: FinalCodingTask[];
+  /** Final test only: coding problems that must be solved to pass. */
+  codingToPass?: number;
+}
+
+export interface FinalCodingTask {
+  itemId: string;
+  title: string;
+  skill: string;
+  subjectTitle: string;
+  difficulty: string;
+  status: 'NOT_STARTED' | 'ATTEMPTED' | 'SOLVED';
 }
 
 /** Interview round / assessment labels for the results journey: L1 assessment, then the L2-L4 interviews. */

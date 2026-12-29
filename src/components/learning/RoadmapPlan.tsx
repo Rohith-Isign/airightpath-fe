@@ -607,15 +607,15 @@ function JobSkillsOverview({
                         {skill}
                       </span>
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}>
-                        {statusLabel}
+                        {statusLabel === 'Not tested' ? 'No interview score' : statusLabel}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-xs text-[var(--textSecondary)]">
                       <span>
-                        {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Not assessed yet'}
+                        {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Interview: not scored'}
                       </span>
                       <span className="font-semibold text-[var(--text)] tabular-nums">
-                        {bestTest != null ? `Test: ${bestTest}%` : total > 0 ? `${done}/${total} topics` : 'Ready'}
+                        {bestTest != null ? `Best topic test: ${bestTest}%` : total > 0 ? `${done}/${total} topics` : 'Ready'}
                       </span>
                     </div>
                   </div>
