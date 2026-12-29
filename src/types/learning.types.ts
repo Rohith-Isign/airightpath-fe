@@ -625,6 +625,51 @@ export interface TestQuestion {
   explanation?: string | null;
 }
 
+/** Admin → candidate profile: a finished test, or the quick questions answered inside one topic. */
+export interface AnswerSheet {
+  id: string;
+  kind: 'TOPIC' | 'RETEST' | 'FINAL' | 'REASSESSMENT' | 'QUICK';
+  title: string;
+  jobPrefix?: string | null;
+  score?: number | null;
+  correct: number;
+  total: number;
+  /** Null for quick questions, which have no pass mark. */
+  passed?: boolean | null;
+  answeredAt?: string | null;
+}
+
+export interface AnswerSheetView {
+  sheet: AnswerSheet;
+  /** False when only the score was saved, so what they chose is unknown. */
+  answersKept: boolean;
+  questions: {
+    topic?: string | null;
+    prompt: string;
+    options: string[];
+    selectedIndex?: number | null;
+    correctIndex: number;
+    explanation?: string | null;
+  }[];
+  /** The coding part of a final test; each opens as a practice question. */
+  coding: { itemId: string; title: string }[];
+}
+
+/** One conversation with the AI tutor or assistant; `topic` and `ref` together identify it. */
+export interface LearningConversation {
+  topic: string;
+  ref: string;
+  title: string;
+  questions: number;
+  lastAt: string;
+}
+
+export interface LearningConversationMessage {
+  role: 'candidate' | 'assistant';
+  content: string;
+  at: string;
+}
+
 export interface TopicTestScore {
   topicId: string;
   topicTitle: string;

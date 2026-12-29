@@ -294,7 +294,7 @@ export const ENDPOINTS = {
     ADMIN_CODING_TEST: (id: string) => `/api/learning/admin/coding-tests/${seg(id)}`,
     ADMIN_PROGRESS: "/api/learning/admin/progress",
     /** What a candidate did, for their profile in User Management; with an id, one entry in full. */
-    ADMIN_RECORD: (part: 'practice' | 'interviews' | 'communication', id?: string) =>
+    ADMIN_RECORD: (part: 'practice' | 'interviews' | 'communication' | 'answers' | 'notes' | 'chats', id?: string) =>
       `/api/learning/admin/record/${part}${id ? `/${seg(id)}` : ''}`,
     ADMIN_UPDATES: "/api/learning/admin/updates",
     ADMIN_UPDATE_REVIEW: (id: string) => `/api/learning/admin/updates/${seg(id)}/review`,

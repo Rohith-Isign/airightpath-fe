@@ -154,8 +154,10 @@ function PracticeJourney({
           <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
             {canRetry
               ? tries.length > 1 && best > first
-                ? `Improving: from ${first}% on the first try to ${best}%. Fix the failing cases and submit again.`
-                : 'Practice is for learning. Fix your code and submit again; this practice is completed when every test case passes.'
+                ? `Improving: from ${first}% on the first try to ${best}%.${onRetry ? ' Fix the failing cases and submit again.' : ''}`
+                : onRetry
+                  ? 'Practice is for learning. Fix your code and submit again; this practice is completed when every test case passes.'
+                  : 'The candidate can try again until every test case passes.'
               : tries.length > 1
                 ? `Improved in ${skill}: from ${first}% to 100% in ${tries.length} tries.`
                 : `Solved on the first try. Strong work in ${skill}.`}

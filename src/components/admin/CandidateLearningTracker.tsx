@@ -19,12 +19,12 @@ import {
   Send,
   Target,
   X,
-  XCircle,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { ENDPOINTS } from '@/config/api.endpoints';
 import api from '@/services/api.service';
+import { ExamRow, InterviewsTab, JobCodingTests, NotesTab } from '@/components/admin/LearningAnswers';
 import { learningService } from '@/services/learning.service';
 import type { JobPostDTO } from '@/types/job.types';
 import type {
@@ -376,7 +376,7 @@ export function CandidateLearningTracker({
               <button
                 type="button"
                 onClick={closeFull}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white transition hover:opacity-90"
               >
                 <X size={15} /> Close
               </button>
@@ -575,7 +575,7 @@ export function CandidateLearningTracker({
                   type="button"
                   disabled={savingReviewId === u.id || !(feedbackDraft[u.id] ?? '').trim()}
                   onClick={() => void submitReview(u.id)}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--primary)] px-3 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
                 >
                   <Send size={12} /> {savingReviewId === u.id ? 'Saving…' : 'Send'}
                 </button>
@@ -594,7 +594,7 @@ export function CandidateLearningTracker({
         <button
           type="button"
           onClick={() => setFullScreen(false)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white transition hover:opacity-90"
         >
           <X size={15} /> Close
         </button>
@@ -608,6 +608,23 @@ export function CandidateLearningTracker({
         </button>
       )}
     </div>
+  );
+
+  const codingAndMore = selectedJob?.jobPrefix ? (
+    <JobCodingTests key={`${email}:${activeJobKey}`} email={email} jobPrefix={selectedJob.jobPrefix} />
+  ) : null;
+  // The profile has tabs of its own for these; Learning Status is a single page.
+  const conversations = forceFullScreen && (
+    <>
+      <section className="space-y-2.5">
+        <h3 className="text-sm font-bold text-[var(--text)]">AI interview practice</h3>
+        <InterviewsTab email={email} />
+      </section>
+      <section className="space-y-2.5">
+        <h3 className="text-sm font-bold text-[var(--text)]">Notes &amp; AI chats</h3>
+        <NotesTab email={email} />
+      </section>
+    </>
   );
 
   if (!current) {
@@ -647,6 +664,8 @@ export function CandidateLearningTracker({
         </div>
 
         {(updates.length > 0 || selectedJob) && renderUpdatesSection()}
+        {codingAndMore}
+        {conversations}
       </div>
     );
 
@@ -675,6 +694,9 @@ export function CandidateLearningTracker({
     1,
     ...current.dailyActivity.map((d) => d.topicsCompleted + d.testsTaken + d.practiceSolved),
   );
+
+  // Coding tests have sections of their own.
+  const otherExams = current.recentTests.filter((t) => t.kind !== 'CODING_TEST');
 
   const trackerBody = (
     <div className="space-y-6">
@@ -962,45 +984,23 @@ export function CandidateLearningTracker({
       {renderUpdatesSection()}
 
       {/* Recent Submitted Exams & Assessments (ALL Learning exam types) */}
-      {current.recentTests.length > 0 && (
+      {codingAndMore}
+      {otherExams.length > 0 && (
         <section className="space-y-2.5">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            All Learning Exams &amp; Assessments ({current.recentTests.length})
+            Tests &amp; practice exams ({otherExams.length})
           </h3>
+          <p className="text-xs text-[var(--textSecondary)]">
+            Open a row to see each question and the candidate&apos;s answer.
+          </p>
           <ul className="space-y-2">
-            {current.recentTests.slice(0, 25).map((t) => (
-              <li
-                key={t.testId}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{t.topicTitle}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {t.skillName} · {t.kind.replace(/_/g, ' ')}
-                    {t.submittedAt ? ` · ${formatDateTime(t.submittedAt)}` : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-slate-900 tabular-nums dark:text-white">
-                    {t.correctCount != null
-                      ? `${t.score ?? 0}% (${t.correctCount}/${t.totalQuestions})`
-                      : `${t.score ?? 0}%`}
-                  </span>
-                  {t.passed ? (
-                    <Badge variant="success" size="sm">
-                      <CheckCircle2 size={11} className="mr-1 inline" /> Passed
-                    </Badge>
-                  ) : (
-                    <Badge variant="error" size="sm">
-                      <XCircle size={11} className="mr-1 inline" /> Failed
-                    </Badge>
-                  )}
-                </div>
-              </li>
+            {otherExams.map((t) => (
+              <ExamRow key={t.testId} email={email} exam={t} />
             ))}
           </ul>
         </section>
       )}
+      {conversations}
     </div>
   );
 

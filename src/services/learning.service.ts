@@ -30,6 +30,10 @@ import type {
 import type { CommAttempt, CommAttemptSummary, CommSubmit, CommunicationHome } from '@/types/communication.types';
 import type {
   AdminCandidateLearningSummary,
+  AnswerSheet,
+  AnswerSheetView,
+  LearningConversation,
+  LearningConversationMessage,
   CareerSupportRequest,
   AccessPreview,
   BulkAccessRequest,
@@ -588,6 +592,21 @@ export const learningService = {
 
     /** The candidate's own work, for their profile: lists first, one entry in full by id. */
     record: {
+      answers: (email: string) =>
+        call(() => api.get<AnswerSheet[]>(R.ADMIN_RECORD('answers'), { ...QUIET, params: { email } })),
+      answerSheet: (email: string, { id, kind }: Pick<AnswerSheet, 'id' | 'kind'>) =>
+        call(() => api.get<AnswerSheetView>(R.ADMIN_RECORD('answers', id), { ...QUIET, params: { email, kind } })),
+      notes: (email: string) =>
+        call(() => api.get<TopicNote[]>(R.ADMIN_RECORD('notes'), { ...QUIET, params: { email } })),
+      chats: (email: string) =>
+        call(() => api.get<LearningConversation[]>(R.ADMIN_RECORD('chats'), { ...QUIET, params: { email } })),
+      chat: (email: string, { topic, ref }: Pick<LearningConversation, 'topic' | 'ref'>) =>
+        call(() =>
+          api.get<LearningConversationMessage[]>(R.ADMIN_RECORD('chats', 'messages'), {
+            ...QUIET,
+            params: { email, topic, ref },
+          }),
+        ),
       practice: (email: string) =>
         call(() => api.get<PracticeRecordRow[]>(R.ADMIN_RECORD('practice'), { ...QUIET, params: { email } })),
       practiceItem: (email: string, id: string) =>
