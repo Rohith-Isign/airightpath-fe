@@ -222,7 +222,6 @@ export function SkillLearningTrackerDrawer({
   plan,
   skills,
   tracking,
-  syncing: _syncing,
   lastSyncedAt,
   onSync,
   onOpenSkill,

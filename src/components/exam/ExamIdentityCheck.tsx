@@ -82,6 +82,8 @@ interface ExamIdentityCheckProps {
   faceCheckEnabled: boolean;
   /** False until the camera is live — every action stays disabled before that. */
   cameraReady: boolean;
+  /** True while the parent screen is starting the interview/exam; locks all actions. */
+  disabled?: boolean;
   onStatusChange: (status: IdentityPhotoStatus) => void;
   /**
    * Reports whether the room scan requirement is met. Always true when the scan
@@ -101,6 +103,7 @@ export function ExamIdentityCheck({
   faceStatus,
   faceCheckEnabled,
   cameraReady,
+  disabled = false,
   onStatusChange,
   onRoomScanChange,
 }: Readonly<ExamIdentityCheckProps>) {
@@ -246,12 +249,13 @@ export function ExamIdentityCheck({
   }, [faceCheckEnabled, photoConfig.maxWidth, photoUrl, showToast, trackUrl, uploadPhoto, videoRef]);
 
   const retryPhotoUpload = useCallback(() => {
+    if (disabled) return;
     const blob = photoBlobRef.current;
     if (blob) void uploadPhoto(blob);
-  }, [uploadPhoto]);
+  }, [disabled, uploadPhoto]);
 
   const startCapture = useCallback(() => {
-    if (!cameraReady) return;
+    if (disabled || !cameraReady) return;
     // Only gate on what the detector sees when the detector is actually running.
     if (faceCheckEnabled) {
       if (faceStatus === 'multiple') {
@@ -277,7 +281,7 @@ export function ExamIdentityCheck({
         return prev - 1;
       });
     }, 1000);
-  }, [cameraReady, faceCheckEnabled, faceStatus, showToast, takePhoto]);
+  }, [cameraReady, disabled, faceCheckEnabled, faceStatus, showToast, takePhoto]);
 
   // ── Optional 360° room scan ────────────────────────────────────────
   const finishScan = useCallback(async () => {
@@ -314,6 +318,7 @@ export function ExamIdentityCheck({
   }, [target, candidateEmail, persist, showToast]);
 
   const startRoomScan = useCallback(() => {
+    if (disabled || !cameraReady) return;
     scanFramesRef.current = [];
     setScanFrameUrls([]);
     setScanProgress(0);
@@ -340,16 +345,17 @@ export function ExamIdentityCheck({
         }
       })();
     }, intervalMs);
-  }, [finishScan, photoConfig.maxWidth, scanConfig.durationMs, scanConfig.frames, trackUrl, videoRef]);
+  }, [cameraReady, disabled, finishScan, photoConfig.maxWidth, scanConfig.durationMs, scanConfig.frames, trackUrl, videoRef]);
 
   const cancelRoomScan = useCallback(() => {
+    if (disabled) return;
     if (scanTimerRef.current) clearInterval(scanTimerRef.current);
     scanTimerRef.current = null;
     scanFramesRef.current = [];
     setScanFrameUrls([]);
     setScanProgress(0);
     setScanStatus('idle');
-  }, []);
+  }, [disabled]);
 
   // Nothing to ask for — neither step is switched on for this environment.
   if (!photoConfig.required && !scanConfig.required) return null;
@@ -419,7 +425,7 @@ export function ExamIdentityCheck({
           <div className="flex flex-wrap gap-2">
             {/* Retry sends the shot already taken — no need to pose again. */}
             {status === 'upload-failed' && (
-              <Button size="sm" onClick={retryPhotoUpload} leftIcon={<RefreshCw size={14} />}>
+              <Button size="sm" onClick={retryPhotoUpload} disabled={disabled} leftIcon={<RefreshCw size={14} />}>
                 Try saving again
               </Button>
             )}
@@ -427,7 +433,7 @@ export function ExamIdentityCheck({
               size="sm"
               variant={hasPhoto ? 'outline' : 'primary'}
               onClick={startCapture}
-              disabled={!cameraReady || busy || blockedBySecondPerson}
+              disabled={disabled || !cameraReady || busy || blockedBySecondPerson}
               isLoading={status === 'uploading'}
               leftIcon={status === 'uploading' ? undefined : captureIcon}
             >
@@ -504,14 +510,14 @@ export function ExamIdentityCheck({
 
           <div className="flex flex-wrap gap-2">
             {scanStatus === 'scanning' ? (
-              <Button size="sm" variant="outline" onClick={cancelRoomScan}>
+              <Button size="sm" variant="outline" onClick={cancelRoomScan} disabled={disabled}>
                 Cancel scan
               </Button>
             ) : (
               <>
                 {/* Retry reuses the frames already captured — no second sweep. */}
                 {scanStatus === 'failed' && (
-                  <Button size="sm" onClick={finishScan} leftIcon={<RefreshCw size={14} />}>
+                  <Button size="sm" onClick={finishScan} disabled={disabled} leftIcon={<RefreshCw size={14} />}>
                     Try saving again
                   </Button>
                 )}
@@ -519,7 +525,7 @@ export function ExamIdentityCheck({
                   size="sm"
                   variant={roomScanSatisfied || scanStatus === 'failed' ? 'outline' : 'primary'}
                   onClick={startRoomScan}
-                  disabled={!cameraReady || scanStatus === 'uploading'}
+                  disabled={disabled || !cameraReady || scanStatus === 'uploading'}
                   leftIcon={<ScanLine size={14} />}
                 >
                   {scanStatus === 'idle' ? 'Start room scan' : 'Scan again'}

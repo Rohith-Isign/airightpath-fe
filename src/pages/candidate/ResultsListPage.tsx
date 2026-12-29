@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ROUTES } from '@/config/routes';
 import { formatDate, scorePercent } from '@/utils/format.utils';
+import { assessmentTypeBadgeLabel } from '@/utils/exam-duration.utils';
 import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
 import type { InterviewRound, InterviewSchedule } from '@/types/interview.types';
 
@@ -126,7 +127,7 @@ export function ResultsListPage() {
           <LevelHeading
             icon={<ClipboardList size={20} className="text-[var(--primary)]" />}
             short="L1"
-            title="Assessments (Aptitude & Coding)"
+            title="Assessments (Aptitude, Coding & Expert DSA)"
             count={assessmentResults.length}
           />
           <Card padding="none">
@@ -151,8 +152,17 @@ export function ResultsListPage() {
                         className={ROW}
                       >
                         <td className="px-6 py-4">
-                          <Badge variant={result.assessmentType === 'APTITUDE' ? 'info' : 'warning'} size="sm">
-                            {result.assessmentType}
+                          <Badge
+                            variant={
+                              result.assessmentType === 'APTITUDE'
+                                ? 'info'
+                                : result.assessmentType === 'CODING_EXPERT'
+                                  ? 'error'
+                                  : 'warning'
+                            }
+                            size="sm"
+                          >
+                            {assessmentTypeBadgeLabel(result.assessmentType)}
                           </Badge>
                         </td>
                         <td className="px-6 py-4 text-sm text-[var(--text)]">{result.jobPrefix || '-'}</td>

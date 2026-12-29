@@ -89,7 +89,6 @@ export function SkillDetailDrawer({
   onClose,
   onOpenTutorial,
   onOpenRoadmap,
-  onAskTutor: _onAskTutor,
   onPrev,
   onNext,
   prevTitle,

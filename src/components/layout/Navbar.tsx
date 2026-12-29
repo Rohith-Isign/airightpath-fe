@@ -25,6 +25,7 @@ import { formatName, formatDate, formatRelativeTime } from '@/utils/format.utils
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
 import { INTERVIEW_ROUND_LABELS } from '@/types/interview.types';
+import { assessmentTypeLabel } from '@/utils/exam-duration.utils';
 import type { Assessment } from '@/types/assessment.types';
 import type { InterviewSchedule } from '@/types/interview.types';
 import type { LearningAlert } from '@/types/learning.types';
@@ -65,7 +66,7 @@ function assessmentNotification(assessment: Assessment): PendingNotification {
   return {
     key: `assessment-${assessment.id}`,
     icon: <ClipboardList size={16} className="mt-0.5 flex-shrink-0" />,
-    title: `${assessment.assessmentType === 'APTITUDE' ? 'Aptitude' : 'Coding'} assessment`,
+    title: `${assessmentTypeLabel(assessment.assessmentType)} assessment`,
     subtitle: assessment.jobPrefix,
     deadline: assessment.deadline,
     route: ROUTES.CANDIDATE.ASSESSMENTS,

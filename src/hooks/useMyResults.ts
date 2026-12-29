@@ -105,7 +105,12 @@ export function useMyResults(email?: string | null) {
             date: r.submittedAt ?? r.createdAt,
           })),
         coding: assessmentResults
-          .filter((r) => r.assessmentType === 'CODING')
+          .filter((r) => {
+            if (r.assessmentType !== 'CODING' && r.assessmentType !== 'CODING_EXPERT') return false;
+            // Coding submits score=0 with percentage=null; avoid fabricating a 0% gap
+            // when neither a stored percentage nor totalMarks exists yet.
+            return typeof r.percentage === 'number' || (typeof r.totalMarks === 'number' && r.totalMarks > 0);
+          })
           .map((r) => ({
             jobPrefix: r.jobPrefix,
             percentage: r.percentage ?? (r.totalMarks ? (r.score / r.totalMarks) * 100 : r.score),

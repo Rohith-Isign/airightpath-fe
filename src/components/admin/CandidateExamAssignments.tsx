@@ -118,7 +118,7 @@ export function CandidateExamAssignments({
         // the two screens from disagreeing about which sitting is which.
         const results = resultsRes?.data ?? [];
         const paired = new Map<number, Result>();
-        for (const type of ['APTITUDE', 'CODING'] as const) {
+        for (const type of ['APTITUDE', 'CODING', 'CODING_EXPERT'] as const) {
           const papers = mine.filter((a) => a.assessmentType === type);
           orderedAttempts(results, type).forEach((attempt, index) => {
             const paper = assessmentForAttempt(papers, attempt, index);
@@ -256,6 +256,7 @@ function PaperRow({
 }>) {
   const state = assignmentState(assessment);
   const isAptitude = assessment.assessmentType === 'APTITUDE';
+  const isExpert = assessment.assessmentType === 'CODING_EXPERT';
 
   const { submission } = splitResultsJson(sitting?.resultsJson);
   const started = examStartedAt(assessment, sitting?.submittedAt, submission);
@@ -274,7 +275,7 @@ function PaperRow({
           <Code2 size={12} style={{ color: '#a855f7' }} />
         )}
         <span className="text-xs font-semibold text-[var(--text)]">
-          {isAptitude ? 'Aptitude' : 'Coding'}
+          {isAptitude ? 'Aptitude' : isExpert ? 'Expert DSA Coding' : 'Coding'}
         </span>
         <Badge variant={STATE_VARIANT[state]} size="sm">
           {STATE_LABEL[state]}

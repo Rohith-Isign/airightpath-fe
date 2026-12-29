@@ -35,7 +35,12 @@ import { assessmentService } from '@/services/assessment.service';
 import { ROUTES } from '@/config/routes';
 import { PROCTORING_CONFIG } from '@/config/proctoring.config';
 import { MESSAGES } from '@/config/messages';
-import { computeExamMinutes, formatDurationLabel } from '@/utils/exam-duration.utils';
+import {
+  assessmentTypeLabel,
+  computeExamMinutes,
+  formatDurationLabel,
+  isCodingAssessmentType,
+} from '@/utils/exam-duration.utils';
 import { formatDateTime } from '@/utils/format.utils';
 import { useNow } from '@/hooks/useNow';
 import { codingTestName, learningExamAsAssessment } from '@/utils/learning-exam.utils';
@@ -268,10 +273,9 @@ export function ExamInstructionsPage() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
 
-    const route =
-      assessment?.assessmentType === 'CODING'
-        ? ROUTES.CANDIDATE.EXAM_CODING
-        : ROUTES.CANDIDATE.EXAM_APTITUDE;
+    const route = isCodingAssessmentType(assessment?.assessmentType)
+      ? ROUTES.CANDIDATE.EXAM_CODING
+      : ROUTES.CANDIDATE.EXAM_APTITUDE;
 
     // durationMinutes rides along so the exam clock matches the number the
     // candidate just agreed to, even if the paper reloads differently.
@@ -309,7 +313,7 @@ export function ExamInstructionsPage() {
         <p className="mt-1 text-[var(--textSecondary)]">
           {learningExam
             ? codingTestName(learningExam.attempt)
-            : `${assessment.assessmentType} Assessment`}{' '}
+            : `${assessmentTypeLabel(assessment.assessmentType)} Assessment`}{' '}
           - {assessment.jobPrefix}
         </p>
       </div>

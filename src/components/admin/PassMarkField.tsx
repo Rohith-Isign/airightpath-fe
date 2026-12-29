@@ -15,7 +15,7 @@ import { DEFAULT_PASS_PERCENTAGE } from '@/utils/result.utils';
  */
 
 interface PassMarkFieldProps {
-  type: 'APTITUDE' | 'CODING';
+  type: 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
   /** Raw input text — kept as a string so the field can be cleared while typing. */
   value: string;
   onChange: (value: string) => void;
@@ -25,7 +25,12 @@ interface PassMarkFieldProps {
 export function PassMarkField({ type, value, onChange, disabled = false }: Readonly<PassMarkFieldProps>) {
   const parsed = Number.parseInt(value, 10);
   const valid = Number.isFinite(parsed) && parsed > 0 && parsed <= 100;
-  const label = type === 'CODING' ? 'coding paper' : 'aptitude paper';
+  const label =
+    type === 'CODING_EXPERT'
+      ? 'expert DSA coding paper'
+      : type === 'CODING'
+        ? 'coding paper'
+        : 'aptitude paper';
 
   return (
     <div className="rounded-lg bg-[var(--surface1)] p-3 space-y-3">

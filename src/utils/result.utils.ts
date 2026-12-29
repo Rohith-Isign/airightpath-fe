@@ -649,7 +649,7 @@ function attemptOrder(result: Result): number {
  */
 export function orderedAttempts(
   results: Result[],
-  type: 'APTITUDE' | 'CODING',
+  type: 'APTITUDE' | 'CODING' | 'CODING_EXPERT',
 ): Result[] {
   return results
     .filter((r) => r.assessmentType === type)
@@ -896,6 +896,13 @@ export function submissionsForAttempt(
   selected?: Result,
   assessmentId?: number,
 ): CodeSubmissionResponse[] {
+  // Always isolate by assessmentId when known so separate L1 coding papers
+  // (e.g. CODING and CODING_EXPERT, both starting at questionId = 1) never
+  // cross-contaminate each other even when each has only a single attempt.
+  if (assessmentId != null && submissions.some((sub) => sub.assessmentId != null)) {
+    const exact = submissions.filter((sub) => sub.assessmentId === assessmentId);
+    if (exact.length > 0 || attempts.length <= 1) return exact;
+  }
   if (attempts.length <= 1) return submissions;
 
   return pickForAttempt(submissions, assessmentId, attemptWindow(attempts, selected), {
