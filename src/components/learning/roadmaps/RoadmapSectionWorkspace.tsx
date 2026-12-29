@@ -99,7 +99,6 @@ export function RoadmapSectionWorkspace({
   onSaveNote,
   onOpenTutorial,
   onOpenRoadmap,
-  onAskTutor: _onAskTutor,
 }: RoadmapSectionWorkspaceProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLElement>(null);
