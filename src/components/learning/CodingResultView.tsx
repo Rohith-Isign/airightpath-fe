@@ -16,7 +16,7 @@ const LANGUAGE: Record<string, string> = {
 
 /**
  * A marked coding test: the score, then each question with the code written. For the candidate and for the admin.
- * Practice also shows its earlier tries; with `onRetry` the candidate can take it again until every test case passes.
+ * Earlier tries are shown too; with `onRetry` the candidate can take it again until every test case passes.
  */
 export function CodingResultView({
   load,
@@ -85,7 +85,7 @@ export function CodingResultView({
           <p className="mt-1 text-xs text-[var(--textSecondary)]">The test ended automatically: {endReason}</p>
         )}
       </div>
-      {test.kind === 'PRACTICE' && <PracticeJourney result={result} onRetry={onRetry} onMore={onMore} />}
+      <PracticeJourney result={result} onRetry={onRetry} onMore={test.kind === 'PRACTICE' ? onMore : undefined} />
       {questions.map((q, i) => (
         <QuestionCard key={q.questionId} n={i + 1} q={q} />
       ))}
@@ -116,7 +116,7 @@ export function CodingOutcome({ test, size }: Readonly<{ test: CodingTestAttempt
   );
 }
 
-/** How practice went over its tries, and the next step. */
+/** How the test went over its tries, and the next step. */
 function PracticeJourney({
   result,
   onRetry,
@@ -149,14 +149,16 @@ function PracticeJourney({
           <p className="text-sm font-bold text-[var(--text)]">
             {canRetry
               ? `${failing} test case${failing === 1 ? '' : 's'} still to pass`
-              : 'Practice completed. Every test case passes'}
+              : 'Completed. Every test case passes'}
           </p>
           <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
             {canRetry
               ? tries.length > 1 && best > first
                 ? `Improving: from ${first}% on the first try to ${best}%.${onRetry ? ' Fix the failing cases and submit again.' : ''}`
                 : onRetry
-                  ? 'Practice is for learning. Fix your code and submit again; this practice is completed when every test case passes.'
+                  ? test.kind !== 'PRACTICE' && test.passed
+                    ? 'You passed. Take it again if you want to improve your score.'
+                    : 'Fix your code and submit again; it is completed when every test case passes.'
                   : 'The candidate can try again until every test case passes.'
               : tries.length > 1
                 ? `Improved in ${skill}: from ${first}% to 100% in ${tries.length} tries.`
@@ -183,7 +185,7 @@ function PracticeJourney({
       {canRetry && onRetry && (
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" isLoading={starting} leftIcon={<RotateCcw size={14} />} onClick={() => void retry()}>
-            Try again
+            Retake
           </Button>
           <span className="text-xs text-[var(--textSecondary)]">Same questions. Your code is kept.</span>
         </div>

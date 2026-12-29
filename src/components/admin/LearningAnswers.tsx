@@ -375,7 +375,7 @@ export function PracticeTab({ email }: Readonly<{ email: string }>) {
                           title={r.title}
                           meta={[
                             r.topicTitle,
-                            r.kind === 'MCQ' ? 'MCQ' : `Coding, ${count(r.attempts, 'submission')}`,
+                            r.kind === 'MCQ' ? (r.attempts > 1 ? `MCQ, try ${r.attempts}` : 'MCQ') : `Coding, ${count(r.attempts, 'submission')}`,
                             r.solvedAt ? formatDateTime(r.solvedAt) : '',
                           ]
                             .filter(Boolean)

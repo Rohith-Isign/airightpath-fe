@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Circle,
   ClipboardCheck,
-  Clock,
   Flag,
   Layers,
   Sparkles,
@@ -139,7 +138,7 @@ export function RoadmapSkillView({
       : gapScore != null && gapScore < 70
         ? { label: 'Needs Improvement', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' }
         : gap?.status === 'NOT_ASSESSED'
-          ? { label: 'Job Required · Not Assessed Yet', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' }
+          ? { label: 'Job Required · To Improve', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' }
           : { label: 'On Track', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' };
 
   return (
@@ -408,9 +407,6 @@ function TopicCard({
               Selected Topic
             </span>
           )}
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--textSecondary)]">
-            <Clock size={12} /> ~{topic.estimatedMinutes || 30} min
-          </span>
         </div>
 
         {done ? (

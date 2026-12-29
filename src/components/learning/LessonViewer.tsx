@@ -223,9 +223,6 @@ export function LessonViewer({
               <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                 {topic.skillName}
               </span>
-              <Badge variant="info" size="sm">
-                ~{topic.estimatedMinutes} min
-              </Badge>
               {topic.status === 'COMPLETED' ? (
                 <Badge variant="success" size="sm">
                   Completed{topic.testScore != null ? ` · ${topic.testScore}%` : ''}

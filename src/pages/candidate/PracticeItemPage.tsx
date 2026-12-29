@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
 import {
   ArrowLeft,
@@ -66,12 +66,24 @@ export function PracticeItemPage() {
     learningService.practice.getItem(itemId),
   );
   const item = data ?? null;
-  const [testOpen, setTestOpen] = useState(false);
+  /** The questions of the open chapter test, fixed when it opens so that saving answers does not change them. */
+  const [test, setTest] = useState<{ items: ItemSummary[]; round: number } | null>(null);
+  const [params, setParams] = useSearchParams();
   // The chapter's question list: progress across questions and the final result.
   const subjectKey = data?.subjectKey ?? null;
   const subject = useCachedLoad<SubjectView>(subjectKey ? `practice:subject:${subjectKey}` : null, () =>
     learningService.practice.getSubject(subjectKey!),
   );
+  // ?retake=1, from the test history: straight into the chapter test.
+  const retakeTopic = params.get('retake') ? data?.topicKey : null;
+  const subjectData = subject.data;
+  useEffect(() => {
+    if (!retakeTopic || !subjectData) return;
+    const items = toRetake(subjectData.topics.find((t) => t.key === retakeTopic)?.items ?? []);
+    if (items.length > 0) setTest({ items, round: 0 });
+    setParams({}, { replace: true });
+  }, [retakeTopic, subjectData, setParams]);
+
   const locked = loadError instanceof LearningServiceError && loadError.isLocked;
   const error =
     loadError && !locked
@@ -115,7 +127,9 @@ export function PracticeItemPage() {
   const topicRow = subject.data?.topics.find((t) => t.key === item.topicKey);
   const topicItems = [...(topicRow?.items ?? [])].sort((a, b) => a.position - b.position);
   const mcqItems = topicItems.filter((q) => q.kind === 'MCQ');
-  const openTest = mcqItems.filter((q) => q.status === 'NOT_STARTED');
+  const openTest = toRetake(mcqItems);
+  const isRetake = openTest.some((q) => q.status === 'ATTEMPTED');
+  const startTest = () => setTest({ items: openTest, round: 0 });
   const codingNext = topicItems.find((q) => q.kind === 'CODING' && q.status !== 'SOLVED');
   // Keeps the chapter list in step with an answer, without refetching it.
   const markStatus = (id: string, status: PracticeStatus) => {
@@ -190,22 +204,27 @@ export function PracticeItemPage() {
             items={mcqItems}
             currentId={item.id}
             onOpen={(id) => navigate(ROUTES.CANDIDATE.practiceItem(id))}
-            onTest={openTest.length >= 2 ? () => setTestOpen(true) : undefined}
+            onTest={isRetake || openTest.length >= 2 ? startTest : undefined}
             testCount={openTest.length}
+            retake={isRetake}
           />
-          {testOpen && (
+          {test && (
             <ChapterTest
-              items={openTest}
+              key={test.round}
+              items={test.items}
               topicTitle={item.topicTitle}
+              onRetake={(ids) =>
+                setTest({ items: test.items.filter((q) => ids.includes(q.id)), round: test.round + 1 })
+              }
               onClose={() => {
-                setTestOpen(false);
+                setTest(null);
                 void reload();
               }}
               onAnswered={markStatus}
             />
           )}
           <McqPanel
-            key={item.id}
+            key={`${item.id}:${item.attempts}`}
             item={item}
             onAnswered={(next, badges) => {
               setItem(next);
@@ -221,6 +240,7 @@ export function PracticeItemPage() {
                 topicTitle={item.topicTitle}
                 onOpen={(id) => navigate(ROUTES.CANDIDATE.practiceItem(id))}
                 onChapter={() => navigate(pathLink)}
+                onRetake={startTest}
                 onRevise={() => navigate(ROUTES.CANDIDATE.LEARN_MISTAKES)}
                 onCoding={codingNext ? () => navigate(ROUTES.CANDIDATE.practiceItem(codingNext.id)) : undefined}
               />
@@ -242,6 +262,11 @@ function BackToPath() {
       <ArrowLeft size={14} /> Job-ready skills
     </Link>
   );
+}
+
+/** The chapter's MCQs not answered right yet. */
+function toRetake(items: ItemSummary[]) {
+  return items.filter((q) => q.kind === 'MCQ' && q.status !== 'SOLVED').sort((a, b) => a.position - b.position);
 }
 
 // ── MCQ ─────────────────────────────────────────────────────────────────────
@@ -283,7 +308,7 @@ function McqPanel({
         {
           ...item,
           status: r.item.status,
-          attempts: 1,
+          attempts: item.attempts + 1,
           mcq: { ...mcq, selectedIndex: choice, correctIndex: r.correctIndex, explanation: r.explanation },
         },
         r.newBadges,
@@ -359,7 +384,7 @@ function McqPanel({
           <span className="text-xs text-[var(--textSecondary)]">
             {choice == null
               ? 'Pick an option. Click it again to unselect.'
-              : 'Your first answer counts. Click the option again to unselect.'}
+              : 'Click the option again to unselect.'}
           </span>
         </div>
       ) : (
@@ -393,12 +418,14 @@ function McqProgress({
   onOpen,
   onTest,
   testCount,
+  retake,
 }: {
   items: ItemSummary[];
   currentId: string;
   onOpen: (id: string) => void;
   onTest?: () => void;
   testCount: number;
+  retake: boolean;
 }) {
   if (items.length < 2) return null;
   const index = items.findIndex((q) => q.id === currentId);
@@ -423,10 +450,12 @@ function McqProgress({
       {onTest && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--primary)]/5 px-3 py-2">
           <span className="text-xs text-[var(--textSecondary)]">
-            Exam practice: answer the {testCount} open questions together, {testCount} min on the clock.
+            {retake
+              ? `Take the test again: ${testCount} question${testCount === 1 ? '' : 's'} not right yet.`
+              : `Exam practice: answer the ${testCount} open questions together.`}
           </span>
           <Button size="sm" onClick={onTest}>
-            Take timed chapter test
+            {retake ? 'Retake test' : 'Take chapter test'}
           </Button>
         </div>
       )}
@@ -463,6 +492,7 @@ function McqResult({
   onOpen,
   onChapter,
   onCoding,
+  onRetake,
   onRevise,
 }: {
   items: ItemSummary[];
@@ -470,6 +500,7 @@ function McqResult({
   onOpen: (id: string) => void;
   onChapter: () => void;
   onCoding?: () => void;
+  onRetake: () => void;
   onRevise: () => void;
 }) {
   const right = items.filter((q) => q.status === 'SOLVED').length;
@@ -494,7 +525,7 @@ function McqResult({
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-lg font-bold text-[var(--text)]">
             {passed && <Trophy size={18} className="text-[var(--success)]" />}
-            {passed ? 'Chapter practice complete!' : 'Practice complete. Revise and try the next set.'}
+            {passed ? 'Chapter practice complete!' : 'Not passed yet. Revise and take the test again.'}
           </p>
           <p className="text-sm text-[var(--textSecondary)]">
             {topicTitle}: {right} of {items.length} correct · {wrong.length} wrong · pass mark {PASS_MARK}%
@@ -520,13 +551,18 @@ function McqResult({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {onCoding && <Button onClick={onCoding}>Try the coding problems</Button>}
+        {wrong.length > 0 && <Button onClick={onRetake}>Retake test</Button>}
+        {onCoding && (
+          <Button variant={wrong.length > 0 ? 'outline' : 'primary'} onClick={onCoding}>
+            Try the coding problems
+          </Button>
+        )}
         {wrong.length > 0 && (
           <Button variant="outline" onClick={onRevise}>
             Revise my mistakes
           </Button>
         )}
-        <Button variant={onCoding ? 'outline' : 'primary'} onClick={onChapter}>
+        <Button variant={onCoding || wrong.length > 0 ? 'outline' : 'primary'} onClick={onChapter}>
           {passed ? 'Back to chapter' : 'Re-read the chapter'}
         </Button>
       </div>

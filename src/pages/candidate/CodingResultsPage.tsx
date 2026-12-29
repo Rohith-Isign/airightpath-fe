@@ -42,7 +42,7 @@ export function CodingResultsPage() {
       const learningExam: LearningExam = { attempt, returnTo: backTo };
       navigate(ROUTES.CANDIDATE.INSTRUCTIONS, { state: { learningExam } });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not open the practice. Please try again.', 'error');
+      showToast(err instanceof Error ? err.message : 'Could not open the test. Please try again.', 'error');
     }
   };
 

@@ -114,7 +114,7 @@ interface Standing {
   target: number;
   /** Change between the two most recent rounds that scored it. */
   trend: number | null;
-  label: 'Fix first' | 'Improve' | 'Almost there' | 'Strong' | 'Not tested';
+  label: 'Fix first' | 'Improve' | 'Almost there' | 'Strong' | 'To improve';
 }
 
 function buildStandings(report: SkillGapReport | null, order: string[]): Standing[] {
@@ -124,7 +124,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
     const k = name.toLowerCase();
     let row = rows.get(k);
     if (!row) {
-      row = { name, scores: {}, target, trend: null, label: 'Not tested' };
+      row = { name, scores: {}, target, trend: null, label: 'To improve' };
       rows.set(k, row);
     }
     return row;
@@ -135,7 +135,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
     const score = gap.currentScore;
     row.label =
       gap.status === 'NOT_ASSESSED' || score == null
-        ? 'Not tested'
+        ? 'To improve'
         : gap.priority === 'HIGH' || score < 50
           ? 'Fix first'
           : score >= gap.targetScore - 5
@@ -165,7 +165,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
     }
   }
   const rank = (l: Standing['label']) =>
-    l === 'Fix first' ? 0 : l === 'Improve' ? 1 : l === 'Almost there' ? 2 : l === 'Not tested' ? 3 : 4;
+    l === 'Fix first' ? 0 : l === 'Improve' ? 1 : l === 'Almost there' ? 2 : l === 'To improve' ? 3 : 4;
   const placed = (name: string) => {
     const i = order.findIndex((o) => o.toLowerCase() === name.toLowerCase());
     return i === -1 ? order.length : i;
@@ -173,10 +173,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
   return list.sort((a, b) => rank(a.label) - rank(b.label) || placed(a.name) - placed(b.name));
 }
 
-/** Study pace the week estimates assume: about an hour a day. */
-const MINUTES_PER_WEEK = 7 * 60;
 /** Time for one tutorial chapter (read, run the examples, practise). */
-const CHAPTER_MINUTES = 25;
 
 type StageState = 'done' | 'current' | 'next' | 'empty';
 
@@ -187,9 +184,6 @@ interface Stage {
   state: StageState;
   done: number;
   total: number;
-  minutes: number;
-  weekFrom: number;
-  weekTo: number;
 }
 
 interface SkillRow {
@@ -204,15 +198,14 @@ interface SkillRow {
 
 /**
  * The interview roadmap as an upskilling journey the candidate wants to follow:
- * 1. A hero with job readiness (scores from the released results), how long the
- *    plan takes at an hour a day, and one "next step" button.
+ * 1. A hero with job readiness (scores from the released results) and one
+ *    "next step" button.
  * 2. A snapshot card per skill: where they are, the target, the level to start at.
  * 3. The journey: a timeline of every skill's Basics → Intermediate → Advanced
- *    stages with "You are here", the week each stage falls in, and inside each
- *    stage the interview lessons and the matching tutorial chapters.
+ *    stages with "You are here", and inside each stage the interview lessons and the matching tutorial chapters.
  * 4. The finish line: the final test, then job ready.
  * Technical skills come first; soft skills such as communication last. Every state
- * comes from saved progress and released results; only the weeks are an estimate.
+ * comes from saved progress and released results.
  */
 export function RoadmapPlan({
   plan,
@@ -264,7 +257,6 @@ export function RoadmapPlan({
     const skillList = matchedNames.length > 0 ? matchedNames : orderedAll;
 
     let currentGiven = false;
-    let minutesSoFar = 0;
     return skillList.map((name) => {
       const topics = plan.topics.filter((t) => t.skillName === name);
       const link = links?.find((l) => l.skillName === name);
@@ -281,14 +273,7 @@ export function RoadmapPlan({
           state = 'current';
           currentGiven = true;
         }
-        // Remaining work only: finished lessons and mastered chapters cost no more time.
-        const minutes =
-          inStage.filter((t) => t.status !== 'COMPLETED').reduce((m, t) => m + (t.estimatedMinutes || 30), 0) +
-          chapters.filter((c) => !c.mastered).length * CHAPTER_MINUTES;
-        const weekFrom = Math.floor(minutesSoFar / MINUTES_PER_WEEK) + 1;
-        minutesSoFar += minutes;
-        const weekTo = Math.max(weekFrom, Math.ceil(minutesSoFar / MINUTES_PER_WEEK));
-        return { meta, topics: inStage, chapters, state, done, total, minutes, weekFrom, weekTo };
+        return { meta, topics: inStage, chapters, state, done, total };
       });
       return {
         name,
@@ -303,7 +288,6 @@ export function RoadmapPlan({
   }, [plan.topics, report, links]);
 
   const allDone = plan.progress.topicsTotal > 0 && plan.progress.topicsCompleted === plan.progress.topicsTotal;
-  const totalMinutes = rows.reduce((m, r) => m + r.stages.reduce((n, s) => n + s.minutes, 0), 0);
   const rounds = useMemo(() => buildRounds(report), [report]);
   const standings = useMemo(() => {
     const all = buildStandings(
@@ -339,6 +323,7 @@ export function RoadmapPlan({
         onOpenSkill={onOpenChapter ? (skill) => openSkillRoadmap(skill) : undefined}
         onOpenTopic={onOpenTopic}
         onOpenTutorial={openTutorial}
+        onFinal={onFinal}
       />
       {attempted.length > 0 && <RoundJourney rounds={rounds} advancedTopics={advancedTopics} />}
       <NextStep
@@ -347,7 +332,6 @@ export function RoadmapPlan({
         standings={standings}
         rounds={rounds}
         allDone={allDone}
-        totalMinutes={totalMinutes}
         onOpenSkill={openSkillRoadmap}
         onFinal={onFinal}
       />
@@ -395,6 +379,7 @@ function JobSkillsOverview({
   onOpenSkill,
   onOpenTopic,
   onOpenTutorial,
+  onFinal,
 }: {
   requiredSkills: string[];
   rows: SkillRow[];
@@ -404,6 +389,7 @@ function JobSkillsOverview({
   onOpenSkill?: (skillName: string) => void;
   onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
   onOpenTutorial: (subjectKey: string, topicKey?: string) => void;
+  onFinal: () => void;
 }) {
   const [trackerOpen, setTrackerOpen] = useState(false);
   const [trackerInitialTab, setTrackerInitialTab] = useState<'skills' | 'updates'>('skills');
@@ -460,10 +446,6 @@ function JobSkillsOverview({
         trackedSkill?.avgTestScore ??
         (scored.length ? Math.round(scored.reduce((sum, t) => sum + (t.testScore ?? 0), 0) / scored.length) : null);
 
-      const remainingMinutes =
-        topics.filter((t) => t.status !== 'COMPLETED').reduce((sum, t) => sum + (t.estimatedMinutes || 30), 0) +
-        chapters.filter((c) => !c.mastered).length * CHAPTER_MINUTES;
-
       const stages = STAGES.map((meta) => {
         const inStage = topics.filter((t) => (t.programStage ?? 'FOUNDATION') === meta.stage);
         const ch = chapters.filter((c) => c.level === meta.level);
@@ -480,7 +462,7 @@ function JobSkillsOverview({
 
       return {
         name: skillName,
-        statusLabel: standing?.label ?? (row?.gap?.currentScore == null ? 'Not tested' : row.gap.currentScore >= 70 ? 'Strong' : 'Improve'),
+        statusLabel: standing?.label ?? (row?.gap?.currentScore == null ? 'To improve' : row.gap.currentScore >= 70 ? 'Strong' : 'Improve'),
         baselineScore: row?.gap?.currentScore ?? trackedSkill?.baselineScore ?? null,
         topics,
         roadmapDone,
@@ -491,7 +473,6 @@ function JobSkillsOverview({
         combinedPercent,
         bestTestScore,
         avgTestScore,
-        remainingMinutes,
         stages,
         nextTopic,
         subjectKey: link?.subjectKey ?? null,
@@ -514,7 +495,7 @@ function JobSkillsOverview({
   const avgTestScore = scoredTests.length
     ? Math.round(scoredTests.reduce((sum, t) => sum + (t.testScore ?? 0), 0) / scoredTests.length)
     : null;
-  const gapsCount = standings.filter((s) => s.label === 'Fix first' || s.label === 'Improve' || s.label === 'Not tested').length;
+  const gapsCount = standings.filter((s) => s.label === 'Fix first' || s.label === 'Improve' || s.label === 'To improve').length;
 
   const openOrScrollToSkill = (skillName: string) => {
     if (onOpenSkill) {
@@ -585,13 +566,13 @@ function JobSkillsOverview({
               const pct = snap?.combinedPercent ?? (total > 0 ? Math.round((done * 100) / total) : standing?.label === 'Strong' ? 100 : 0);
               const bestTest = snap?.bestTestScore ?? null;
               const score = row?.gap?.currentScore ?? null;
-              const statusLabel = standing?.label ?? (score == null ? 'Not tested' : score >= 70 ? 'Strong' : 'Improve');
+              const statusLabel = standing?.label ?? (score == null ? 'To improve' : score >= 70 ? 'Strong' : 'Improve');
               const badgeCls =
                 statusLabel === 'Strong'
                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                   : statusLabel === 'Fix first'
                     ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                    : statusLabel === 'Improve' || statusLabel === 'Almost there'
+                    : statusLabel === 'Improve' || statusLabel === 'To improve' || statusLabel === 'Almost there'
                       ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                       : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 
@@ -608,12 +589,12 @@ function JobSkillsOverview({
                         {skill}
                       </span>
                       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}>
-                        {statusLabel === 'Not tested' ? 'No interview score' : statusLabel}
+                        {statusLabel}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-xs text-[var(--textSecondary)]">
                       <span>
-                        {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Interview: not scored'}
+                        {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Target: 70%'}
                       </span>
                       <span className="font-semibold text-[var(--text)] tabular-nums">
                         {bestTest != null ? `Best topic test: ${bestTest}%` : total > 0 ? `${done}/${total} topics` : 'Ready'}
@@ -749,6 +730,7 @@ function JobSkillsOverview({
         onOpenSkill={openOrScrollToSkill}
         onOpenTopic={onOpenTopic}
         onOpenTutorial={onOpenTutorial}
+        onFinal={onFinal}
       />
     </section>
   );
@@ -819,7 +801,6 @@ interface FocusPick {
   why: string;
   evidence: string | null;
   started: boolean;
-  minutes: number;
   open: () => void;
 }
 
@@ -851,7 +832,7 @@ function scoreLine(standing: Standing | undefined, baseline: number | null | und
       const low = seen.reduce((a, b) => ((standing.scores[a] as number) <= (standing.scores[b] as number) ? a : b));
       return `Scored ${standing.scores[low]} in ${low} · target ${standing.target}`;
     }
-    if (standing.label === 'Not tested') return 'Not tested yet · the role needs it';
+    if (standing.label === 'To improve') return 'To improve · the role needs it';
   }
   return baseline != null ? `Scored ${baseline} · target 70` : 'Came up in your results';
 }
@@ -893,7 +874,6 @@ function HighFocus({
         why: scoreLine(standingOf(t.skillName), t.baselineScore),
         evidence: t.evidence?.trim() || null,
         started: t.status === 'IN_PROGRESS',
-        minutes: t.estimatedMinutes || 30,
         open: () => onOpenSkill(t.skillName, t.id),
       }));
     const chapters = rows.flatMap((r) =>
@@ -908,7 +888,6 @@ function HighFocus({
               why: scoreLine(standingOf(r.name), r.gap?.currentScore),
               evidence: null,
               started: false,
-              minutes: CHAPTER_MINUTES,
               open: () => onOpenSkill(r.name),
             }))
         : [],
@@ -959,7 +938,6 @@ function HighFocus({
                   >
                     #{i + 1} · {style.label}
                   </span>
-                  <span className="text-xs text-[var(--textTertiary,var(--textSecondary))]">~{p.minutes} min</span>
                 </span>
                 <span className="mt-2 line-clamp-2 text-sm font-semibold text-[var(--text)]">{p.title}</span>
                 <span className="mt-1 text-xs text-[var(--textSecondary)]">
@@ -994,7 +972,6 @@ function NextStep({
   standings,
   rounds,
   allDone,
-  totalMinutes,
   onOpenSkill,
   onFinal,
 }: {
@@ -1003,14 +980,12 @@ function NextStep({
   standings: Standing[];
   rounds: Round[];
   allDone: boolean;
-  totalMinutes: number;
   onOpenSkill: (skillName: string, highlightTopicId?: string) => void;
   onFinal: () => void;
 }) {
   const row = rows.find((r) => r.stages.some((s) => s.state === 'current'));
   const stage = row?.stages.find((s) => s.state === 'current');
   const topic = stage?.topics.find((t) => t.status !== 'COMPLETED');
-  const weeks = Math.max(1, Math.ceil(totalMinutes / MINUTES_PER_WEEK));
   const percent = allDone ? 100 : plan.progress.percentComplete;
   const nextRound = rounds.find((r) => r.state === 'next') ?? null;
   const latest = [...rounds].reverse().find((r) => r.state === 'done') ?? null;
@@ -1063,7 +1038,7 @@ function NextStep({
                 <span className="font-semibold capitalize text-[var(--text)]">
                   {row.name} · {stage.meta.title}
                 </span>
-                . About {weeks} week{weeks === 1 ? '' : 's'} to job-ready at 1 hour a day.
+                .
               </>
             ) : (
               `${rows.length} skill${rows.length === 1 ? '' : 's'} in your plan.`
@@ -1297,13 +1272,13 @@ const STANDING_STYLE: Record<Standing['label'], string> = {
   Improve: 'bg-[var(--warning)]/10 text-[var(--warning)]',
   'Almost there': 'bg-[var(--warning)]/10 text-[var(--warning)]',
   Strong: 'bg-[var(--primary)]/10 text-[var(--primary)]',
-  'Not tested': 'bg-[var(--surfaceHover)] text-[var(--textSecondary)]',
+  'To improve': 'bg-[var(--warning)]/10 text-[var(--warning)]',
 };
 
 /**
  * Every skill's score in every round the candidate has attempted, so a skill that
  * is slipping between rounds is impossible to miss. A skill a round never tested
- * reads "not tested", which is not the same as scoring badly in it.
+ * shows a dash, which is not the same as scoring badly in it.
  */
 function SkillStanding({
   standings,
@@ -1353,7 +1328,7 @@ function SkillStanding({
                   return (
                     <td key={r.key} className="px-3 py-3">
                       {score == null ? (
-                        <span className="text-xs text-[var(--textSecondary)]">not tested</span>
+                        <span className="text-[var(--textSecondary)]">—</span>
                       ) : (
                         <span className={score >= row.target ? 'font-semibold text-[var(--primary)]' : ''}>
                           {score}%
@@ -1500,17 +1475,9 @@ function stageItems(
 function weakIn(standing: Standing | undefined) {
   if (!standing) return null;
   const weak = ROUNDS.filter((r) => standing.scores[r] != null && (standing.scores[r] as number) < standing.target);
-  if (weak.length === 0) return standing.label === 'Not tested' ? 'Not tested yet' : null;
+  if (weak.length === 0) return standing.label === 'To improve' ? 'To improve' : null;
   const list = weak.length === 1 ? weak[0] : `${weak.slice(0, -1).join(', ')} and ${weak[weak.length - 1]}`;
   return `Weak in ${list}`;
-}
-
-function weekRange(row: SkillRow) {
-  const live = row.stages.filter((s) => s.state !== 'empty' && s.state !== 'done');
-  if (live.length === 0) return null;
-  const from = live[0].weekFrom;
-  const to = live[live.length - 1].weekTo;
-  return from === to ? `week ${from}` : `weeks ${from}–${to}`;
 }
 
 function FocusTag() {
@@ -1613,7 +1580,7 @@ function SkillLadder({
   const navigate = useNavigate();
   const stages = row.stages.filter((s) => s.state !== 'empty');
   const firstPending = stages.findIndex((s) => s.state !== 'done' && s.state !== 'current');
-  const why = [weakIn(standing), weekRange(row)].filter(Boolean).join(' · ');
+  const why = weakIn(standing);
 
   return (
     <article
@@ -1803,7 +1770,6 @@ function SkillLine({
 }) {
   const done = row.stages.every((s) => s.state === 'done' || s.state === 'empty');
   const score = row.gap?.currentScore;
-  const weeks = weekRange(row);
   // Each stage as one word, or its first focus topic when it has one — the
   // whole skill's route in a line: "Basics → REST APIs Focus → Security & JPA".
   const route = row.stages
@@ -1845,7 +1811,7 @@ function SkillLine({
               )}
             </span>
           ))}
-          {weeks ? ` · ${weeks}` : done ? ' · completed' : ''}
+          {done ? ' · completed' : ''}
         </span>
         <ChevronDown size={16} className="shrink-0" />
       </span>

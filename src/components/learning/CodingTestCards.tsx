@@ -73,7 +73,9 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
       {CARDS.map(({ kind, icon: Icon, what, action }) => {
         const result = results[kind];
         const ready = assigned[kind];
-        const waiting = !ready && kind !== 'PRACTICE';
+        // A finished weekly or final test can be taken again until every test case passes.
+        const again = !ready && kind !== 'PRACTICE' && result && !result.complete ? result : null;
+        const waiting = !ready && !again && kind !== 'PRACTICE';
         const running = !!ready?.startedAt;
         const good = kind === 'PRACTICE' ? sets.completed === sets.all : result?.passed;
         const busy = starting === kind;
@@ -82,7 +84,11 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
             key={kind}
             type="button"
             disabled={starting !== null || waiting}
-            onClick={() => (kind === 'PRACTICE' && !running ? setChoosing(true) : void start(kind))}
+            onClick={() => {
+              if (kind === 'PRACTICE' && !running) setChoosing(true);
+              else if (again) void open(kind, () => learningService.codingTests.retry(again.id));
+              else void start(kind);
+            }}
             className="group flex h-full flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition enabled:hover:-translate-y-0.5 enabled:hover:border-[var(--primary)] enabled:hover:shadow-sm disabled:cursor-not-allowed"
           >
             <div className="space-y-2">
@@ -138,7 +144,11 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
                 }`}
               >
                 {waiting ? (
-                  'Not assigned yet'
+                  result ? (
+                    'Completed'
+                  ) : (
+                    'Not assigned yet'
+                  )
                 ) : (
                   <>
                     {busy
@@ -147,7 +157,11 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
                         : 'Opening…'
                       : running
                         ? 'Continue test'
-                        : action}{' '}
+                        : again
+                          ? again.passed
+                            ? 'Improve score'
+                            : 'Retake test'
+                          : action}{' '}
                     {busy ? <Loader2 size={12} className="animate-spin" /> : <ArrowRight size={12} />}
                   </>
                 )}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
@@ -10,7 +11,6 @@ import {
   Circle,
   CircleDot,
   ClipboardList,
-  Clock,
   History,
   NotebookPen,
   Sparkles,
@@ -20,6 +20,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { LearningUpdatesPanel } from '@/components/learning/LearningUpdatesPanel';
+import { useToast } from '@/components/ui/Toast';
+import { ROUTES } from '@/config/routes';
+import { learningService } from '@/services/learning.service';
+import type { LearningExam } from '@/types/coding-test.types';
 import type {
   AdminCandidateLearningSummary,
   AdminTopicProgress,
@@ -48,7 +52,6 @@ export interface TrackerSkillSnapshot {
   combinedPercent: number;
   bestTestScore: number | null;
   avgTestScore: number | null;
-  remainingMinutes: number;
   stages: TrackerStageInfo[];
   nextTopic: LearningTopic | null;
   subjectKey: string | null;
@@ -124,20 +127,13 @@ interface SkillLearningTrackerDrawerProps {
   onOpenSkill: (skillName: string) => void;
   onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
   onOpenTutorial: (subjectKey: string, topicKey?: string) => void;
+  onFinal: () => void;
 }
 
 function stageLabel(stage?: string | null): string {
   if (stage === 'ADVANCED') return 'Advanced';
   if (stage === 'INTERMEDIATE') return 'Intermediate';
   return 'Basic';
-}
-
-function formatDuration(minutes: number): string {
-  if (minutes <= 0) return 'Done';
-  if (minutes < 60) return `~${minutes}m left`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m > 0 ? `~${h}h ${m}m left` : `~${h}h left`;
 }
 
 function formatShortDate(iso?: string | null): string {
@@ -232,6 +228,7 @@ export function SkillLearningTrackerDrawer({
   onOpenSkill,
   onOpenTopic,
   onOpenTutorial,
+  onFinal,
 }: SkillLearningTrackerDrawerProps) {
   const [tab, setTab] = useState<TrackerTab>(initialTab);
   const [topicFilter, setTopicFilter] = useState<TopicFilter>('ALL');
@@ -265,7 +262,6 @@ export function SkillLearningTrackerDrawer({
     const combinedTotal = roadmapTotal + chaptersTotal;
     const combinedDone = roadmapDone + chaptersMastered;
     const combinedPercent = combinedTotal > 0 ? Math.round((combinedDone * 100) / combinedTotal) : 0;
-    const remainingMinutes = skills.reduce((s, k) => s + k.remainingMinutes, 0);
 
     const scoredTopics = plan.topics.filter((t) => t.testScore != null);
     const avgTest =
@@ -298,11 +294,6 @@ export function SkillLearningTrackerDrawer({
     const todayTopics = todayLog?.topicsCompleted ?? 0;
     const todayPractice = todayLog?.practiceSolved ?? 0;
     const todayTests = todayLog?.testsTaken ?? 0;
-    const dailyGoalDone = todayTopics >= 1 || todayPractice >= 5 || todayTests >= 1;
-    const dailyGoalPct = Math.min(
-      100,
-      Math.round(Math.max(todayTopics * 100, (todayPractice / 5) * 100, todayTests * 100)),
-    );
 
     return {
       roadmapTotal,
@@ -310,7 +301,6 @@ export function SkillLearningTrackerDrawer({
       chaptersTotal,
       chaptersMastered,
       combinedPercent,
-      remainingMinutes,
       avgTest,
       testsTaken,
       testsPassed,
@@ -323,8 +313,6 @@ export function SkillLearningTrackerDrawer({
       todayTopics,
       todayPractice,
       todayTests,
-      dailyGoalDone,
-      dailyGoalPct,
     };
   }, [skills, plan.topics, tracking]);
 
@@ -412,7 +400,7 @@ export function SkillLearningTrackerDrawer({
         return `Focus next on ${p.name}: your best MCQ test is ${p.bestTestScore}%. Review weak concepts and score 70%+ to mark the topic complete.`;
       }
       if (p.nextTopic) {
-        return `Up next in ${p.name}: "${p.nextTopic.title}" (${formatDuration(p.remainingMinutes)} remaining across this skill).`;
+        return `Up next in ${p.name}: "${p.nextTopic.title}".`;
       }
       return `Keep building momentum on ${p.name} — ${p.chaptersMastered}/${p.chaptersTotal} syllabus chapters mastered so far.`;
     }
@@ -481,36 +469,10 @@ export function SkillLearningTrackerDrawer({
               label="Mastery"
             />
             <div className="min-w-0 flex-1 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  <Sparkles size={14} /> Smart Next Step
-                </p>
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  <Clock size={12} /> {formatDuration(stats.remainingMinutes)}
-                </span>
-              </div>
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                <Sparkles size={14} /> Smart Next Step
+              </p>
               <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200">{coachingLine}</p>
-
-              <div className="pt-1">
-                <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-500 dark:text-slate-400">
-                    Today’s Goal: 1 topic, 1 test, or 5 practice questions
-                  </span>
-                  <span
-                    className={`font-bold ${
-                      stats.dailyGoalDone ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'
-                    }`}
-                  >
-                    {stats.dailyGoalDone ? 'Goal Complete ✓' : `${stats.dailyGoalPct}%`}
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                  <div
-                    className="h-full rounded-full bg-emerald-600 transition-all duration-500"
-                    style={{ width: `${stats.dailyGoalPct}%` }}
-                  />
-                </div>
-              </div>
             </div>
           </div>
 
@@ -603,7 +565,6 @@ export function SkillLearningTrackerDrawer({
                               chapters
                             </>
                           )}
-                          {' '}· {formatDuration(skill.remainingMinutes)}
                         </p>
                       </div>
 
@@ -893,7 +854,7 @@ export function SkillLearningTrackerDrawer({
                   icon={<CheckCircle2 size={16} className="text-emerald-600" />}
                   label="Topics Completed Today"
                   value={`${stats.todayTopics}`}
-                  hint="Target: 1+ per day"
+                  hint="Lessons and tests passed"
                 />
                 <KpiTile
                   icon={<Award size={16} className="text-indigo-600" />}
@@ -905,7 +866,7 @@ export function SkillLearningTrackerDrawer({
                   icon={<Target size={16} className="text-blue-600" />}
                   label="Practice Solved Today"
                   value={`${stats.todayPractice}`}
-                  hint="Target: 5+ questions"
+                  hint="Answered correctly"
                 />
               </div>
 
@@ -1056,18 +1017,18 @@ export function SkillLearningTrackerDrawer({
                                 {t.passed ? 'Passed' : 'Retry Needed'}
                               </span>
                             </div>
-                            {t.topicId && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onOpenTopic(t.topicId!, 'test');
-                                }}
-                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                              >
-                                {t.passed ? 'Review' : 'Retake'}
-                              </button>
-                            )}
+                            <ExamAction
+                              exam={t}
+                              jobPrefix={plan.jobPrefix}
+                              onTopic={(id) => {
+                                onClose();
+                                onOpenTopic(id, 'test');
+                              }}
+                              onFinal={() => {
+                                onClose();
+                                onFinal();
+                              }}
+                            />
                           </div>
                         </li>
                       );
@@ -1081,6 +1042,75 @@ export function SkillLearningTrackerDrawer({
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Retake for an exam that was not passed; Review, or another go, for one that was. */
+function ExamAction({
+  exam,
+  jobPrefix,
+  onTopic,
+  onFinal,
+}: {
+  exam: { id: string; kind: string; passed: boolean; topicId?: string };
+  jobPrefix: string;
+  onTopic: (topicId: string) => void;
+  onFinal: () => void;
+}) {
+  const navigate = useNavigate();
+  const here = useLocation();
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const { kind, passed, topicId } = exam;
+  // The topic of an older roadmap is gone, so there is nothing to open.
+  if ((kind === 'TOPIC' || kind === 'RETEST') && !topicId) return null;
+
+  const openChapter = async () => {
+    // "hub-java|loops|MCQ"
+    const [subjectKey, topicKey, itemKind] = exam.id.replace('hub-', '').split('|');
+    const subject = await learningService.practice.getSubject(subjectKey);
+    const items = subject.topics.find((t) => t.key === topicKey)?.items.filter((i) => i.kind === itemKind) ?? [];
+    const item = items.find((i) => i.status === 'ATTEMPTED') ?? items[0];
+    if (!item) throw new Error('These questions are not available any more.');
+    const retake = !passed && itemKind === 'MCQ' ? '?retake=1' : '';
+    navigate(`${ROUTES.CANDIDATE.practiceItem(item.id)}${retake}`);
+  };
+
+  const openCoding = async () => {
+    const id = exam.id.replace('coding-', '');
+    const back = here.pathname + here.search;
+    if (passed) {
+      navigate(`${ROUTES.CANDIDATE.LEARN_CODING_RESULTS}?test=${encodeURIComponent(id)}`, { state: { backTo: back } });
+      return;
+    }
+    const learningExam: LearningExam = { attempt: await learningService.codingTests.retry(id), returnTo: back };
+    navigate(ROUTES.CANDIDATE.INSTRUCTIONS, { state: { learningExam } });
+  };
+
+  const open = async () => {
+    if (topicId) return onTopic(topicId);
+    if (kind === 'FINAL') return onFinal();
+    if (kind === 'REASSESSMENT') return navigate(ROUTES.CANDIDATE.careerForJob(jobPrefix));
+    if (kind === 'COMMUNICATION') return navigate(ROUTES.CANDIDATE.communication());
+    setBusy(true);
+    try {
+      await (kind === 'CODING_TEST' ? openCoding() : openChapter());
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not open this exam. Please try again.', 'error');
+      setBusy(false);
+    }
+  };
+
+  const again = kind === 'REASSESSMENT' || kind === 'COMMUNICATION';
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void open()}
+      className="min-w-[84px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+    >
+      {busy ? 'Opening…' : !passed ? 'Retake' : again ? 'Take again' : 'Review'}
+    </button>
   );
 }
 

@@ -15,9 +15,8 @@ import type { MistakeItem, PracticeItemView } from '@/types/practice.types';
  * Learn → Revise my mistakes: every practice MCQ answered wrong, grouped by
  * subject and chapter, and a revision round that asks them again.
  *
- * The first answer on a practice question is final, so a revision answer is
- * checked here against the known right answer and is not saved: it is for
- * learning, not marks. "Got it" questions are counted for this round only.
+ * A revision answer is checked here against the known right answer and is not
+ * saved: it is for learning. The chapter's own Retake is what changes the score. "Got it" questions are counted for this round only.
  */
 export function RevisionPage() {
   const navigate = useNavigate();

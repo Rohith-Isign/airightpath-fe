@@ -1029,7 +1029,7 @@ function Roadmap({
                   {[
                     'Where you are in each skill',
                     'What to learn, Basics → Advanced',
-                    'Lessons, practice and tests, week by week',
+                    'Lessons, practice and tests, step by step',
                   ].map((t) => (
                     <li key={t} className="flex items-start gap-2 rounded-xl bg-[var(--primary)]/10 px-3 py-2">
                       <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> {t}

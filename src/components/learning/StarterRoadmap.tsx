@@ -9,8 +9,6 @@ import type { SubjectCard } from '@/types/practice.types';
 
 /** A skill counts as done once most of its practice is solved. */
 const DONE_AT = 80;
-/** About an hour a day: one week per skill at the start, a little less once it is under way. */
-const WEEKS_PER_SKILL = 2;
 
 type StepState = 'done' | 'current' | 'next';
 
@@ -32,13 +30,13 @@ export function StarterRoadmap({ awaitingRelease }: { awaitingRelease: number })
     const core = (hub?.subjects ?? []).filter((s) => s.essential);
     const list = core.length > 0 ? core : (hub?.subjects ?? []).slice(0, 6);
     let currentGiven = false;
-    return list.map((s, i) => {
+    return list.map((s) => {
       let state: StepState = s.percentSolved >= DONE_AT ? 'done' : 'next';
       if (state === 'next' && !currentGiven) {
         state = 'current';
         currentGiven = true;
       }
-      return { subject: s, state, week: i * WEEKS_PER_SKILL + 1 };
+      return { subject: s, state };
     });
   }, [hub]);
 
@@ -101,7 +99,7 @@ export function StarterRoadmap({ awaitingRelease }: { awaitingRelease: number })
       <section className="space-y-3">
         <h3 className="text-xl font-bold text-[var(--text)]">Your step-by-step plan</h3>
         <ol className="relative space-y-3 border-l-2 border-[var(--border)] pl-6">
-          {steps.map(({ subject: s, state, week }, i) => (
+          {steps.map(({ subject: s, state }, i) => (
             <li key={s.key} className="relative">
               <span
                 className={`absolute -left-[33px] top-4 flex h-6 w-6 items-center justify-center rounded-full border-2 bg-[var(--background)] ${
@@ -138,9 +136,7 @@ export function StarterRoadmap({ awaitingRelease }: { awaitingRelease: number })
                       </span>
                     )}
                   </span>
-                  <span className="text-xs text-[var(--textSecondary)]">
-                    {state === 'done' ? 'Done' : `Week ${week}–${week + WEEKS_PER_SKILL - 1}`}
-                  </span>
+                  {state === 'done' && <span className="text-xs text-[var(--textSecondary)]">Done</span>}
                 </span>
                 <span className="mt-1 block text-sm text-[var(--textSecondary)]">{s.tagline}</span>
                 <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--textSecondary)]">

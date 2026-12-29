@@ -16,7 +16,7 @@ interface Q {
 }
 
 /**
- * A timed test over the chapter's unanswered MCQs, all on one page, like a real
+ * A timed test over the chapter's MCQs not answered right yet, all on one page, like a real
  * aptitude round: a minute per question, answers can be changed (click again to
  * clear) until Submit, then every answer is checked at once and the result shown.
  * Each answer is saved through the normal practice API, so progress counts.
@@ -25,12 +25,15 @@ export function ChapterTest({
   items,
   topicTitle,
   onClose,
+  onRetake,
   onAnswered,
 }: {
-  /** Unanswered MCQs of the chapter. */
+  /** The questions to ask. Must stay the same array while the test is open. */
   items: ItemSummary[];
   topicTitle: string;
   onClose: () => void;
+  /** Called with the ids still not right, to take those again. */
+  onRetake: (ids: string[]) => void;
   onAnswered: (id: string, status: PracticeStatus) => void;
 }) {
   const [qs, setQs] = useState<Q[] | null>(null);
@@ -170,7 +173,20 @@ export function ChapterTest({
                 {PASS_MARK}%. Review the answers below.
               </p>
             </div>
-            <Button onClick={onClose}>Done</Button>
+            <div className="flex gap-2">
+              {result.right < qs.length && (
+                <Button
+                  onClick={() =>
+                    onRetake(qs.filter((q) => q.choice == null || q.choice !== q.correctIndex).map((q) => q.view.id))
+                  }
+                >
+                  Retake
+                </Button>
+              )}
+              <Button variant={result.right < qs.length ? 'outline' : 'primary'} onClick={onClose}>
+                Done
+              </Button>
+            </div>
           </section>
         )}
 
