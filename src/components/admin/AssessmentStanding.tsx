@@ -84,7 +84,7 @@ export function AssessmentStanding({ standing, loading }: Readonly<AssessmentSta
     );
   }
 
-  if (!standing?.aptitude.assigned && !standing?.coding.assigned) {
+  if (!standing?.aptitude.assigned && !standing?.coding.assigned && !standing?.codingExpert.assigned) {
     return <span className="text-xs text-[var(--textTertiary)]">No exam set</span>;
   }
 
@@ -92,6 +92,7 @@ export function AssessmentStanding({ standing, loading }: Readonly<AssessmentSta
     <div className="space-y-1">
       <ModuleLine label="Aptitude" module={standing.aptitude} />
       <ModuleLine label="Coding" module={standing.coding} />
+      <ModuleLine label="Expert DSA" module={standing.codingExpert} />
 
       {/* The overall only earns its line once both papers are in — repeating a
           single module's percentage under it says nothing new. */}

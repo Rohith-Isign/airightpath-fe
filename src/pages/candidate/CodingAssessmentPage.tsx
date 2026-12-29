@@ -51,7 +51,7 @@ import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { ROUTES } from '@/config/routes';
 import { formatTimer } from '@/utils/format.utils';
 import { parseServerInstant } from '@/utils/format.utils';
-import { computeExamMinutes } from '@/utils/exam-duration.utils';
+import { assessmentTypeBadgeLabel, computeExamMinutes } from '@/utils/exam-duration.utils';
 import { LANGUAGE_SKELETONS, isSkeletonCode } from '@/utils/code.utils';
 import { buildSubmissionMeta } from '@/utils/result.utils';
 // Shared with Test Mode's rehearsal of this screen — see exam-question.utils.ts.
@@ -825,7 +825,9 @@ export function CodingAssessmentPage() {
       <div className="flex-shrink-0 z-10 bg-[var(--cardBg)] border-b border-[var(--border)] px-4 py-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Badge variant="warning">CODING</Badge>
+            <Badge variant={assessment.assessmentType === 'CODING_EXPERT' ? 'error' : 'warning'}>
+              {assessmentTypeBadgeLabel(assessment.assessmentType)}
+            </Badge>
             <span className="text-sm text-[var(--textSecondary)]">{assessment.jobPrefix}</span>
 
             <div className="flex items-center gap-1 ml-2">
@@ -1366,7 +1368,11 @@ export function CodingAssessmentPage() {
       <Modal
         isOpen={showConfirmSubmit}
         onClose={() => setShowConfirmSubmit(false)}
-        title="Submit Coding Exam"
+        title={
+          assessment.assessmentType === 'CODING_EXPERT'
+            ? 'Submit Expert DSA Coding Exam'
+            : 'Submit Coding Exam'
+        }
         size="sm"
         footer={
           <>

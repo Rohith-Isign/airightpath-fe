@@ -6,7 +6,7 @@
  */
 export interface AssessmentSummary {
   id: number;
-  assessmentType: 'APTITUDE' | 'CODING';
+  assessmentType: 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
   candidateEmail: string;
   jobPrefix: string;
   /** Absent on rows assigned before the column existed; callers default it. */
@@ -21,7 +21,7 @@ export interface AssessmentSummary {
 
 export interface Assessment {
   id: number;
-  assessmentType: 'APTITUDE' | 'CODING';
+  assessmentType: 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
   uploadedBy: string;
   candidateEmail: string;
   questionPaper?: string;
@@ -113,7 +113,7 @@ export interface TestCase {
 export interface AssignAssessmentDto {
   jobPrefix: string;
   candidateEmails: string[];
-  assessmentType: 'APTITUDE' | 'CODING';
+  assessmentType: 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
   startTime: string;
   deadline: string;
   /** Per-question allowance; the exam clock is this times the question count. */

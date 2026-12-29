@@ -108,6 +108,7 @@ export const ENDPOINTS = {
     GET_RESULTS_BY_JOB_PREFIX: "/api/get-results-by-job-prefix",
     GENERATE_QUESTIONS: "/api/generate-questions",
     GENERATE_CODING_QUESTIONS: "/api/generate-coding-questions",
+    GENERATE_EXPERT_CODING_QUESTIONS: "/api/generate-expert-coding-questions",
     FETCH_QUESTIONS: (id: number) => `/api/fetchAssessment/${id}`,
     // Moves the exam window of a paper the candidate has not sat yet.
     SCHEDULE: (id: number) => `/api/assessments/${id}/schedule`,

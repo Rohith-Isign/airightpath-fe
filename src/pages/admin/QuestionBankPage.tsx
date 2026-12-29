@@ -260,9 +260,10 @@ export function QuestionBankPage() {
               value={filters.type}
               onChange={(e) => setFilter('type', e.target.value as BankFilters['type'])}
               options={[
-                { value: 'ALL', label: 'Aptitude and coding' },
+                { value: 'ALL', label: 'All types' },
                 { value: 'APTITUDE', label: 'Aptitude' },
                 { value: 'CODING', label: 'Coding' },
+                { value: 'CODING_EXPERT', label: 'Expert DSA Coding' },
               ]}
             />
             <Select
@@ -451,13 +452,16 @@ function QuestionRow({
     <li className="rounded-xl border border-[var(--border)] bg-[var(--surface1)]">
       <button type="button" onClick={onToggle} aria-expanded={expanded} className="flex w-full items-start gap-3 p-4 text-left">
         <span className="mt-0.5 flex-shrink-0 text-[var(--primary)]">
-          {q.type === 'CODING' ? <Code2 size={18} /> : <ListChecks size={18} />}
+          {q.type === 'CODING' || q.type === 'CODING_EXPERT' ? <Code2 size={18} /> : <ListChecks size={18} />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block break-words text-sm font-medium text-[var(--text)]">{q.text || '(no text)'}</span>
           <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--textSecondary)]">
-            <Badge variant={q.type === 'CODING' ? 'info' : 'success'} size="sm">
-              {q.type === 'CODING' ? 'Coding' : 'Aptitude'}
+            <Badge
+              variant={q.type === 'CODING_EXPERT' ? 'error' : q.type === 'CODING' ? 'info' : 'success'}
+              size="sm"
+            >
+              {q.type === 'CODING_EXPERT' ? 'Expert DSA' : q.type === 'CODING' ? 'Coding' : 'Aptitude'}
             </Badge>
             {q.difficulty && <Badge variant="secondary" size="sm">{q.difficulty}</Badge>}
             <Badge variant={q.timesAssigned === 0 ? 'warning' : 'default'} size="sm">{usageText(q)}</Badge>

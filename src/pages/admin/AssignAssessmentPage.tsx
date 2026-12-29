@@ -108,21 +108,23 @@ const KEY = 'assign:';
  * lives here, so a screen that is opened mid-generation shows it and one opened
  * after shows the paper.
  */
-const generation = { aptitude: false, coding: false };
+const generation = { aptitude: false, coding: false, codingExpert: false };
 const generationListeners = new Set<() => void>();
 function notifyGeneration() {
   generationListeners.forEach((listener) => listener());
 }
 
-const paperCache: { aptitude: FileState; coding: FileState } = {
+const paperCache: { aptitude: FileState; coding: FileState; codingExpert: FileState } = {
   aptitude: { file: null, source: null },
   coding: { file: null, source: null },
+  codingExpert: { file: null, source: null },
 };
 
 /** Wipe the retained form after a successful assign, so the next one starts clean. */
 function clearPaperCache(): void {
   paperCache.aptitude = { file: null, source: null };
   paperCache.coding = { file: null, source: null };
+  paperCache.codingExpert = { file: null, source: null };
 }
 
 /**
@@ -151,7 +153,7 @@ async function countQuestionsInPaper(file: File): Promise<number | null> {
  */
 function appendTiming(
   form: FormData,
-  prefix: 'aptitude' | 'coding',
+  prefix: 'aptitude' | 'coding' | 'codingExpert',
   minutesPerQuestion: number,
   detectedCount: number | null,
   manualCount: string
@@ -184,6 +186,7 @@ export function AssignAssessmentPage() {
 
   // Candidates to pre-select once they load (passed from the Candidate page).
   const pendingEmailsRef = useRef<string[] | null>(null);
+  const pendingPreselectTypeRef = useRef<'CODING_EXPERT' | null>(null);
   const preselectAppliedRef = useRef(false);
   // False until the job-change effect has run once, so its first (mount) pass
   // can be told apart from an actual change of job.
@@ -230,10 +233,17 @@ export function AssignAssessmentPage() {
   // Checkbox state for assessment types
   const [aptitudeChecked, setAptitudeChecked] = usePersistentState(`${KEY}aptitudeChecked`, false);
   const [codingChecked, setCodingChecked] = usePersistentState(`${KEY}codingChecked`, false);
+  const [codingExpertChecked, setCodingExpertChecked] = usePersistentState(
+    `${KEY}codingExpertChecked`,
+    false
+  );
 
   // File state for each type, seeded from whatever survived the last visit.
   const [aptitudeFile, setAptitudeFile] = useState<FileState>(() => paperCache.aptitude);
   const [codingFile, setCodingFile] = useState<FileState>(() => paperCache.coding);
+  const [codingExpertFile, setCodingExpertFile] = useState<FileState>(
+    () => paperCache.codingExpert
+  );
 
   useEffect(() => {
     paperCache.aptitude = aptitudeFile;
@@ -243,6 +253,10 @@ export function AssignAssessmentPage() {
     paperCache.coding = codingFile;
   }, [codingFile]);
 
+  useEffect(() => {
+    paperCache.codingExpert = codingExpertFile;
+  }, [codingExpertFile]);
+
   /**
    * A reload is the one exit this screen cannot cover on its own: the fields
    * come back from sessionStorage, the attached paper cannot, and regenerating
@@ -250,7 +264,7 @@ export function AssignAssessmentPage() {
    * lose. An unconditional guard on a form this long would nag on every
    * refresh, and people stop reading a prompt that always fires.
    */
-  const hasAttachedPaper = !!aptitudeFile.file || !!codingFile.file;
+  const hasAttachedPaper = !!aptitudeFile.file || !!codingFile.file || !!codingExpertFile.file;
 
   useEffect(() => {
     if (!hasAttachedPaper) return;
@@ -273,6 +287,10 @@ export function AssignAssessmentPage() {
     `${KEY}codingMinutes`,
     defaultMinutesPerQuestion('CODING')
   );
+  const [codingExpertMinutes, setCodingExpertMinutes] = usePersistentState(
+    `${KEY}codingExpertMinutes`,
+    defaultMinutesPerQuestion('CODING_EXPERT')
+  );
   // Held as strings so the field can be emptied while typing; validated on submit.
   const [aptitudePassMark, setAptitudePassMark] = usePersistentState(
     `${KEY}aptitudePassMark`,
@@ -282,9 +300,14 @@ export function AssignAssessmentPage() {
     `${KEY}codingPassMark`,
     String(DEFAULT_PASS_PERCENTAGE)
   );
+  const [codingExpertPassMark, setCodingExpertPassMark] = usePersistentState(
+    `${KEY}codingExpertPassMark`,
+    String(DEFAULT_PASS_PERCENTAGE)
+  );
   // Derived from the paper itself, so they come back with the cached file.
   const [aptitudeCount, setAptitudeCount] = useState<number | null>(null);
   const [codingCount, setCodingCount] = useState<number | null>(null);
+  const [codingExpertCount, setCodingExpertCount] = useState<number | null>(null);
   const [aptitudeCountManual, setAptitudeCountManual] = usePersistentState(
     `${KEY}aptitudeCountManual`,
     ''
@@ -292,6 +315,10 @@ export function AssignAssessmentPage() {
   const [codingCountManual, setCodingCountManual] = usePersistentState(
     `${KEY}codingCountManual`,
     ''
+  );
+  const [codingExpertCountManual, setCodingExpertCountManual] = usePersistentState(
+    `${KEY}codingExpertCountManual`,
+    '1'
   );
   /** Paper being exported, with the heading its document should carry. */
   const [exporting, setExporting] = useState<{ file: File; title: string } | null>(null);
@@ -301,17 +328,20 @@ export function AssignAssessmentPage() {
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   // Which paper is being built from the question bank, if either.
   const [reusePrompts, setReusePrompts] = useState(false);
-  const [bankPicker, setBankPicker] = useState<'APTITUDE' | 'CODING' | null>(null);
+  const [bankPicker, setBankPicker] = useState<'APTITUDE' | 'CODING' | 'CODING_EXPERT' | null>(null);
   const [generatingAptitude, setGeneratingAptitude] = useState(generation.aptitude);
   const [generatingCoding, setGeneratingCoding] = useState(generation.coding);
+  const [generatingCodingExpert, setGeneratingCodingExpert] = useState(generation.codingExpert);
 
   // Follow generations that start, finish, or finished while this screen was closed.
   useEffect(() => {
     const sync = () => {
       setGeneratingAptitude(generation.aptitude);
       setGeneratingCoding(generation.coding);
+      setGeneratingCodingExpert(generation.codingExpert);
       setAptitudeFile(paperCache.aptitude);
       setCodingFile(paperCache.coding);
+      setCodingExpertFile(paperCache.codingExpert);
     };
     generationListeners.add(sync);
     sync();
@@ -327,6 +357,7 @@ export function AssignAssessmentPage() {
   // File input refs
   const aptitudeInputRef = useRef<HTMLInputElement>(null);
   const codingInputRef = useRef<HTMLInputElement>(null);
+  const codingExpertInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetchJobs();
@@ -335,13 +366,23 @@ export function AssignAssessmentPage() {
   // Pre-fill the job + candidates when navigated here from the Candidate page.
   useEffect(() => {
     if (preselectAppliedRef.current) return;
-    const navState = location.state as { jobPrefix?: string; emails?: string[] } | null;
+    const navState = location.state as {
+      jobPrefix?: string;
+      emails?: string[];
+      preselectType?: 'CODING_EXPERT';
+    } | null;
     if (navState?.jobPrefix) {
       preselectAppliedRef.current = true;
       pendingEmailsRef.current = navState.emails ?? null;
+      pendingPreselectTypeRef.current = navState.preselectType ?? null;
       setSelectedPrefix(navState.jobPrefix);
+      if (navState.preselectType === 'CODING_EXPERT') {
+        setAptitudeChecked(false);
+        setCodingChecked(false);
+        setCodingExpertChecked(true);
+      }
     }
-  }, [location.state, setSelectedPrefix]);
+  }, [location.state, setSelectedPrefix, setAptitudeChecked, setCodingChecked, setCodingExpertChecked]);
 
   useEffect(() => {
     if (selectedPrefix) {
@@ -362,15 +403,21 @@ export function AssignAssessmentPage() {
       setDeadline('');
       setAptitudeChecked(false);
       setCodingChecked(false);
+      setCodingExpertChecked(pendingPreselectTypeRef.current === 'CODING_EXPERT');
+      pendingPreselectTypeRef.current = null;
       clearPaperCache();
       setAptitudeFile({ file: null, source: null });
       setCodingFile({ file: null, source: null });
+      setCodingExpertFile({ file: null, source: null });
       setAptitudeMinutes(defaultMinutesPerQuestion('APTITUDE'));
       setCodingMinutes(defaultMinutesPerQuestion('CODING'));
+      setCodingExpertMinutes(defaultMinutesPerQuestion('CODING_EXPERT'));
       setAptitudePassMark(String(DEFAULT_PASS_PERCENTAGE));
       setCodingPassMark(String(DEFAULT_PASS_PERCENTAGE));
+      setCodingExpertPassMark(String(DEFAULT_PASS_PERCENTAGE));
       setAptitudeCountManual('');
       setCodingCountManual('');
+      setCodingExpertCountManual('1');
     }
     mountedPrefixRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -425,7 +472,7 @@ export function AssignAssessmentPage() {
   }, [selectedPrefix, refreshConfiguredPrompts]);
 
   // Go to the Prompts screen (with this job selected) to reuse/create/edit a prompt.
-  function goToPromptScreen() {
+  function goToPromptScreen(tab?: string) {
     if (!selectedPrefix) {
       showToast(MESSAGES.admin.common.selectJobFirst, 'warning');
       return;
@@ -433,6 +480,7 @@ export function AssignAssessmentPage() {
     navigate(ROUTES.ADMIN.PROMPTS, {
       state: {
         jobPrefix: selectedPrefix,
+        ...(tab ? { tab } : {}),
         // Hand the context back so returning restores the job and selection.
         from: {
           label: 'Assign Assessment',
@@ -466,6 +514,10 @@ export function AssignAssessmentPage() {
     if (!codingChecked) setCodingFile({ file: null, source: null });
   }, [codingChecked]);
 
+  useEffect(() => {
+    if (!codingExpertChecked) setCodingExpertFile({ file: null, source: null });
+  }, [codingExpertChecked]);
+
   // Count each paper as it arrives so the admin sees the total exam time change
   // with the paper rather than having to work it out.
   useEffect(() => {
@@ -497,6 +549,21 @@ export function AssignAssessmentPage() {
       cancelled = true;
     };
   }, [codingFile.file]);
+
+  useEffect(() => {
+    const file = codingExpertFile.file;
+    if (!file) {
+      setCodingExpertCount(null);
+      return;
+    }
+    let cancelled = false;
+    countQuestionsInPaper(file).then((count) => {
+      if (!cancelled) setCodingExpertCount(count);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [codingExpertFile.file]);
 
   async function fetchJobs() {
     setLoadingJobs(true);
@@ -598,23 +665,56 @@ export function AssignAssessmentPage() {
     }
   }
 
-  function handleFileUpload(type: 'aptitude' | 'coding', e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleGenerateCodingExpert() {
+    if (!selectedPrefix) {
+      showToast(MESSAGES.admin.common.selectJobFirst, 'warning');
+      return;
+    }
+    if (generation.codingExpert) return;
+    generation.codingExpert = true;
+    notifyGeneration();
+    try {
+      const res = await assessmentService.generateExpertCodingQuestions(selectedPrefix);
+      const list = Array.isArray(res.data) ? res.data.slice(0, 1) : res.data;
+      const json = JSON.stringify(list, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const file = new File([blob], `${selectedPrefix}_coding_expert_questions.json`, {
+        type: 'application/json',
+      });
+      paperCache.codingExpert = { file, source: 'ai' };
+      showToast(MESSAGES.admin.assign.codingExpertGenerated, 'success');
+    } catch {
+      // Error toast auto-handled by interceptor.
+    } finally {
+      generation.codingExpert = false;
+      notifyGeneration();
+    }
+  }
+
+  function handleFileUpload(
+    type: 'aptitude' | 'coding' | 'codingExpert',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (type === 'aptitude') {
       setAptitudeFile({ file, source: 'upload' });
-    } else {
+    } else if (type === 'coding') {
       setCodingFile({ file, source: 'upload' });
+    } else {
+      setCodingExpertFile({ file, source: 'upload' });
     }
     // Reset input so same file can be re-selected
     e.target.value = '';
   }
 
-  function clearFile(type: 'aptitude' | 'coding') {
+  function clearFile(type: 'aptitude' | 'coding' | 'codingExpert') {
     if (type === 'aptitude') {
       setAptitudeFile({ file: null, source: null });
-    } else {
+    } else if (type === 'coding') {
       setCodingFile({ file: null, source: null });
+    } else {
+      setCodingExpertFile({ file: null, source: null });
     }
   }
 
@@ -628,7 +728,7 @@ export function AssignAssessmentPage() {
       showToast(MESSAGES.admin.common.selectJob, 'warning');
       return;
     }
-    if (!aptitudeChecked && !codingChecked) {
+    if (!aptitudeChecked && !codingChecked && !codingExpertChecked) {
       showToast(MESSAGES.admin.assign.selectAssessmentType, 'warning');
       return;
     }
@@ -638,6 +738,14 @@ export function AssignAssessmentPage() {
     }
     if (codingChecked && !codingFile.file) {
       showToast(MESSAGES.admin.assign.codingPaperRequired, 'warning');
+      return;
+    }
+    if (codingExpertChecked && !codingExpertFile.file) {
+      showToast(MESSAGES.admin.assign.codingExpertPaperRequired, 'warning');
+      return;
+    }
+    if (codingExpertChecked && codingExpertCount !== null && codingExpertCount !== 1) {
+      showToast(MESSAGES.admin.assign.codingExpertSingleQuestion, 'warning');
       return;
     }
     if (selectedEmails.size === 0) {
@@ -651,7 +759,8 @@ export function AssignAssessmentPage() {
     const outOfRange = (minutes: number) => minutes < minPerQ || minutes > maxPerQ;
     if (
       (aptitudeChecked && outOfRange(aptitudeMinutes)) ||
-      (codingChecked && outOfRange(codingMinutes))
+      (codingChecked && outOfRange(codingMinutes)) ||
+      (codingExpertChecked && outOfRange(codingExpertMinutes))
     ) {
       showToast(MESSAGES.admin.assign.minutesPerQuestionInvalid(minPerQ, maxPerQ), 'warning');
       return;
@@ -704,6 +813,20 @@ export function AssignAssessmentPage() {
         appendTiming(formData, 'coding', codingMinutes, codingCount, codingCountManual);
         formData.append('codingPassPercentage', String(parsePassMark(codingPassMark)));
       }
+      if (codingExpertChecked && codingExpertFile.file) {
+        formData.append('codingExpertQuestionPaper', codingExpertFile.file);
+        appendTiming(
+          formData,
+          'codingExpert',
+          codingExpertMinutes,
+          codingExpertCount,
+          codingExpertCountManual
+        );
+        formData.append(
+          'codingExpertPassPercentage',
+          String(parsePassMark(codingExpertPassMark))
+        );
+      }
 
       const res = await assessmentService.assignMultipart(formData);
       // A candidate who already holds this paper, unsubmitted, is not sent a second invitation; say so rather than
@@ -729,14 +852,19 @@ export function AssignAssessmentPage() {
       setDeadline('');
       setAptitudeChecked(false);
       setCodingChecked(false);
+      setCodingExpertChecked(false);
       setAptitudeFile({ file: null, source: null });
       setCodingFile({ file: null, source: null });
+      setCodingExpertFile({ file: null, source: null });
       setAptitudeMinutes(defaultMinutesPerQuestion('APTITUDE'));
       setCodingMinutes(defaultMinutesPerQuestion('CODING'));
+      setCodingExpertMinutes(defaultMinutesPerQuestion('CODING_EXPERT'));
       setAptitudePassMark(String(DEFAULT_PASS_PERCENTAGE));
       setCodingPassMark(String(DEFAULT_PASS_PERCENTAGE));
+      setCodingExpertPassMark(String(DEFAULT_PASS_PERCENTAGE));
       setAptitudeCountManual('');
       setCodingCountManual('');
+      setCodingExpertCountManual('1');
 
       // Refresh candidate list so assigned candidates (now EXAM_SENT) disappear
       if (selectedPrefix) fetchCandidates();
@@ -798,7 +926,7 @@ export function AssignAssessmentPage() {
               <label className="block text-sm font-medium text-[var(--text)] mb-3">
                 Assessment Type
               </label>
-              <div className="flex gap-6">
+              <div className="flex flex-wrap gap-6">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -816,6 +944,15 @@ export function AssignAssessmentPage() {
                     className="w-4 h-4 rounded border-[var(--inputBorder)] text-[var(--primary)] focus:ring-[var(--inputFocus)]"
                   />
                   <span className="text-sm text-[var(--text)]">Coding</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={codingExpertChecked}
+                    onChange={(e) => setCodingExpertChecked(e.target.checked)}
+                    className="w-4 h-4 rounded border-[var(--inputBorder)] text-[var(--primary)] focus:ring-[var(--inputFocus)]"
+                  />
+                  <span className="text-sm text-[var(--text)]">Expert DSA Coding (1 Question)</span>
                 </label>
               </div>
             </div>
@@ -861,7 +998,7 @@ export function AssignAssessmentPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={goToPromptScreen}
+                      onClick={() => goToPromptScreen('aptitude')}
                       leftIcon={<FileCog size={14} />}
                       disabled={submitting}
                       title="Reuse another job's prompt or create/edit this job's prompt"
@@ -995,7 +1132,7 @@ export function AssignAssessmentPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={goToPromptScreen}
+                      onClick={() => goToPromptScreen('coding')}
                       leftIcon={<FileCog size={14} />}
                       disabled={submitting}
                       title="Reuse another job's prompt or create/edit this job's prompt"
@@ -1083,6 +1220,154 @@ export function AssignAssessmentPage() {
                   type="CODING"
                   value={codingPassMark}
                   onChange={setCodingPassMark}
+                  disabled={submitting}
+                />
+              </div>
+            )}
+
+            {/* Expert DSA Coding Section (Separate L1 advanced follow-up — 1 question) */}
+            {codingExpertChecked && (
+              <div className="border border-[var(--primary)]/40 rounded-lg p-4 space-y-3 bg-[var(--primary)]/[0.02]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--text)]">
+                      Expert DSA Coding Question Paper
+                    </h3>
+                    <p className="text-xs text-[var(--textSecondary)]">
+                      Separate advanced L1 section containing exactly 1 DSA coding question (for candidates who completed L1 Aptitude &amp; Coding).
+                    </p>
+                  </div>
+                  <Badge variant="info" size="sm">L1 · 1 DSA Question</Badge>
+                </div>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleGenerateCodingExpert}
+                      isLoading={generatingCodingExpert}
+                      leftIcon={!generatingCodingExpert ? <Sparkles size={14} /> : undefined}
+                      disabled={submitting}
+                    >
+                      Generate via AI
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => (selectedPrefix ? setBankPicker('CODING_EXPERT') : showToast(MESSAGES.admin.common.selectJobFirst, 'warning'))}
+                      leftIcon={<Library size={14} />}
+                      disabled={submitting || generatingCodingExpert}
+                      title="Pick an existing expert DSA question from the bank"
+                    >
+                      Choose from Question Bank
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => (selectedPrefix ? setReusePrompts(true) : showToast(MESSAGES.admin.common.selectJobFirst, 'warning'))}
+                      leftIcon={<Library size={14} />}
+                      disabled={submitting}
+                      title="Copy another job's prompts to this job"
+                    >
+                      Reuse prompts
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => goToPromptScreen('coding-expert')}
+                      leftIcon={<FileCog size={14} />}
+                      disabled={submitting}
+                      title="Reuse another job's prompt or create/edit this job's expert DSA prompt"
+                    >
+                      {configuredPromptTypes.has('CODING_EXPERT') ? 'Edit Prompt' : 'Customise Prompt'}
+                    </Button>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs text-[var(--textTertiary)]">
+                    <span className="h-px flex-1 bg-[var(--border)]" />
+                    or
+                    <span className="h-px flex-1 bg-[var(--border)]" />
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => codingExpertInputRef.current?.click()}
+                    leftIcon={<Upload size={14} />}
+                    disabled={generatingCodingExpert || submitting}
+                  >
+                    Upload from Local System
+                  </Button>
+                  <input
+                    ref={codingExpertInputRef}
+                    type="file"
+                    accept={acceptedFileTypes}
+                    className="hidden"
+                    onChange={(e) => handleFileUpload('codingExpert', e)}
+                  />
+                </div>
+
+                {codingExpertFile.file && (
+                  <div className="flex items-center gap-2 bg-[var(--surface1)] rounded-md px-3 py-2">
+                    <FileText size={16} className="text-[var(--primary)] flex-shrink-0" />
+                    <span className="text-sm text-[var(--text)] truncate flex-1">
+                      {codingExpertFile.file.name}
+                    </span>
+                    <span className="text-xs text-[var(--textSecondary)] flex-shrink-0">
+                      {codingExpertFile.source === 'ai' ? '(AI Generated)' : codingExpertFile.source === 'bank' ? '(From Question Bank)' : '(Uploaded)'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => viewFile(codingExpertFile.file!)}
+                      className="p-1 hover:bg-[var(--surface2)] rounded text-[var(--primary)]"
+                      title="View raw file"
+                    >
+                      <Eye size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExporting({
+                          file: codingExpertFile.file!,
+                          title: `${selectedPrefix} — Expert DSA Coding Question`,
+                        })
+                      }
+                      className="p-1 hover:bg-[var(--surface2)] rounded text-[var(--primary)]"
+                      title="Download as PDF, Word or JSON"
+                    >
+                      <Download size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => clearFile('codingExpert')}
+                      className="p-1 hover:bg-[var(--surface2)] rounded text-[var(--error)]"
+                      title="Remove file"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+
+                {codingExpertCount !== null && codingExpertCount !== 1 && (
+                  <p className="text-xs font-medium text-[var(--error)]">
+                    This file contains {codingExpertCount} questions. Expert DSA Coding requires exactly 1 coding question.
+                  </p>
+                )}
+
+                <ExamDurationFields
+                  type="CODING_EXPERT"
+                  minutesPerQuestion={codingExpertMinutes}
+                  onMinutesPerQuestionChange={setCodingExpertMinutes}
+                  detectedCount={codingExpertCount}
+                  manualCount={codingExpertCountManual}
+                  onManualCountChange={setCodingExpertCountManual}
+                  disabled={submitting}
+                />
+
+                <PassMarkField
+                  type="CODING_EXPERT"
+                  value={codingExpertPassMark}
+                  onChange={setCodingExpertPassMark}
                   disabled={submitting}
                 />
               </div>
@@ -1239,7 +1524,8 @@ export function AssignAssessmentPage() {
         jobPrefix={selectedPrefix}
         type={bankPicker ?? 'APTITUDE'}
         onUse={(file) => {
-          if (bankPicker === 'CODING') setCodingFile({ file, source: 'bank' });
+          if (bankPicker === 'CODING_EXPERT') setCodingExpertFile({ file, source: 'bank' });
+          else if (bankPicker === 'CODING') setCodingFile({ file, source: 'bank' });
           else setAptitudeFile({ file, source: 'bank' });
           showToast('Question paper built from the question bank.', 'success');
         }}

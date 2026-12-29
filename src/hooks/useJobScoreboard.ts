@@ -68,25 +68,34 @@ export function useJobScoreboard(jobPrefix: string, emails: string[]) {
         // Read off the newest coding assignment found: a re-sit's paper is the
         // one the latest attempt is scored against, and `buildCandidateStandings`
         // checks per candidate that it fits before using it.
+        const allAssessments = Array.from(assessments.values()).flat();
         const codingAssessments = orderedAssessments(
-          Array.from(assessments.values())
-            .flat()
-            .filter((a) => a.assessmentType === 'CODING'),
+          allAssessments.filter((a) => a.assessmentType === 'CODING'),
+        );
+        const expertAssessments = orderedAssessments(
+          allAssessments.filter((a) => a.assessmentType === 'CODING_EXPERT'),
         );
         const paperId = codingAssessments[codingAssessments.length - 1]?.id;
+        const expertPaperId = expertAssessments[expertAssessments.length - 1]?.id;
 
-        let codingPaper: RawCodingQuestion[] | null = null;
-        if (paperId != null) {
+        const loadPaper = async (id: number | undefined): Promise<RawCodingQuestion[] | null> => {
+          if (id == null) return null;
           try {
-            const paper = await assessmentService.fetchQuestions(paperId);
+            const paper = await assessmentService.fetchQuestions(id);
             const raw = paper.data?.questions;
             const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (Array.isArray(parsed)) codingPaper = parsed as RawCodingQuestion[];
+            return Array.isArray(parsed) ? (parsed as RawCodingQuestion[]) : null;
           } catch {
             // Best effort — a missing paper costs the coding percentage, which
             // is the honest outcome, never a number derived from a guess.
+            return null;
           }
-        }
+        };
+
+        const [codingPaper, codingExpertPaper] = await Promise.all([
+          loadPaper(paperId),
+          loadPaper(expertPaperId),
+        ]);
         if (mine !== token.current) return;
 
         setStandings(
@@ -96,6 +105,7 @@ export function useJobScoreboard(jobPrefix: string, emails: string[]) {
             submissions: submissionsRes?.data ?? [],
             assessments,
             codingPaper,
+            codingExpertPaper,
           }),
         );
       } finally {
