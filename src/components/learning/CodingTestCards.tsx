@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarCheck, Code2, History, Loader2, ShieldCheck, Trophy, type LucideIcon } from 'lucide-react';
+import { PracticePicker } from '@/components/learning/PracticePicker';
 import { useToast } from '@/components/ui/Toast';
 import { ROUTES } from '@/config/routes';
 import { useCachedLoad } from '@/hooks/useCachedLoad';
@@ -13,8 +14,8 @@ const CARDS: { kind: CodingTestKind; icon: LucideIcon; what: string; action: str
   {
     kind: 'PRACTICE',
     icon: Code2,
-    what: 'Practise any time. Questions are never repeated',
-    action: 'Start practice',
+    what: 'Practise one topic or an overall mix. Try again until every test case passes',
+    action: 'Choose practice',
   },
   { kind: 'WEEKLY', icon: CalendarCheck, what: 'Assigned to you by your administrator', action: 'Start weekly test' },
   {
@@ -36,10 +37,12 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
   const { data } = useCachedLoad(`coding-tests:${jobPrefix}`, () => learningService.codingTests.summary(jobPrefix));
   const [starting, setStarting] = useState<CodingTestKind | null>(null);
 
-  const start = async (kind: CodingTestKind) => {
+  const [choosing, setChoosing] = useState(false);
+
+  const open = async (kind: CodingTestKind, load: () => Promise<CodingTestAttempt>) => {
     setStarting(kind);
     try {
-      const attempt = await learningService.codingTests.start(jobPrefix, kind);
+      const attempt = await load();
       const learningExam: LearningExam = { attempt, returnTo: here.pathname + here.search };
       navigate(ROUTES.CANDIDATE.INSTRUCTIONS, { state: { learningExam } });
     } catch (err) {
@@ -47,6 +50,11 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
       setStarting(null);
     }
   };
+  const start = (kind: CodingTestKind) => open(kind, () => learningService.codingTests.start(jobPrefix, kind));
+  const sets = (data?.practice ?? []).reduce(
+    (sum, p) => ({ all: sum.all + p.sets, completed: sum.completed + p.completed }),
+    { all: 0, completed: 0 },
+  );
 
   const results: Record<CodingTestKind, CodingTestAttempt | null | undefined> = {
     PRACTICE: data?.lastPractice,
@@ -64,16 +72,17 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
     <>
       {CARDS.map(({ kind, icon: Icon, what, action }) => {
         const result = results[kind];
-        const open = assigned[kind];
-        const waiting = !open && kind !== 'PRACTICE';
-        const running = !!open?.startedAt;
+        const ready = assigned[kind];
+        const waiting = !ready && kind !== 'PRACTICE';
+        const running = !!ready?.startedAt;
+        const good = kind === 'PRACTICE' ? sets.completed === sets.all : result?.passed;
         const busy = starting === kind;
         return (
           <button
             key={kind}
             type="button"
             disabled={starting !== null || waiting}
-            onClick={() => void start(kind)}
+            onClick={() => (kind === 'PRACTICE' && !running ? setChoosing(true) : void start(kind))}
             className="group flex h-full flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition enabled:hover:-translate-y-0.5 enabled:hover:border-[var(--primary)] enabled:hover:shadow-sm disabled:cursor-not-allowed"
           >
             <div className="space-y-2">
@@ -85,30 +94,31 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
                 {result && (
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      result.passed
+                      good
                         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                         : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                     }`}
                   >
-                    {result.passed ? 'Passed' : 'Not passed yet'}
+                    {kind === 'PRACTICE'
+                      ? `${good ? '✓ ' : ''}${sets.completed} of ${sets.all} completed`
+                      : good
+                        ? 'Passed'
+                        : 'Not passed yet'}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[var(--textSecondary)]">
-                {busy && kind === 'PRACTICE' && !open && !data?.practiceLeft
-                  ? 'Writing new questions for you. This can take a few minutes, please keep this page open.'
-                  : what}
-              </p>
-              {kind === 'PRACTICE' && data && !open && data.practiceLeft > 0 && (
+              <p className="text-xs text-[var(--textSecondary)]">{what}</p>
+              {kind === 'PRACTICE' && data && !ready && data.practiceLeft > 0 && (
                 <p className="text-xs text-[var(--text)]">
                   {data.practiceLeft} new question{data.practiceLeft === 1 ? '' : 's'} left
                 </p>
               )}
-              {open && (
+              {ready && (
                 <p className="text-xs text-[var(--text)]">
-                  {open.questionCount} questions · {open.durationMinutes} min
-                  {!running && open.opensAt && ` · opens ${formatDateTime(open.opensAt)}`}
-                  {!running && open.dueAt && ` · start before ${formatDateTime(open.dueAt)}`}
+                  {ready.topic && `${ready.topic} · `}
+                  {ready.questionCount} questions · {ready.durationMinutes} min
+                  {!running && ready.opensAt && ` · opens ${formatDateTime(ready.opensAt)}`}
+                  {!running && ready.dueAt && ` · start before ${formatDateTime(ready.dueAt)}`}
                 </p>
               )}
               {result && (
@@ -166,6 +176,17 @@ export function CodingTestCards({ jobPrefix }: Readonly<{ jobPrefix: string }>) 
           View results <ArrowRight size={12} />
         </span>
       </button>
+      {choosing && (
+        <PracticePicker
+          summary={data}
+          busy={starting !== null}
+          onClose={() => setChoosing(false)}
+          onStart={(topic) =>
+            void open('PRACTICE', () => learningService.codingTests.start(jobPrefix, 'PRACTICE', topic))
+          }
+          onRetry={(id) => void open('PRACTICE', () => learningService.codingTests.retry(id))}
+        />
+      )}
     </>
   );
 }

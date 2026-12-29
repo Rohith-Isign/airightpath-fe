@@ -20,6 +20,24 @@ export interface CodingTestAttempt {
   /** Assigned tests: can be opened from, and must be started by. */
   opensAt?: string | null;
   dueAt?: string | null;
+  /** Practice on one topic: its title. Null for the overall mix. */
+  topic?: string | null;
+  /** 2 and up when practice is taken again. */
+  tryNo: number;
+  /** Every test case of every question passed. */
+  complete: boolean;
+}
+
+/** One practice topic, or the overall mix when `key` is null. Scores are averages over its sets. */
+export interface CodingPracticeProgress {
+  key: string | null;
+  title: string;
+  /** Questions not asked yet. */
+  left: number;
+  sets: number;
+  completed: number;
+  firstScore?: number | null;
+  bestScore?: number | null;
 }
 
 export interface CodingTestPaper {
@@ -27,6 +45,8 @@ export interface CodingTestPaper {
   questionsJson: string;
   /** Time left on the server's clock, so a reload does not add time. */
   secondsLeft: number;
+  /** Code saved before a reload, or brought over from the last try. */
+  answers: { questionId: number; language: string; code: string }[];
 }
 
 export interface CodingTestSummary {
@@ -42,6 +62,9 @@ export interface CodingTestSummary {
   /** Practice questions not given to this candidate yet, and those already done. */
   practiceLeft: number;
   practiceDone: number;
+  practice: CodingPracticeProgress[];
+  /** The latest try of each practice set that still has failing test cases. */
+  toRetry: CodingTestAttempt[];
 }
 
 export interface CodingQuestionReview {
@@ -62,6 +85,9 @@ export interface CodingTestResult {
   warnings?: number | null;
   endReason?: string | null;
   questions: CodingQuestionReview[];
+  /** Every finished try on these questions, oldest first. */
+  tries: CodingTestAttempt[];
+  canRetry: boolean;
 }
 
 /** Admin → Manage Access: one test given to a candidate, or a practice they took. */

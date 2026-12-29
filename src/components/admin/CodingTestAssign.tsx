@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarCheck, Database, Sparkles, Trash2, Trophy, X } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { CodingOutcome } from '@/components/learning/CodingResultView';
 import { Button } from '@/components/ui/Button';
 import { DateTimeInput } from '@/components/ui/DateTimeInput';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { assessmentService } from '@/services/assessment.service';
 import { learningService } from '@/services/learning.service';
-import { CODING_TEST_TITLE } from '@/utils/learning-exam.utils';
+import { CODING_TEST_TITLE, codingTestName } from '@/utils/learning-exam.utils';
 import { formatDateTime } from '@/utils/format.utils';
 import type { RawCodingQuestion } from '@/types/assessment.types';
 import type { AssignedCodingTest } from '@/types/coding-test.types';
@@ -353,8 +354,8 @@ export function CodingTestAssign({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface1)] px-3 py-2 text-xs text-[var(--textSecondary)]"
               >
                 <span className="min-w-0">
-                  <span className="font-semibold text-[var(--text)]">{CODING_TEST_TITLE[test.kind]}</span> ·{' '}
-                  {test.jobPrefix} · {test.kind === 'PRACTICE' ? 'taken' : 'assigned'} {formatDateTime(test.createdAt)}
+                  <span className="font-semibold text-[var(--text)]">{codingTestName(test)}</span> · {test.jobPrefix} ·{' '}
+                  {test.kind === 'PRACTICE' ? 'taken' : 'assigned'} {formatDateTime(test.createdAt)}
                   {state === 'SCHEDULED' && test.opensAt && ` · opens ${formatDateTime(test.opensAt)}`}
                   {state !== 'SUBMITTED' && test.dueAt && ` · start before ${formatDateTime(test.dueAt)}`}
                   {!!warnings && ` · ${warnings} warning${warnings === 1 ? '' : 's'}`}
@@ -366,9 +367,13 @@ export function CodingTestAssign({
                       {test.score}% · {test.testsPassed}/{test.testsTotal} test cases
                     </span>
                   )}
-                  <Badge size="sm" variant={state === 'SUBMITTED' && !test.passed ? 'warning' : STATE[state].variant}>
-                    {state === 'SUBMITTED' ? (test.passed ? 'Passed' : 'Not passed') : STATE[state].label}
-                  </Badge>
+                  {state === 'SUBMITTED' ? (
+                    <CodingOutcome size="sm" test={test} />
+                  ) : (
+                    <Badge size="sm" variant={STATE[state].variant}>
+                      {STATE[state].label}
+                    </Badge>
+                  )}
                   {state === 'SUBMITTED' && (
                     <button
                       type="button"

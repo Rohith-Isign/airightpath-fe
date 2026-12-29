@@ -38,7 +38,7 @@ import { MESSAGES } from '@/config/messages';
 import { computeExamMinutes, formatDurationLabel } from '@/utils/exam-duration.utils';
 import { formatDateTime } from '@/utils/format.utils';
 import { useNow } from '@/hooks/useNow';
-import { CODING_TEST_TITLE, learningExamAsAssessment } from '@/utils/learning-exam.utils';
+import { codingTestName, learningExamAsAssessment } from '@/utils/learning-exam.utils';
 import type { Assessment } from '@/types/assessment.types';
 import type { LearningExam } from '@/types/coding-test.types';
 
@@ -308,7 +308,7 @@ export function ExamInstructionsPage() {
         <h1 className="text-3xl font-bold text-[var(--text)]">Exam Instructions</h1>
         <p className="mt-1 text-[var(--textSecondary)]">
           {learningExam
-            ? CODING_TEST_TITLE[learningExam.attempt.kind]
+            ? codingTestName(learningExam.attempt)
             : `${assessment.assessmentType} Assessment`}{' '}
           - {assessment.jobPrefix}
         </p>

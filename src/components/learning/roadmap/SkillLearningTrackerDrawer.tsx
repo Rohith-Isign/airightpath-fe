@@ -84,6 +84,12 @@ function examKindMeta(kind: string): { label: string; cls: string; group: ExamFi
         cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
         group: 'SYLLABUS',
       };
+    case 'CODING_TEST':
+      return {
+        label: 'Coding Test',
+        cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+        group: 'ROADMAP',
+      };
     case 'REASSESSMENT':
       return {
         label: 'Reassessment',

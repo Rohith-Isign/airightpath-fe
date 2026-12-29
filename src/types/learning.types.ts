@@ -497,6 +497,7 @@ export type LearningExamKind =
   | TopicTestKind
   | 'PRACTICE_MCQ'
   | 'PRACTICE_CODING'
+  | 'CODING_TEST'
   | 'REASSESSMENT'
   | 'COMMUNICATION';
 

@@ -10,6 +10,7 @@ import type {
   PlaygroundResult,
   PracticeHub,
   PracticeItemView,
+  PracticeRecordRow,
   SubjectView,
   TopicRow,
   SkillLink,
@@ -452,10 +453,17 @@ export const learningService = {
       call(() => api.get<CodingTestSummary>(R.CODING_TESTS, { ...QUIET, params: { jobPrefix } })),
 
     /** Picks a paper, or hands back the unfinished one. Practice may first write new questions, which takes minutes. */
-    start: (jobPrefix: string, kind: CodingTestKind) =>
+    start: (jobPrefix: string, kind: CodingTestKind, topic?: string | null) =>
       call(() =>
-        api.post<CodingTestAttempt>(`${R.CODING_TESTS}/start`, { jobPrefix, kind }, { ...QUIET, timeout: 420_000 }),
+        api.post<CodingTestAttempt>(
+          `${R.CODING_TESTS}/start`,
+          { jobPrefix, kind, topic: topic ?? null },
+          { ...QUIET, timeout: 420_000 },
+        ),
       ),
+
+    /** Practice only: the same questions again, starting from the last code. */
+    retry: (id: string) => call(() => api.post<CodingTestAttempt>(R.CODING_TEST(id, 'retry'), null, QUIET)),
 
     /** Finished tests on every job, newest first. */
     results: () => call(() => api.get<CodingTestAttempt[]>(`${R.CODING_TESTS}/results`, QUIET)),
@@ -577,6 +585,22 @@ export const learningService = {
           params: jobPrefix ? { email, jobPrefix } : { email },
         }),
       ),
+
+    /** The candidate's own work, for their profile: lists first, one entry in full by id. */
+    record: {
+      practice: (email: string) =>
+        call(() => api.get<PracticeRecordRow[]>(R.ADMIN_RECORD('practice'), { ...QUIET, params: { email } })),
+      practiceItem: (email: string, id: string) =>
+        call(() => api.get<PracticeItemView>(R.ADMIN_RECORD('practice', id), { ...QUIET, params: { email } })),
+      interviews: (email: string) =>
+        call(() => api.get<ProfessorSession[]>(R.ADMIN_RECORD('interviews'), { ...QUIET, params: { email } })),
+      interview: (email: string, id: string) =>
+        call(() => api.get<ProfessorSession>(R.ADMIN_RECORD('interviews', id), { ...QUIET, params: { email } })),
+      communication: (email: string) =>
+        call(() => api.get<CommAttemptSummary[]>(R.ADMIN_RECORD('communication'), { ...QUIET, params: { email } })),
+      communicationAttempt: (email: string, id: string) =>
+        call(() => api.get<CommAttempt>(R.ADMIN_RECORD('communication', id), { ...QUIET, params: { email } })),
+    },
 
     getCandidateUpdates: (email: string, jobPrefix?: string) =>
       call(() =>

@@ -293,14 +293,14 @@ export function CandidateLearningTracker({
   const renderJobSelect = (maxWidthClass = 'max-w-[320px]') => {
     if (jobOptions.length === 0) return null;
     return (
-      <label className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+      <label className="flex min-w-0 max-w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
         <Briefcase size={13} className="shrink-0 text-emerald-600" />
         <span className="shrink-0 uppercase tracking-wider text-slate-500 dark:text-slate-400">Job ID</span>
         <select
           aria-label="Select job ID"
           value={selectedJob ? selectedJob.jobPrefix : selectedPrefix}
           onChange={(e) => handleSelectJob(e.target.value)}
-          className={`${maxWidthClass} bg-transparent pr-1 text-sm font-semibold text-slate-900 outline-none dark:text-slate-100`}
+          className={`${maxWidthClass} min-w-0 bg-transparent pr-1 text-sm font-semibold text-slate-900 outline-none dark:text-slate-100`}
         >
           {jobOptions.map((opt) => {
             const tags: string[] = [];

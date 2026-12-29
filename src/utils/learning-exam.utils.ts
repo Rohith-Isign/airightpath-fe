@@ -1,11 +1,16 @@
 import type { Assessment } from '@/types/assessment.types';
-import type { CodingTestKind, LearningExam } from '@/types/coding-test.types';
+import type { CodingTestAttempt, CodingTestKind, LearningExam } from '@/types/coding-test.types';
 
 export const CODING_TEST_TITLE: Record<CodingTestKind, string> = {
   PRACTICE: 'Coding practice',
   WEEKLY: 'Weekly coding test',
   FINAL: 'Final coding test',
 };
+
+/** "Coding practice: Loops, try 2" */
+export function codingTestName({ kind, topic, tryNo }: Pick<CodingTestAttempt, 'kind' | 'topic' | 'tryNo'>): string {
+  return `${CODING_TEST_TITLE[kind]}${topic ? `: ${topic}` : ''}${tryNo > 1 ? `, try ${tryNo}` : ''}`;
+}
 
 /**
  * A learning coding test in the shape the L1 exam pages display. The id is a placeholder: in learning mode those

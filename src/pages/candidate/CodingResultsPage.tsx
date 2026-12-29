@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Loader2 } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
 import { BackBar } from '@/components/learning/BackBar';
-import { CodingResultView } from '@/components/learning/CodingResultView';
+import { CodingOutcome, CodingResultView } from '@/components/learning/CodingResultView';
 import { LockedModule } from '@/components/learning/LockedModule';
 import { ROUTES } from '@/config/routes';
 import { useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
-import { CODING_TEST_TITLE } from '@/utils/learning-exam.utils';
+import { codingTestName } from '@/utils/learning-exam.utils';
 import { formatDateTime } from '@/utils/format.utils';
-import type { CodingTestAttempt, CodingTestKind } from '@/types/coding-test.types';
+import type { CodingTestAttempt, CodingTestKind, LearningExam } from '@/types/coding-test.types';
 
 const FILTERS: { key: CodingTestKind | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -23,6 +23,7 @@ const FILTERS: { key: CodingTestKind | 'ALL'; label: string }[] = [
 /** Learn → My coding results: every finished practice, weekly and final coding test; `?test=` opens one. */
 export function CodingResultsPage() {
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const { state } = useLocation();
   const [params] = useSearchParams();
   const testId = params.get('test');
@@ -34,6 +35,16 @@ export function CodingResultsPage() {
   const [filter, setFilter] = useState<CodingTestKind | 'ALL'>('ALL');
 
   if (error instanceof LearningServiceError && error.isLocked) return <LockedModule requiredTier="LEARN" />;
+
+  const retry = async (id: string) => {
+    try {
+      const attempt = await learningService.codingTests.retry(id);
+      const learningExam: LearningExam = { attempt, returnTo: backTo };
+      navigate(ROUTES.CANDIDATE.INSTRUCTIONS, { state: { learningExam } });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not open the practice. Please try again.', 'error');
+    }
+  };
 
   const toList = () => navigate(ROUTES.CANDIDATE.LEARN_CODING_RESULTS, { state });
   const back = (
@@ -53,7 +64,12 @@ export function CodingResultsPage() {
     return (
       <div className="space-y-5">
         {back}
-        <CodingResultView key={testId} load={() => learningService.codingTests.result(testId)} />
+        <CodingResultView
+          key={testId}
+          load={() => learningService.codingTests.result(testId)}
+          onRetry={retry}
+          onMore={() => navigate(backTo)}
+        />
       </div>
     );
   }
@@ -123,7 +139,7 @@ export function CodingResultsPage() {
                   className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 text-left transition hover:border-[var(--primary)]"
                 >
                   <span className="min-w-0">
-                    <span className="block text-sm font-bold text-[var(--text)]">{CODING_TEST_TITLE[t.kind]}</span>
+                    <span className="block text-sm font-bold text-[var(--text)]">{codingTestName(t)}</span>
                     <span className="block text-xs text-[var(--textSecondary)]">
                       {t.jobPrefix}
                       {t.submittedAt && ` · ${formatDateTime(t.submittedAt)}`} · {t.testsPassed}/{t.testsTotal} test
@@ -132,9 +148,7 @@ export function CodingResultsPage() {
                   </span>
                   <span className="flex items-center gap-3">
                     <span className="text-lg font-extrabold tabular-nums text-[var(--text)]">{t.score}%</span>
-                    <Badge size="sm" variant={t.passed ? 'success' : 'warning'}>
-                      {t.passed ? 'Passed' : 'Not passed'}
-                    </Badge>
+                    <CodingOutcome size="sm" test={t} />
                     <ArrowRight size={16} className="text-[var(--primary)]" />
                   </span>
                 </button>

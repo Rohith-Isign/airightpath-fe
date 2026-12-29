@@ -237,7 +237,7 @@ export const ENDPOINTS = {
     COMM_SUBMIT: (id: string) => `/api/learning/communication/attempts/${seg(id)}/submit`,
     HUB_ITEM: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}`,
     CODING_TESTS: '/api/learning/coding-tests',
-    CODING_TEST: (id: string, action: 'begin' | 'run' | 'submit' | 'result') =>
+    CODING_TEST: (id: string, action: 'begin' | 'run' | 'submit' | 'result' | 'retry') =>
       `/api/learning/coding-tests/${seg(id)}/${action}`,
     HUB_MISTAKES: '/api/learning/practice-hub/mistakes',
     HUB_ANSWER: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/answer`,
@@ -293,6 +293,9 @@ export const ENDPOINTS = {
     ADMIN_CODING_TESTS: '/api/learning/admin/coding-tests',
     ADMIN_CODING_TEST: (id: string) => `/api/learning/admin/coding-tests/${seg(id)}`,
     ADMIN_PROGRESS: "/api/learning/admin/progress",
+    /** What a candidate did, for their profile in User Management; with an id, one entry in full. */
+    ADMIN_RECORD: (part: 'practice' | 'interviews' | 'communication', id?: string) =>
+      `/api/learning/admin/record/${part}${id ? `/${seg(id)}` : ''}`,
     ADMIN_UPDATES: "/api/learning/admin/updates",
     ADMIN_UPDATE_REVIEW: (id: string) => `/api/learning/admin/updates/${seg(id)}/review`,
     ADMIN_SUPPORT: "/api/learning/admin/support",

@@ -449,6 +449,22 @@ export function CodingAssessmentPage() {
 
         const initialStatuses: Record<number, QuestionStatus> = {};
         normalized.forEach((q) => { initialStatuses[q.id] = 'not_started'; });
+        // Learning: code saved before a reload, or brought over from the last try, is put back in the editor.
+        const kept = (paper?.answers ?? []).filter((a) => a.code?.trim() && a.questionId in initialStatuses);
+        if (kept.length > 0) {
+          const codes = Object.fromEntries(kept.map((a) => [a.questionId, a.code]));
+          const langs = Object.fromEntries(kept.map((a) => [a.questionId, a.language]));
+          kept.forEach((a) => {
+            initialStatuses[a.questionId] = 'in_progress';
+          });
+          setCodePerQuestion(codes);
+          setLangPerQuestion(langs);
+          const first = normalized[0].id;
+          if (codes[first]) {
+            setCode(codes[first]);
+            setLanguage(langs[first]);
+          }
+        }
         setQuestionStatus(initialStatuses);
 
         // Now that the paper is counted, set the clock: per-question time x
