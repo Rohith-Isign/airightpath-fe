@@ -84,7 +84,6 @@ export const ROUTES = {
       `/candidate/learn/roadmap${jobPrefix ? `?jobPrefix=${encodeURIComponent(jobPrefix)}` : ''}`,
     /** Learn → Job-ready skills, a page of its own. */
     LEARN_SKILLS: '/candidate/learn/skills',
-    LEARN_MISTAKES: '/candidate/learn/mistakes',
     LEARN_CODING_RESULTS: '/candidate/learn/coding-results',
     GROW: '/candidate/grow',
     growForJob: (jobPrefix: string) => `/candidate/grow?jobPrefix=${encodeURIComponent(jobPrefix)}`,

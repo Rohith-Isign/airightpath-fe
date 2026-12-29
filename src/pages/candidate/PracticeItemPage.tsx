@@ -219,6 +219,8 @@ export function PracticeItemPage() {
               onClose={() => {
                 setTest(null);
                 void reload();
+                // Answers are saved together, so the list is read again rather than pieced together.
+                void subject.reload();
               }}
               onAnswered={markStatus}
             />
@@ -241,7 +243,6 @@ export function PracticeItemPage() {
                 onOpen={(id) => navigate(ROUTES.CANDIDATE.practiceItem(id))}
                 onChapter={() => navigate(pathLink)}
                 onRetake={startTest}
-                onRevise={() => navigate(ROUTES.CANDIDATE.LEARN_MISTAKES)}
                 onCoding={codingNext ? () => navigate(ROUTES.CANDIDATE.practiceItem(codingNext.id)) : undefined}
               />
             )}
@@ -493,7 +494,6 @@ function McqResult({
   onChapter,
   onCoding,
   onRetake,
-  onRevise,
 }: {
   items: ItemSummary[];
   topicTitle: string;
@@ -501,7 +501,6 @@ function McqResult({
   onChapter: () => void;
   onCoding?: () => void;
   onRetake: () => void;
-  onRevise: () => void;
 }) {
   const right = items.filter((q) => q.status === 'SOLVED').length;
   const wrong = items.filter((q) => q.status === 'ATTEMPTED');
@@ -555,11 +554,6 @@ function McqResult({
         {onCoding && (
           <Button variant={wrong.length > 0 ? 'outline' : 'primary'} onClick={onCoding}>
             Try the coding problems
-          </Button>
-        )}
-        {wrong.length > 0 && (
-          <Button variant="outline" onClick={onRevise}>
-            Revise my mistakes
           </Button>
         )}
         <Button variant={onCoding || wrong.length > 0 ? 'outline' : 'primary'} onClick={onChapter}>

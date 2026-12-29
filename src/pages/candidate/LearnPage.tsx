@@ -377,16 +377,7 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
       ) : !learnOn ? (
         <LockedModule requiredTier="LEARN" />
       ) : onHub ? (
-        <>
-          <LearnHub hasResults={jobs.length > 0} awaitingRelease={awaitingRelease} onOpen={openSection} />
-          <button
-            type="button"
-            onClick={() => navigate(ROUTES.CANDIDATE.LEARN_MISTAKES)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--primary)] hover:underline"
-          >
-            Revise my mistakes: retry every practice question you got wrong →
-          </button>
-        </>
+        <LearnHub hasResults={jobs.length > 0} awaitingRelease={awaitingRelease} onOpen={openSection} />
       ) : (
         <>
           {learnSection === 'skills' ? (

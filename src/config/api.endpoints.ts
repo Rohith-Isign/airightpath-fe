@@ -239,7 +239,6 @@ export const ENDPOINTS = {
     CODING_TESTS: '/api/learning/coding-tests',
     CODING_TEST: (id: string, action: 'begin' | 'run' | 'submit' | 'result' | 'retry') =>
       `/api/learning/coding-tests/${seg(id)}/${action}`,
-    HUB_MISTAKES: '/api/learning/practice-hub/mistakes',
     HUB_ANSWER: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/answer`,
     HUB_RUN: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/run`,
     HUB_SUBMIT: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/submit`,

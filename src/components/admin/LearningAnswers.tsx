@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Loader2 } from 'lucide-react';
+import { AssignAgainButton, canAssignAgain } from '@/components/admin/AssignAgainButton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
@@ -31,7 +32,10 @@ const record = learningService.admin.record;
 // ── Shared pieces ─────────────────────────────────────────────────────────
 
 /** Loads once on mount; shows the spinner, the error with a retry, or the loaded content. */
-function Loaded<T>({ load, children }: Readonly<{ load: () => Promise<T>; children: (data: T) => ReactNode }>) {
+function Loaded<T>({
+  load,
+  children,
+}: Readonly<{ load: () => Promise<T>; children: (data: T, reload: () => void) => ReactNode }>) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loadRef = useRef(load);
@@ -62,7 +66,7 @@ function Loaded<T>({ load, children }: Readonly<{ load: () => Promise<T>; childr
       </div>
     );
   }
-  return <>{children(data)}</>;
+  return <>{children(data, fetchData)}</>;
 }
 
 /** A list row that opens to show the work itself; the body is only loaded once it is opened. */
@@ -375,7 +379,11 @@ export function PracticeTab({ email }: Readonly<{ email: string }>) {
                           title={r.title}
                           meta={[
                             r.topicTitle,
-                            r.kind === 'MCQ' ? (r.attempts > 1 ? `MCQ, try ${r.attempts}` : 'MCQ') : `Coding, ${count(r.attempts, 'submission')}`,
+                            r.kind === 'MCQ'
+                              ? r.attempts > 1
+                                ? `MCQ, try ${r.attempts}`
+                                : 'MCQ'
+                              : `Coding, ${count(r.attempts, 'submission')}`,
                             r.solvedAt ? formatDateTime(r.solvedAt) : '',
                           ]
                             .filter(Boolean)
@@ -448,7 +456,12 @@ const CODING_STATE: Record<Exclude<AssignedCodingTest['state'], 'SUBMITTED'>, st
   MISSED: 'Missed',
 };
 
-function CodingTestRow({ row: { test, state } }: Readonly<{ row: AssignedCodingTest }>) {
+function CodingTestRow({
+  row,
+  all,
+  onAssigned,
+}: Readonly<{ row: AssignedCodingTest; all: AssignedCodingTest[]; onAssigned: () => void }>) {
+  const { test, state } = row;
   return (
     <OpenRow
       title={codingTestName(test)}
@@ -470,6 +483,11 @@ function CodingTestRow({ row: { test, state } }: Readonly<{ row: AssignedCodingT
         )
       }
     >
+      {canAssignAgain(row, all) && (
+        <div className="mb-3">
+          <AssignAgainButton row={row} onAssigned={onAssigned} />
+        </div>
+      )}
       {state === 'SUBMITTED' ? (
         <CodingResultView load={() => learningService.admin.codingTestResult(test.id)} />
       ) : (
@@ -497,7 +515,7 @@ const CODING_GROUPS = [
 export function JobCodingTests({ email, jobPrefix }: Readonly<{ email: string; jobPrefix: string }>) {
   return (
     <Loaded load={() => learningService.admin.codingTests(email)}>
-      {(rows: AssignedCodingTest[]) => (
+      {(rows: AssignedCodingTest[], reload) => (
         <div className="space-y-5">
           {CODING_GROUPS.map((g) => {
             const mine = rows.filter(
@@ -513,7 +531,7 @@ export function JobCodingTests({ email, jobPrefix }: Readonly<{ email: string; j
                 ) : (
                   <ul className="space-y-2">
                     {mine.map((row) => (
-                      <CodingTestRow key={row.test.id} row={row} />
+                      <CodingTestRow key={row.test.id} row={row} all={rows} onAssigned={reload} />
                     ))}
                   </ul>
                 )}
@@ -530,13 +548,13 @@ export function CodingTab({ email }: Readonly<{ email: string }>) {
   return (
     <Panel>
       <Loaded load={() => learningService.admin.codingTests(email)}>
-        {(tests: AssignedCodingTest[]) =>
+        {(tests: AssignedCodingTest[], reload) =>
           tests.length === 0 ? (
             <Empty>No coding tests yet. Assign a weekly or final test from Manage Access.</Empty>
           ) : (
             <ul className="space-y-2">
               {tests.map((row) => (
-                <CodingTestRow key={row.test.id} row={row} />
+                <CodingTestRow key={row.test.id} row={row} all={tests} onAssigned={reload} />
               ))}
             </ul>
           )

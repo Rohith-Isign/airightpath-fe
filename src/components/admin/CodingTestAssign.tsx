@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarCheck, Database, Sparkles, Trash2, Trophy, X } from 'lucide-react';
+import { AssignAgainButton, canAssignAgain, isOpenTest } from '@/components/admin/AssignAgainButton';
 import { Badge } from '@/components/ui/Badge';
 import { CodingOutcome } from '@/components/learning/CodingResultView';
 import { Button } from '@/components/ui/Button';
@@ -121,9 +122,7 @@ export function CodingTestAssign({
   const minutesEach = Number(minutes);
   const minutesOk = Number.isInteger(minutesEach) && minutesEach >= 5 && minutesEach <= 120;
   const windowError = dueAt && opensAt && dueAt <= opensAt ? 'The last date must be after the opening time.' : '';
-  const alreadyOpen = tests.some(
-    (t) => t.test.kind === kind && t.test.jobPrefix === job && !['SUBMITTED', 'MISSED'].includes(t.state),
-  );
+  const alreadyOpen = tests.some((t) => t.test.kind === kind && t.test.jobPrefix === job && isOpenTest(t));
   const givenBefore = new Set(tests.flatMap((t) => t.questionTitles.map((x) => x.trim().toLowerCase())));
   const missing = QUESTIONS - questions.length;
 
@@ -348,55 +347,61 @@ export function CodingTestAssign({
         <div className="border-t border-[var(--border)] pt-3">
           <p className="mb-2 text-xs font-semibold text-[var(--text)]">Coding tests and results</p>
           <ul className="max-h-60 space-y-1.5 overflow-y-auto">
-            {tests.map(({ test, state, warnings, endReason }) => (
-              <li
-                key={test.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface1)] px-3 py-2 text-xs text-[var(--textSecondary)]"
-              >
-                <span className="min-w-0">
-                  <span className="font-semibold text-[var(--text)]">{codingTestName(test)}</span> · {test.jobPrefix} ·{' '}
-                  {test.kind === 'PRACTICE' ? 'taken' : 'assigned'} {formatDateTime(test.createdAt)}
-                  {state === 'SCHEDULED' && test.opensAt && ` · opens ${formatDateTime(test.opensAt)}`}
-                  {state !== 'SUBMITTED' && test.dueAt && ` · start before ${formatDateTime(test.dueAt)}`}
-                  {!!warnings && ` · ${warnings} warning${warnings === 1 ? '' : 's'}`}
-                  {endReason && ` · ended automatically: ${endReason}`}
-                </span>
-                <span className="flex items-center gap-2">
-                  {state === 'SUBMITTED' && (
-                    <span className="font-semibold tabular-nums text-[var(--text)]">
-                      {test.score}% · {test.testsPassed}/{test.testsTotal} test cases
-                    </span>
-                  )}
-                  {state === 'SUBMITTED' ? (
-                    <CodingOutcome size="sm" test={test} />
-                  ) : (
-                    <Badge size="sm" variant={STATE[state].variant}>
-                      {STATE[state].label}
-                    </Badge>
-                  )}
-                  {state === 'SUBMITTED' && (
-                    <button
-                      type="button"
-                      onClick={() => onViewResult(test.id)}
-                      className="font-semibold text-[var(--primary)] hover:underline"
-                    >
-                      View code
-                    </button>
-                  )}
-                  {!test.startedAt && (
-                    <button
-                      type="button"
-                      aria-label="Remove this test"
-                      disabled={removing === test.id}
-                      onClick={() => void remove(test.id)}
-                      className="rounded p-1 hover:text-[var(--error)] disabled:opacity-50"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </span>
-              </li>
-            ))}
+            {tests.map((row) => {
+              const { test, state, warnings, endReason } = row;
+              return (
+                <li
+                  key={test.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface1)] px-3 py-2 text-xs text-[var(--textSecondary)]"
+                >
+                  <span className="min-w-0">
+                    <span className="font-semibold text-[var(--text)]">{codingTestName(test)}</span> · {test.jobPrefix}{' '}
+                    · {test.kind === 'PRACTICE' ? 'taken' : 'assigned'} {formatDateTime(test.createdAt)}
+                    {state === 'SCHEDULED' && test.opensAt && ` · opens ${formatDateTime(test.opensAt)}`}
+                    {state !== 'SUBMITTED' && test.dueAt && ` · start before ${formatDateTime(test.dueAt)}`}
+                    {!!warnings && ` · ${warnings} warning${warnings === 1 ? '' : 's'}`}
+                    {endReason && ` · ended automatically: ${endReason}`}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    {state === 'SUBMITTED' && (
+                      <span className="font-semibold tabular-nums text-[var(--text)]">
+                        {test.score}% · {test.testsPassed}/{test.testsTotal} test cases
+                      </span>
+                    )}
+                    {state === 'SUBMITTED' ? (
+                      <CodingOutcome size="sm" test={test} />
+                    ) : (
+                      <Badge size="sm" variant={STATE[state].variant}>
+                        {STATE[state].label}
+                      </Badge>
+                    )}
+                    {state === 'SUBMITTED' && (
+                      <button
+                        type="button"
+                        onClick={() => onViewResult(test.id)}
+                        className="font-semibold text-[var(--primary)] hover:underline"
+                      >
+                        View code
+                      </button>
+                    )}
+                    {canAssignAgain(row, tests) && (
+                      <AssignAgainButton row={row} disabled={!learnOn} onAssigned={() => void load()} />
+                    )}
+                    {!test.startedAt && (
+                      <button
+                        type="button"
+                        aria-label="Remove this test"
+                        disabled={removing === test.id}
+                        onClick={() => void remove(test.id)}
+                        className="rounded p-1 hover:text-[var(--error)] disabled:opacity-50"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
