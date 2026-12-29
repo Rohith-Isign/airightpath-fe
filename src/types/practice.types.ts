@@ -198,6 +198,16 @@ export interface PracticeItemView {
   nextId?: string | null;
 }
 
+/** One MCQ answered wrong, for the revision list. */
+export interface MistakeItem {
+  itemId: string;
+  title: string;
+  subjectKey: string;
+  subjectTitle: string;
+  topicKey: string;
+  topicTitle: string;
+}
+
 export interface McqAnswerResult {
   correct: boolean;
   correctIndex: number;

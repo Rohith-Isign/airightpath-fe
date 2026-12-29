@@ -236,6 +236,7 @@ export const ENDPOINTS = {
     COMM_AUDIO: (id: string) => `/api/learning/communication/attempts/${seg(id)}/audio`,
     COMM_SUBMIT: (id: string) => `/api/learning/communication/attempts/${seg(id)}/submit`,
     HUB_ITEM: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}`,
+    HUB_MISTAKES: '/api/learning/practice-hub/mistakes',
     HUB_ANSWER: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/answer`,
     HUB_RUN: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/run`,
     HUB_SUBMIT: (itemId: string) => `/api/learning/practice-hub/items/${seg(itemId)}/submit`,

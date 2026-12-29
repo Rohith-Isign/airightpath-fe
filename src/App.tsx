@@ -66,6 +66,7 @@ const ResultDetailPage = lazy(() => import('@/pages/candidate/ResultDetailPage')
 const LearnPage = lazy(() => import('@/pages/candidate/LearnPage').then(module => ({ default: module.LearnPage })));
 const GrowPage = lazy(() => import('@/pages/candidate/GrowPage').then(module => ({ default: module.GrowPage })));
 const CareerPage = lazy(() => import('@/pages/candidate/CareerPage').then(module => ({ default: module.CareerPage })));
+const RevisionPage = lazy(() => import('@/pages/candidate/RevisionPage').then(module => ({ default: module.RevisionPage })));
 const PracticeItemPage = lazy(() => import('@/pages/candidate/PracticeItemPage').then(module => ({ default: module.PracticeItemPage })));
 const MobileConnect = lazy(() => import('./pages/candidate/MobileConnect'));
 // Public pages
@@ -231,6 +232,7 @@ function App() {
           <Route path="grow" element={<GrowPage />} />
           <Route path="career" element={<CareerPage />} />
           <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />
+          <Route path="learn/mistakes" element={<RevisionPage />} />
           <Route path="learn/communication" element={<Navigate to="/candidate/grow?section=communication" replace />} />
         </Route>
 

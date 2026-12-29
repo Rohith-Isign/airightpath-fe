@@ -6,6 +6,7 @@ import type {
   CodeRunResult,
   LessonView,
   McqAnswerResult,
+  MistakeItem,
   PlaygroundResult,
   PracticeHub,
   PracticeItemView,
@@ -461,6 +462,9 @@ export const learningService = {
       call(() =>
         api.post<PlaygroundResult>(R.HUB_PLAYGROUND, { language, code, input }, { ...QUIET, timeout: 90_000 }),
       ),
+
+    /** Every MCQ answered wrong, for "Revise my mistakes". */
+    mistakes: () => call(() => api.get<MistakeItem[]>(R.HUB_MISTAKES, QUIET)),
 
     getItem: (itemId: string) => call(() => api.get<PracticeItemView>(R.HUB_ITEM(itemId), QUIET)),
 
