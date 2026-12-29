@@ -897,7 +897,7 @@ function HighFocus({
 
   if (picks.length === 0) return null;
   const high = picks.filter((p) => p.priority === 'HIGH').length;
-  const from = attempted.length > 0 ? attempted.map((r) => r.key).join(', ') : 'your results';
+  const from = attempted.length > 0 ? attempted.map((r) => r.key).join(', ') : 'assessment';
 
   return (
     <section
