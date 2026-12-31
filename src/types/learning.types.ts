@@ -412,6 +412,28 @@ export interface GrowTrackerUpdatePayload {
   sessionPaused?: boolean;
 }
 
+export interface GrammarProgressView {
+  points: number;
+  streak: number;
+  readTopicIds: string[];
+  masteredTopicIds: string[];
+  bestScoreByTopic: Record<string, number>;
+  updatedAt?: string | null;
+}
+
+export interface GrowVoiceLogEntry {
+  id: string;
+  role: 'candidate' | 'professor';
+  content: string;
+  createdAt?: string | null;
+}
+
+export interface GrowVoiceLogView {
+  scopeKey: string;
+  messages: GrowVoiceLogEntry[];
+  updatedAt?: string | null;
+}
+
 // ── Career ──────────────────────────────────────────────────────────────────
 
 export interface SkillProgress {

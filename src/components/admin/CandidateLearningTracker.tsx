@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { ENDPOINTS } from '@/config/api.endpoints';
 import api from '@/services/api.service';
 import { ExamRow, InterviewsTab, JobCodingTests, NotesTab } from '@/components/admin/LearningAnswers';
+import { GrowTrackerAdminSection } from '@/components/admin/GrowTrackerAdminSection';
 import { learningService } from '@/services/learning.service';
 import type { JobPostDTO } from '@/types/job.types';
 import type {
@@ -665,6 +666,7 @@ export function CandidateLearningTracker({
 
         {(updates.length > 0 || selectedJob) && renderUpdatesSection()}
         {codingAndMore}
+        <GrowTrackerAdminSection email={email} />
         {conversations}
       </div>
     );
@@ -1001,6 +1003,7 @@ export function CandidateLearningTracker({
         </section>
       )}
       {conversations}
+      <GrowTrackerAdminSection email={email} topics={current.topics} />
     </div>
   );
 

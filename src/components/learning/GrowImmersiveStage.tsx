@@ -635,16 +635,13 @@ export function GrowImmersiveStage({
     [onComposerModeChange],
   );
 
-  // Recent interactive Q&A messages shown directly inside the stage conversation card
-  const recentConversation = useMemo(() => {
-    const limit = captionExpanded ? 8 : 3;
-    return transcriptItems.slice(-limit);
-  }, [transcriptItems, captionExpanded]);
+  // Full interactive Q&A transcript shown directly inside the stage conversation card (no slicing/truncation)
+  const recentConversation = transcriptItems;
 
   // Auto-scroll live conversation card whenever a new question, reply, or thinking state appears
   useEffect(() => {
     conversationEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [recentConversation.length, isBusy]);
+  }, [recentConversation.length, latestCaption, isBusy, captionExpanded]);
 
   const sendComposerMessage = () => {
     const trimmed = doubtText.trim();
@@ -682,11 +679,6 @@ export function GrowImmersiveStage({
       },
     ];
   }, [selectedTopic]);
-
-  const cleanCaption = useMemo(() => {
-    if (!latestCaption) return null;
-    return latestCaption.replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim();
-  }, [latestCaption]);
 
   const stageContent = (
     <div
@@ -785,8 +777,8 @@ export function GrowImmersiveStage({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Left: Guaranteed non-clipping 3-zone vertical studio layout */}
         <section className="grow-immersive-avatar relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.08),transparent_58%)]">
-          {/* Zone 1: Avatar Stage (flexes smoothly to available viewport height — never clips header or card) */}
-          <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-4 pb-2 pt-3 sm:px-8">
+          {/* Zone 1: Avatar Stage (shrink-0 so Prof. Aria's frame and status pill are NEVER cropped) */}
+          <div className="relative flex shrink-0 flex-col items-center justify-center px-4 pb-2.5 pt-3 sm:px-6">
             {/* Gentle inline focus reminder tucked bottom-left — never covers header or Course Tracker */}
             {focusReminder && (
               <div
@@ -811,9 +803,9 @@ export function GrowImmersiveStage({
             {/* Picture-in-picture square camera self-view (preview only — never records or uploads) */}
             <CandidateCameraPreview />
 
-            <div className="flex w-full max-w-[760px] flex-col items-center">
+            <div className={`flex w-full flex-col items-center ${captionExpanded ? 'max-w-[300px]' : 'max-w-[640px]'}`}>
               <AIAvatar
-                size="xl"
+                size={captionExpanded ? 'md' : 'xl'}
                 layout="stacked"
                 interviewerName="Prof. Aria"
                 roundLabel={`AI Professor · ${effectiveDifficultyLabel} · ${languageName} · ${voiceSpeed}×`}
@@ -837,18 +829,18 @@ export function GrowImmersiveStage({
 
             {/* Dedicated live voice listening pill */}
             {interimTranscript.trim() && (
-              <div className="mt-2 flex w-full max-w-2xl items-center gap-2.5 rounded-full border border-[var(--primary)]/40 bg-[var(--surface)]/95 px-4 py-1.5 text-xs text-[var(--primary)] shadow-sm backdrop-blur">
-                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--primary)]" />
-                <span className="min-w-0 flex-1 truncate font-medium italic">
+              <div className="mt-2 flex w-full max-w-2xl items-start gap-2.5 rounded-2xl border border-[var(--primary)]/40 bg-[var(--surface)]/95 px-4 py-1.5 text-xs text-[var(--primary)] shadow-sm backdrop-blur">
+                <span className="mt-1 h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--primary)]" />
+                <span className="min-w-0 flex-1 whitespace-pre-wrap break-words font-medium italic">
                   Listening: &ldquo;{interimTranscript.trim()}&rdquo;
                 </span>
               </div>
             )}
           </div>
 
-          {/* Zone 2: Live Two-Way Conversation Card (pinned header + sleek scrollable messages) */}
-          <div className="w-full max-w-3xl shrink-0 self-center px-4 pb-2.5 sm:px-6">
-            <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 shadow-sm backdrop-blur">
+          {/* Zone 2: Live Two-Way Conversation Card (fills all remaining space cleanly with full transcript) */}
+          <div className="flex min-h-0 w-full max-w-4xl flex-1 flex-col self-center px-4 pb-2.5 sm:px-6">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 shadow-sm backdrop-blur">
               {/* Pinned Card Header — NEVER scrolls away */}
               <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)]/60 bg-[var(--background)]/75 px-4 py-2">
                 <div className="flex min-w-0 items-center gap-2">
@@ -921,15 +913,11 @@ export function GrowImmersiveStage({
                 )}
               </div>
 
-              {/* Scrollable Message Pane */}
-              <div
-                className={`scrollbar-thin space-y-2.5 overflow-y-auto px-4 py-2.5 text-left transition-[max-height] duration-200 ${captionExpanded ? 'max-h-[240px]' : 'max-h-[132px]'
-                  }`}
-              >
+              {/* Scrollable Message Pane — fills Zone 2 cleanly, always shows full text and history */}
+              <div className="scrollbar-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-left">
                 {recentConversation.length > 0 ? (
                   <>
-                    {recentConversation.map((turn, idx) => {
-                      const isLatestProf = turn.role === 'professor' && idx === recentConversation.length - 1;
+                    {recentConversation.map((turn) => {
                       return (
                         <div
                           key={turn.id}
@@ -963,7 +951,7 @@ export function GrowImmersiveStage({
                             )}
                           </div>
                           <div
-                            className={`max-w-[92%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed ${turn.role === 'candidate'
+                            className={`max-w-[94%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed break-words ${turn.role === 'candidate'
                               ? turn.kind === 'doubt'
                                 ? 'rounded-tr-sm border border-[var(--primary)]/25 bg-[var(--primary)]/10 text-[var(--text)]'
                                 : 'rounded-tr-sm bg-[var(--primary)] text-white shadow-sm'
@@ -971,21 +959,23 @@ export function GrowImmersiveStage({
                               }`}
                           >
                             {turn.role === 'professor' ? (
-                              captionExpanded || isLatestProf ? (
-                                <div className={captionExpanded ? 'text-[13px]' : 'line-clamp-3 text-[13px]'}>
-                                  <RichText text={turn.content} />
-                                </div>
-                              ) : (
-                                <p className="line-clamp-2">{turn.content.replace(/[*_`#>]+/g, '').trim()}</p>
-                              )
+                              <div className="text-[13px] leading-relaxed">
+                                <RichText text={turn.content} />
+                              </div>
                             ) : (
-                              <p className="whitespace-pre-wrap">{turn.content}</p>
+                              <p className="whitespace-pre-wrap break-words">{turn.content}</p>
                             )}
                           </div>
-                          {turn.coachingTip && captionExpanded && (
-                            <p className="mt-1 max-w-[90%] px-1 text-[11px] text-[var(--textSecondary)]">
-                              <strong className="text-[var(--text)]">Tip:</strong> {turn.coachingTip}
-                            </p>
+                          {turn.coachingTip && (
+                            <div
+                              className={`mt-1.5 flex max-w-[92%] items-start gap-1.5 rounded-xl border border-amber-200/80 bg-amber-50/85 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200 ${turn.role === 'candidate' ? 'self-end' : 'self-start'
+                                }`}
+                            >
+                              <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                              <span>
+                                <strong className="font-semibold">Coaching tip:</strong> {turn.coachingTip}
+                              </span>
+                            </div>
                           )}
                         </div>
                       );
@@ -1003,20 +993,9 @@ export function GrowImmersiveStage({
                     <div ref={conversationEndRef} />
                   </>
                 ) : latestCaption ? (
-                  captionExpanded ? (
-                    <div className="text-[13px] leading-relaxed">
-                      <RichText text={latestCaption} />
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setCaptionExpanded(true)}
-                      className="line-clamp-3 w-full text-left text-[13.5px] leading-relaxed text-[var(--text)] transition hover:text-[var(--primary)]"
-                      title="Click to expand full reply & code blocks"
-                    >
-                      {cleanCaption}
-                    </button>
-                  )
+                  <div className="text-[13.5px] leading-relaxed text-[var(--text)] break-words">
+                    <RichText text={latestCaption} />
+                  </div>
                 ) : (
                   <p className="py-1.5 text-center text-xs text-[var(--textSecondary)]">
                     {selectedTopic
@@ -1028,9 +1007,9 @@ export function GrowImmersiveStage({
             </div>
           </div>
 
-          {/* Zone 3: Anchored Studio Bottom Dock (Controls + Quick Chips + Composer) */}
-          <div className="shrink-0 border-t border-[var(--border)]/70 bg-[var(--surface)]/85 px-4 pb-3 pt-2.5 backdrop-blur-md sm:px-6">
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+          {/* Zone 3: Cohesive Anchored Studio Bottom Dock */}
+          <div className="shrink-0 border-t border-[var(--border)]/80 bg-[var(--surface)]/95 px-4 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.03)] backdrop-blur-md sm:px-6">
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
               {/* Quick-Doubt Chips Row */}
               {composerOpen && quickDoubtChips.length > 0 && (
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -1043,7 +1022,7 @@ export function GrowImmersiveStage({
                         switchComposerMode('doubt');
                         onSubmitDoubt(chip.prompt);
                       }}
-                      className="rounded-full border border-[var(--border)] bg-[var(--background)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--textSecondary)] transition hover:border-[var(--primary)]/50 hover:bg-[var(--primary)]/10 hover:text-[var(--primary)] disabled:opacity-45"
+                      className="rounded-full border border-[var(--border)] bg-[var(--background)]/90 px-2.5 py-1 text-[11px] font-medium text-[var(--textSecondary)] transition hover:border-[var(--primary)]/50 hover:bg-[var(--primary)]/10 hover:text-[var(--primary)] disabled:opacity-45"
                     >
                       + {chip.label}
                     </button>
@@ -1097,6 +1076,10 @@ export function GrowImmersiveStage({
                     className="min-w-0 flex-1 bg-transparent px-2.5 py-1 text-sm text-[var(--text)] placeholder:text-[var(--textTertiary)] focus:outline-none"
                   />
 
+                  <span className="hidden shrink-0 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--textTertiary)] md:inline">
+                    {effectiveComposerMode === 'answer' ? '↵ Send' : 'Unscored'}
+                  </span>
+
                   <Button
                     type="button"
                     size="sm"
@@ -1116,131 +1099,127 @@ export function GrowImmersiveStage({
               )}
 
               {/* Grouped Live Call Action Bar */}
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                {selectedTopic && !sessionOnSelected ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedTopic && !sessionOnSelected ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={startingSession}
+                      leftIcon={
+                        startingSession ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )
+                      }
+                      onClick={() => onStartSession(selectedTopic.id)}
+                    >
+                      {startingSession ? 'Connecting...' : 'Start Session'}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant={isRecording ? 'danger' : 'primary'}
+                      size="sm"
+                      onClick={onToggleMic}
+                      leftIcon={isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    >
+                      {isRecording ? 'Stop Mic' : 'Speak'}
+                    </Button>
+                  )}
+
                   <Button
                     type="button"
+                    variant={liveVoiceMode ? 'primary' : 'outline'}
                     size="sm"
-                    disabled={startingSession}
-                    leftIcon={
-                      startingSession ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5" />
-                      )
-                    }
-                    onClick={() => onStartSession(selectedTopic.id)}
+                    onClick={onToggleLiveVoice}
+                    leftIcon={<Radio className={`h-3.5 w-3.5 ${liveVoiceMode ? 'animate-pulse' : ''}`} />}
                   >
-                    {startingSession ? 'Connecting...' : 'Start Session'}
+                    {liveVoiceMode ? 'Live On' : 'Live Voice'}
                   </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant={isRecording ? 'danger' : 'primary'}
-                    size="sm"
-                    onClick={onToggleMic}
-                    leftIcon={isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                  >
-                    {isRecording ? 'Stop Mic' : 'Speak'}
-                  </Button>
-                )}
 
-                <Button
-                  type="button"
-                  variant={liveVoiceMode ? 'primary' : 'outline'}
-                  size="sm"
-                  onClick={onToggleLiveVoice}
-                  leftIcon={<Radio className={`h-3.5 w-3.5 ${liveVoiceMode ? 'animate-pulse' : ''}`} />}
-                >
-                  {liveVoiceMode ? 'Live On' : 'Live Voice'}
-                </Button>
+                  {selectedTopic && !sessionOnSelected && (
+                    <Button
+                      type="button"
+                      variant={isRecording ? 'danger' : 'outline'}
+                      size="sm"
+                      onClick={onToggleMic}
+                      leftIcon={isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                    >
+                      {isRecording ? 'Stop Mic' : 'Speak'}
+                    </Button>
+                  )}
 
-                {selectedTopic && !sessionOnSelected && (
-                  <Button
-                    type="button"
-                    variant={isRecording ? 'danger' : 'outline'}
-                    size="sm"
-                    onClick={onToggleMic}
-                    leftIcon={isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-                  >
-                    {isRecording ? 'Stop Mic' : 'Speak'}
-                  </Button>
-                )}
+                  {isSpeaking && (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      onClick={onInterrupt}
+                      leftIcon={<Hand className="h-3.5 w-3.5" />}
+                    >
+                      Interrupt
+                    </Button>
+                  )}
 
-                <span className="mx-1 hidden h-4 w-px bg-[var(--border)] sm:inline-block" aria-hidden="true" />
-
-                {isSpeaking && (
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    onClick={onInterrupt}
-                    leftIcon={<Hand className="h-3.5 w-3.5" />}
-                  >
-                    Interrupt
-                  </Button>
-                )}
-
-                {latestCaption && !isPaused && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={onHearAgain}
-                    leftIcon={<Volume2 className="h-3.5 w-3.5 text-[var(--primary)]" />}
-                  >
-                    Replay
-                  </Button>
-                )}
-
-                <Button
-                  type="button"
-                  variant={composerOpen ? 'secondary' : 'ghost'}
-                  size="sm"
-                  onClick={() => {
-                    if (composerOpen && effectiveComposerMode === 'doubt') {
-                      setComposerOpen(false);
-                    } else {
-                      switchComposerMode('doubt');
-                      setComposerOpen(true);
-                    }
-                  }}
-                  leftIcon={<HelpCircle className="h-3.5 w-3.5 text-[var(--primary)]" />}
-                >
-                  Ask Doubt
-                </Button>
-
-                {session?.status === 'ACTIVE' && (
-                  <>
-                    <span className="mx-1 hidden h-4 w-px bg-[var(--border)] sm:inline-block" aria-hidden="true" />
+                  {latestCaption && !isPaused && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={onTogglePause}
-                      leftIcon={isPaused ? <Play className="h-3.5 w-3.5 text-[var(--primary)]" /> : <Pause className="h-3.5 w-3.5" />}
+                      onClick={onHearAgain}
+                      leftIcon={<Volume2 className="h-3.5 w-3.5 text-[var(--primary)]" />}
                     >
-                      {isPaused ? 'Resume' : 'Pause'}
+                      Replay
                     </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={endingSession}
-                      onClick={onEndSession}
-                      className="text-[var(--textSecondary)] hover:bg-red-50 hover:text-[var(--error)] dark:hover:bg-red-950/40"
-                      leftIcon={<Square className="h-3.5 w-3.5" />}
-                    >
-                      {endingSession ? 'Finishing...' : 'Finish'}
-                    </Button>
-                  </>
-                )}
+                  )}
+                </div>
 
-                <span className="ml-auto hidden text-[10.5px] text-[var(--textTertiary)] md:inline">
-                  {effectiveComposerMode === 'answer'
-                    ? 'Enter to reply'
-                    : 'Unscored doubt mode'}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant={composerOpen ? 'secondary' : 'ghost'}
+                    size="sm"
+                    onClick={() => {
+                      if (composerOpen && effectiveComposerMode === 'doubt') {
+                        setComposerOpen(false);
+                      } else {
+                        switchComposerMode('doubt');
+                        setComposerOpen(true);
+                      }
+                    }}
+                    leftIcon={<HelpCircle className="h-3.5 w-3.5 text-[var(--primary)]" />}
+                  >
+                    Ask Doubt
+                  </Button>
+
+                  {session?.status === 'ACTIVE' && (
+                    <>
+                      <span className="mx-0.5 hidden h-4 w-px bg-[var(--border)] sm:inline-block" aria-hidden="true" />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={onTogglePause}
+                        leftIcon={isPaused ? <Play className="h-3.5 w-3.5 text-[var(--primary)]" /> : <Pause className="h-3.5 w-3.5" />}
+                      >
+                        {isPaused ? 'Resume' : 'Pause'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={endingSession}
+                        onClick={onEndSession}
+                        className="text-[var(--textSecondary)] hover:bg-red-50 hover:text-[var(--error)] dark:hover:bg-red-950/40"
+                        leftIcon={<Square className="h-3.5 w-3.5" />}
+                      >
+                        {endingSession ? 'Finishing...' : 'Finish'}
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -1248,7 +1227,7 @@ export function GrowImmersiveStage({
 
         {/* Right: Step-by-Step Module & Task Tracker */}
         <aside
-          className="flex max-h-[42vh] w-full shrink-0 flex-col border-t border-[var(--border)] bg-[var(--surface)] lg:max-h-none lg:w-[376px] lg:border-l lg:border-t-0 xl:w-[412px]"
+          className="flex max-h-[42vh] w-full shrink-0 flex-col border-t border-[var(--border)] bg-[var(--surface)] lg:max-h-none lg:w-[392px] lg:border-l lg:border-t-0 xl:w-[428px]"
           aria-label="Step-by-step module and task tracker"
         >
           {/* Slim Tracker Header & Mode Switch */}
@@ -1263,11 +1242,11 @@ export function GrowImmersiveStage({
               </Badge>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--background)] p-1">
+            <div className="flex items-center gap-1 rounded-xl bg-[var(--background)] p-1">
               <button
                 type="button"
                 onClick={() => setPanelView('steps')}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-xs font-semibold transition ${panelView === 'steps'
+                className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition ${panelView === 'steps'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
                   }`}
@@ -1278,7 +1257,7 @@ export function GrowImmersiveStage({
               <button
                 type="button"
                 onClick={() => setPanelView('notes')}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-xs font-semibold transition ${panelView === 'notes'
+                className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11.5px] font-semibold transition ${panelView === 'notes'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
                   }`}
@@ -1289,7 +1268,7 @@ export function GrowImmersiveStage({
               <button
                 type="button"
                 onClick={() => setPanelView('modules')}
-                className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-xs font-semibold transition ${panelView === 'modules'
+                className={`inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11.5px] font-semibold transition ${panelView === 'modules'
                   ? 'bg-[var(--primary)] text-white shadow-sm'
                   : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
                   }`}
@@ -1398,7 +1377,7 @@ export function GrowImmersiveStage({
                       {selectedTopic.title}
                     </h4>
                     {selectedTopic.conceptSummary && (
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--textSecondary)]">
+                      <p className="mt-1 text-[11px] leading-relaxed text-[var(--textSecondary)]">
                         {selectedTopic.conceptSummary}
                       </p>
                     )}
@@ -1871,7 +1850,7 @@ export function GrowImmersiveStage({
                         </span>
                         <div className="min-w-0 flex-1">
                           <p
-                            className={`line-clamp-2 text-xs font-semibold leading-snug ${isDone ? 'text-emerald-900 dark:text-emerald-100' : 'text-[var(--text)]'
+                            className={`text-xs font-semibold leading-snug ${isDone ? 'text-emerald-900 dark:text-emerald-100' : 'text-[var(--text)]'
                               }`}
                           >
                             {topic.title}

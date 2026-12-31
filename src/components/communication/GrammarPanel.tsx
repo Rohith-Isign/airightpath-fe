@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { learningService } from '@/services/learning.service';
 import type { CommLevel } from '@/types/communication.types';
 import {
   GRAMMAR_LEVELS,
@@ -68,6 +69,27 @@ function saveProgress(next: GrammarProgress) {
   }
 }
 
+function hasAnyProgress(p: GrammarProgress): boolean {
+  return (
+    p.points > 0 ||
+    p.streak > 0 ||
+    p.readTopicIds.length > 0 ||
+    p.masteredTopicIds.length > 0 ||
+    Object.keys(p.bestScoreByTopic).length > 0
+  );
+}
+
+function normalizeProgress(raw: Partial<GrammarProgress>): GrammarProgress {
+  return {
+    points: typeof raw.points === 'number' ? raw.points : 0,
+    streak: typeof raw.streak === 'number' ? raw.streak : 0,
+    readTopicIds: Array.isArray(raw.readTopicIds) ? raw.readTopicIds : [],
+    masteredTopicIds: Array.isArray(raw.masteredTopicIds) ? raw.masteredTopicIds : [],
+    bestScoreByTopic:
+      raw.bestScoreByTopic && typeof raw.bestScoreByTopic === 'object' ? raw.bestScoreByTopic : {},
+  };
+}
+
 function questionBadge(type: GrammarQuestion['type']) {
   if (type === 'SPOT_ERROR') return { label: 'Spot the Error', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300' };
   if (type === 'FILL_BLANK') return { label: 'Fill in the Blank', cls: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300' };
@@ -77,6 +99,34 @@ function questionBadge(type: GrammarQuestion['type']) {
 export function GrammarPanel() {
   const [level, setLevel] = useState<CommLevel>('BEGINNER');
   const [progress, setProgress] = useState<GrammarProgress>(loadProgress);
+  const progressRef = useRef<GrammarProgress>(progress);
+  progressRef.current = progress;
+
+  // Hydrate persisted Grammar Studio progress from the database (migrating any legacy localStorage once).
+  useEffect(() => {
+    let cancelled = false;
+    learningService
+      .getGrammarProgress()
+      .then((remote) => {
+        if (cancelled) return;
+        const dbProgress = normalizeProgress(remote);
+        const localProgress = loadProgress();
+        if (!hasAnyProgress(dbProgress) && hasAnyProgress(localProgress)) {
+          void learningService.saveGrammarProgress(localProgress).catch(() => undefined);
+          return;
+        }
+        progressRef.current = dbProgress;
+        setProgress(dbProgress);
+        saveProgress(dbProgress);
+      })
+      .catch(() => {
+        // Keep local cache if server is temporarily unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
   const [view, setView] = useState<'learn' | 'test'>('learn');
   const [answers, setAnswers] = useState<Record<string, number>>({});
@@ -97,11 +147,11 @@ export function GrammarPanel() {
   const levelPct = levelTopics.length ? Math.round((levelMastered / levelTopics.length) * 100) : 0;
 
   const updateProgress = (updater: (prev: GrammarProgress) => GrammarProgress) => {
-    setProgress((prev) => {
-      const next = updater(prev);
-      saveProgress(next);
-      return next;
-    });
+    const next = updater(progressRef.current);
+    progressRef.current = next;
+    setProgress(next);
+    saveProgress(next);
+    void learningService.saveGrammarProgress(next).catch(() => undefined);
   };
 
   const openTopic = (topic: GrammarTopic, mode: 'learn' | 'test' = 'learn') => {
@@ -195,7 +245,7 @@ export function GrammarPanel() {
     const readDone = progress.readTopicIds.includes(activeTopic.id);
 
     return (
-      <div className="space-y-5">
+      <div className="mx-auto w-full max-w-[1360px] space-y-4 pb-24">
         {/* Top breadcrumb & step switcher */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" size="sm" leftIcon={<ArrowLeft size={15} />} onClick={closeTopic}>
@@ -467,9 +517,9 @@ export function GrammarPanel() {
 
   // ── Topic Catalog Home ─────────────────────────────────────────────────
   return (
-    <div className="space-y-5">
+    <div className="mx-auto w-full max-w-[1360px] space-y-4 pb-24">
       {/* Studio Header */}
-      <section className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] p-5 shadow-sm dark:border-[var(--border)] dark:from-emerald-950/30">
+      <section className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50 via-[var(--surface)] to-[var(--surface)] p-4 shadow-sm dark:border-[var(--border)] dark:from-emerald-950/30 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--primary)]/10 text-[var(--primary)]">
@@ -577,8 +627,20 @@ export function GrammarPanel() {
               <p className="mt-1 flex-1 text-sm leading-relaxed text-[var(--textSecondary)]">{topic.shortDesc}</p>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-                <span className="text-xs font-medium text-[var(--textTertiary)]">
-                  {best != null ? `Best test: ${best}%` : `Pass mark: ${PASS_PERCENT}%`}
+                <span
+                  className={`text-xs font-semibold ${
+                    mastered
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : best != null
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'font-medium text-[var(--textTertiary)]'
+                  }`}
+                >
+                  {mastered
+                    ? `Best: ${best ?? PASS_PERCENT}% · Passed`
+                    : best != null
+                      ? `Best: ${best}% · ${PASS_PERCENT}% to pass`
+                      : `Pass mark: ${PASS_PERCENT}%`}
                 </span>
                 <div className="flex items-center gap-2">
                   <Button variant="outline" size="sm" onClick={() => openTopic(topic, 'test')}>

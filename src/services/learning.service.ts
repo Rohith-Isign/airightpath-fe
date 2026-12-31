@@ -59,6 +59,9 @@ import type {
   GrowTtsResponse,
   GrowTopicTracker,
   GrowTrackerUpdatePayload,
+  GrammarProgressView,
+  GrowVoiceLogEntry,
+  GrowVoiceLogView,
   ProfessorSession,
   ReassessmentAttempt,
   ReassessmentGenerated,
@@ -425,6 +428,18 @@ export const learningService = {
   saveGrowTracker: (topicId: string, payload: GrowTrackerUpdatePayload) =>
     call(() => api.put<GrowTopicTracker>(R.GROW_TRACKER_TOPIC(topicId), payload, QUIET)),
 
+  getGrammarProgress: () =>
+    call(() => api.get<GrammarProgressView>(R.GROW_GRAMMAR_PROGRESS, QUIET)),
+
+  saveGrammarProgress: (payload: Omit<GrammarProgressView, 'updatedAt'>) =>
+    call(() => api.put<GrammarProgressView>(R.GROW_GRAMMAR_PROGRESS, payload, QUIET)),
+
+  getGrowVoiceLog: (scopeKey: string) =>
+    call(() => api.get<GrowVoiceLogView>(R.GROW_VOICE_LOG(scopeKey), QUIET)),
+
+  saveGrowVoiceLog: (scopeKey: string, messages: GrowVoiceLogEntry[]) =>
+    call(() => api.put<GrowVoiceLogView>(R.GROW_VOICE_LOG(scopeKey), { messages }, QUIET)),
+
   // ── Career (CAREER tier) ───────────────────────────────────────────────
   getCareerReadiness: (jobPrefix: string) =>
     call(() => api.get<RoleReadinessProfile>(R.CAREER_READINESS, { ...QUIET, params: { jobPrefix } })),
@@ -623,6 +638,22 @@ export const learningService = {
         api.get<AdminCandidateLearningSummary[]>(R.ADMIN_PROGRESS, {
           ...QUIET,
           params: jobPrefix ? { email, jobPrefix } : { email },
+        }),
+      ),
+
+    getCandidateGrowTrackers: (email: string, planId?: number) =>
+      call(() =>
+        api.get<GrowTopicTracker[]>(R.ADMIN_GROW_TRACKER, {
+          ...QUIET,
+          params: planId != null ? { email, planId } : { email },
+        }),
+      ),
+
+    getCandidateGrammarProgress: (email: string) =>
+      call(() =>
+        api.get<GrammarProgressView>(R.ADMIN_GRAMMAR_PROGRESS, {
+          ...QUIET,
+          params: { email },
         }),
       ),
 
