@@ -3,6 +3,7 @@ import { FullPageSpinner } from '@/components/ui/Spinner';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Layout } from '@/components/layout/Layout';
 import { ExamLayout } from '@/components/layout/ExamLayout';
+import { GrowLayout } from '@/components/layout/GrowLayout';
 import { InterviewLayout } from '@/components/layout/InterviewLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { PublicOnlyRoute } from '@/components/auth/PublicOnlyRoute';
@@ -203,6 +204,18 @@ function App() {
           <Route path="summary" element={<InterviewSummaryPage />} />
         </Route>
 
+        {/* Grow route (full-width focus mode — no sidebar/navbar) */}
+        <Route
+          path="/candidate/grow"
+          element={
+            <ProtectedRoute>
+              <GrowLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<GrowPage />} />
+        </Route>
+
         {/* Candidate routes */}
         <Route
           path="/candidate"
@@ -231,7 +244,6 @@ function App() {
           <Route path="learn" element={<LearnPage />} />
           <Route path="learn/roadmap" element={<LearnPage />} />
           <Route path="learn/skills" element={<LearnPage />} />
-          <Route path="grow" element={<GrowPage />} />
           <Route path="career" element={<CareerPage />} />
           <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />
           <Route path="learn/mistakes" element={<Navigate to="/candidate/learn" replace />} />

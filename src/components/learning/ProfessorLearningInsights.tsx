@@ -35,6 +35,10 @@ interface ProfessorLearningInsightsProps {
   onSelectTopic: (topicId: string) => void;
   onStartCoaching: (topicId: string) => void;
   onAskAboutMistake: (prompt: string) => void;
+  /** Opens the insights panel expanded by default (e.g. on the Grow AI Professor dashboard). */
+  defaultExpanded?: boolean;
+  /** Initial active tab when mounted. */
+  defaultTab?: InsightTab;
 }
 
 const PRIORITY_BADGE: Record<SkillGapPriority, { label: string; variant: 'error' | 'warning' | 'info' }> = {
@@ -87,10 +91,12 @@ export function ProfessorLearningInsights({
   onSelectTopic,
   onStartCoaching,
   onAskAboutMistake,
+  defaultExpanded = false,
+  defaultTab = 'gaps',
 }: ProfessorLearningInsightsProps) {
   const navigate = useNavigate();
-  const [expanded, setExpanded] = useState(false);
-  const [activeTab, setActiveTab] = useState<InsightTab>('gaps');
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [activeTab, setActiveTab] = useState<InsightTab>(defaultTab);
 
   const gaps = useMemo<SkillGapItem[]>(() => {
     const source = report?.gaps?.length ? report.gaps : plan?.skillGaps ?? [];
