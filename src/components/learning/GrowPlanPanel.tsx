@@ -16,6 +16,7 @@ import {
   Pause,
   Play,
   Radio,
+  Search,
   Send,
   ShieldCheck,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ import {
   Square,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { ConceptStepGuide } from '@/components/learning/ConceptStepGuide';
 import { GrowFocusBriefingModal } from '@/components/learning/GrowFocusBriefingModal';
@@ -81,6 +83,55 @@ const SILENCE_AUTO_SEND_MS = 1800;
 const PAUSED_STORAGE_PREFIX = 'rightpath:grow-paused:v1:';
 const COMPLETED_STORAGE_PREFIX = 'rightpath:grow-completed:v1:';
 const GENERAL_DOUBT_KEY = '__general__';
+
+function normalizeSearchText(value: string): string {
+  return value.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function matchesTopicQuery(
+  topic: LearningTopic,
+  syllabusNumber: number,
+  query: string,
+  isDone: boolean,
+  isCurrent: boolean,
+): boolean {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return true;
+
+  const statusLabel = isDone
+    ? 'completed done'
+    : isCurrent
+      ? 'active session in progress'
+      : topic.status === 'IN_PROGRESS'
+        ? 'in progress'
+        : 'not started pending';
+
+  const haystack = normalizeSearchText(
+    [
+      topic.title ?? '',
+      topic.skillName ?? '',
+      topic.conceptSummary ?? '',
+      topic.programStage ?? '',
+      ...(Array.isArray(topic.objectives) ? topic.objectives : []),
+      statusLabel,
+    ].join(' '),
+  );
+
+  const titleAndSkill = normalizeSearchText(`${topic.title ?? ''} ${topic.skillName ?? ''}`);
+  const terms = normalizedQuery.split(' ').filter(Boolean);
+
+  return terms.every((term) => {
+    const cleanNum = term.startsWith('#') ? term.slice(1) : term;
+    if (/^\d+$/.test(cleanNum)) {
+      return (
+        String(syllabusNumber) === cleanNum ||
+        String(topic.position ?? '') === cleanNum ||
+        titleAndSkill.includes(cleanNum)
+      );
+    }
+    return haystack.includes(term);
+  });
+}
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -239,6 +290,12 @@ export function GrowPlanPanel({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [topicSearch, setTopicSearch] = useState('');
   const [conceptFilter, setConceptFilter] = useState<'all' | 'remaining' | 'done'>('all');
+
+  // Clear stale search filter when switching to a different job plan.
+  useEffect(() => {
+    setTopicSearch('');
+    setConceptFilter('all');
+  }, [plan?.id]);
   const [workspaceView, setWorkspaceView] = useState<'coach' | 'insights'>('coach');
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [briefingInfoOnly, setBriefingInfoOnly] = useState(false);
@@ -428,6 +485,31 @@ export function GrowPlanPanel({
     () => doubtsBySession[activeDoubtKey] ?? [],
     [doubtsBySession, activeDoubtKey],
   );
+
+  // Hydrate persisted unscored side doubts for the active coaching session (or pre-session).
+  useEffect(() => {
+    let cancelled = false;
+    learningService
+      .getGrowVoiceLog(activeDoubtKey)
+      .then((log) => {
+        if (cancelled || !log.messages?.length) return;
+        const hydrated: DoubtEntry[] = log.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          createdAt: m.createdAt ?? new Date().toISOString(),
+        }));
+        setDoubtsBySession((prev) =>
+          (prev[activeDoubtKey]?.length ?? 0) > hydrated.length
+            ? prev
+            : { ...prev, [activeDoubtKey]: hydrated },
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDoubtKey]);
 
   // Unified chronological live transcript (coaching turns + unscored side doubts)
   const transcriptItems = useMemo<TranscriptItem[]>(() => {
@@ -632,10 +714,21 @@ export function GrowPlanPanel({
         content: text,
         createdAt: new Date().toISOString(),
       };
-      setDoubtsBySession((prev) => ({
-        ...prev,
-        [targetKey]: [...(prev[targetKey] ?? []), userEntry],
-      }));
+      setDoubtsBySession((prev) => {
+        const nextList = [...(prev[targetKey] ?? []), userEntry];
+        void learningService
+          .saveGrowVoiceLog(
+            targetKey,
+            nextList.slice(-120).map((m) => ({
+              id: m.id,
+              role: m.role,
+              content: m.content,
+              createdAt: m.createdAt,
+            })),
+          )
+          .catch(() => undefined);
+        return { ...prev, [targetKey]: nextList };
+      });
 
       // Provide recent conversation context so Prof. Aria answers the doubt in context
       const historyContext: SpeakTurn[] = [
@@ -663,10 +756,21 @@ export function GrowPlanPanel({
             content: replyText,
             createdAt: new Date().toISOString(),
           };
-          setDoubtsBySession((prev) => ({
-            ...prev,
-            [targetKey]: [...(prev[targetKey] ?? []), profEntry],
-          }));
+          setDoubtsBySession((prev) => {
+            const nextList = [...(prev[targetKey] ?? []), profEntry];
+            void learningService
+              .saveGrowVoiceLog(
+                targetKey,
+                nextList.slice(-120).map((m) => ({
+                  id: m.id,
+                  role: m.role,
+                  content: m.content,
+                  createdAt: m.createdAt,
+                })),
+              )
+              .catch(() => undefined);
+            return { ...prev, [targetKey]: nextList };
+          });
           // Preloaded OpenAI MP3 works cleanly when English is chosen; otherwise use matching browser TTS lang
           const preloaded = selectedLanguage.code.startsWith('en') ? res.audioBase64 : null;
           void speakProfessorText(replyText, preloaded);
@@ -1116,23 +1220,43 @@ export function GrowPlanPanel({
     void submitDoubtText(prompt);
   };
 
-  const filteredTopics = useMemo(() => {
+  const topicNumberById = useMemo(() => {
+    const map = new Map<string, number>();
+    (plan?.topics ?? []).forEach((t, idx) => {
+      map.set(t.id, idx + 1);
+    });
+    return map;
+  }, [plan]);
+
+  const allSearchMatches = useMemo(() => {
     const all = plan?.topics ?? [];
-    const byStatus =
-      conceptFilter === 'remaining'
-        ? all.filter((t) => !isGrowTopicCompleted(t))
-        : conceptFilter === 'done'
-          ? all.filter((t) => isGrowTopicCompleted(t))
-          : all;
-    const q = topicSearch.trim().toLowerCase();
-    if (!q) return byStatus;
-    return byStatus.filter(
-      (t) =>
-        t.title.toLowerCase().includes(q) ||
-        t.skillName.toLowerCase().includes(q) ||
-        (t.conceptSummary ?? '').toLowerCase().includes(q),
+    if (!topicSearch.trim()) return all;
+    return all.filter((t, idx) =>
+      matchesTopicQuery(
+        t,
+        idx + 1,
+        topicSearch,
+        isGrowTopicCompleted(t),
+        session?.topicId === t.id && session.status === 'ACTIVE',
+      ),
     );
-  }, [plan, topicSearch, conceptFilter, isGrowTopicCompleted]);
+  }, [plan, topicSearch, isGrowTopicCompleted, session?.topicId, session?.status]);
+
+  const filteredTopics = useMemo(() => {
+    if (conceptFilter === 'remaining') {
+      return allSearchMatches.filter((t) => !isGrowTopicCompleted(t));
+    }
+    if (conceptFilter === 'done') {
+      return allSearchMatches.filter((t) => isGrowTopicCompleted(t));
+    }
+    return allSearchMatches;
+  }, [allSearchMatches, conceptFilter, isGrowTopicCompleted]);
+
+  const searchTabCounts = useMemo(() => {
+    const all = allSearchMatches.length;
+    const done = allSearchMatches.filter((t) => isGrowTopicCompleted(t)).length;
+    return { all, remaining: all - done, done };
+  }, [allSearchMatches, isGrowTopicCompleted]);
 
   const isBusy = submittingTurn || askingDoubt || startingSession;
 
@@ -1538,37 +1662,89 @@ export function GrowPlanPanel({
               </div>
 
               {plan && plan.topics.length > 0 && (
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <input
-                    type="text"
-                    value={topicSearch}
-                    onChange={(e) => setTopicSearch(e.target.value)}
-                    placeholder="Search topics or skills..."
-                    aria-label="Filter concepts"
-                    className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs text-[var(--text)] placeholder:text-[var(--textTertiary)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
-                  />
-                  <div className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
-                    {(
-                      [
-                        { key: 'all', label: `All (${plan.topics.length})` },
-                        { key: 'remaining', label: `Left (${plan.topics.length - growCompletedCount})` },
-                        { key: 'done', label: `Done (${growCompletedCount})` },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        onClick={() => setConceptFilter(tab.key)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                          conceptFilter === tab.key
-                            ? 'bg-[var(--primary)] text-white shadow-sm'
-                            : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
+                <div className="space-y-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="relative flex-1">
+                      <Search
+                        className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--textTertiary)]"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        role="searchbox"
+                        value={topicSearch}
+                        onChange={(e) => setTopicSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape' && topicSearch) {
+                            e.preventDefault();
+                            setTopicSearch('');
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                          }
+                        }}
+                        placeholder="Search topics, skills, or #number..."
+                        aria-label="Search topics or skills"
+                        autoComplete="off"
+                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] py-2 pl-9 pr-8 text-xs text-[var(--text)] placeholder:text-[var(--textTertiary)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
+                      />
+                      {topicSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setTopicSearch('')}
+                          aria-label="Clear search"
+                          className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-[var(--textTertiary)] transition hover:bg-[var(--background)] hover:text-[var(--text)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+                      {(
+                        [
+                          {
+                            key: 'all',
+                            label: `All (${topicSearch.trim() ? searchTabCounts.all : plan.topics.length})`,
+                          },
+                          {
+                            key: 'remaining',
+                            label: `Left (${topicSearch.trim() ? searchTabCounts.remaining : plan.topics.length - growCompletedCount})`,
+                          },
+                          {
+                            key: 'done',
+                            label: `Done (${topicSearch.trim() ? searchTabCounts.done : growCompletedCount})`,
+                          },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setConceptFilter(tab.key)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                            conceptFilter === tab.key
+                              ? 'bg-[var(--primary)] text-white shadow-sm'
+                              : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  {topicSearch.trim() && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[var(--textSecondary)]">
+                      <span>
+                        Showing <strong className="text-[var(--text)]">{filteredTopics.length}</strong> of{' '}
+                        {plan.topics.length} topics for “{topicSearch.trim()}”
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTopicSearch('')}
+                        className="font-semibold text-[var(--primary)] hover:underline"
+                      >
+                        Clear search
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </CardHeader>
@@ -1601,7 +1777,11 @@ export function GrowPlanPanel({
                                     : 'bg-[var(--background)] text-[var(--textSecondary)]'
                               }`}
                             >
-                              {isDone ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
+                              {isDone ? (
+                                <CheckCircle2 className="h-4 w-4" />
+                              ) : (
+                                topicNumberById.get(topic.id) ?? index + 1
+                              )}
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
@@ -1668,11 +1848,35 @@ export function GrowPlanPanel({
                       );
                     })
                   ) : (
-                    <p className="py-10 text-center text-xs text-[var(--textSecondary)]">
-                      {topicSearch.trim()
-                        ? `No topics match “${topicSearch}”.`
-                        : 'No topics in this filter yet.'}
-                    </p>
+                    <div className="space-y-2.5 py-10 text-center text-xs text-[var(--textSecondary)]">
+                      <p>
+                        {topicSearch.trim()
+                          ? conceptFilter !== 'all' && allSearchMatches.length > 0
+                            ? `No matching topics in this tab — ${allSearchMatches.length} match${allSearchMatches.length === 1 ? '' : 'es'} found in All.`
+                            : `No topics match “${topicSearch.trim()}”.`
+                          : 'No topics in this filter yet.'}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {conceptFilter !== 'all' && allSearchMatches.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setConceptFilter('all')}
+                            className="rounded-lg bg-[var(--primary)] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:opacity-90"
+                          >
+                            Show {allSearchMatches.length} in All
+                          </button>
+                        )}
+                        {topicSearch.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setTopicSearch('')}
+                            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text)] transition hover:border-[var(--primary)]/50"
+                          >
+                            Clear search
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )
                 ) : (
                   <p className="py-10 text-center text-sm text-[var(--textSecondary)]">
@@ -1805,22 +2009,57 @@ export function GrowPlanPanel({
                 </div>
               )}
               {plan && plan.topics.length > 3 && (
-                <input
-                  type="text"
-                  value={topicSearch}
-                  onChange={(e) => setTopicSearch(e.target.value)}
-                  placeholder="Filter topics or skills..."
-                  aria-label="Filter concepts"
-                  className="mt-2.5 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--textTertiary)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
-                />
+                <div className="relative mt-2.5">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--textTertiary)]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    role="searchbox"
+                    value={topicSearch}
+                    onChange={(e) => setTopicSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && topicSearch) {
+                        e.preventDefault();
+                        setTopicSearch('');
+                      } else if (e.key === 'Enter') {
+                        e.preventDefault();
+                      }
+                    }}
+                    placeholder="Filter topics, skills, or #number..."
+                    aria-label="Filter concepts"
+                    autoComplete="off"
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-1.5 pl-8 pr-7 text-xs text-[var(--text)] placeholder:text-[var(--textTertiary)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
+                  />
+                  {topicSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setTopicSearch('')}
+                      aria-label="Clear filter"
+                      className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-[var(--textTertiary)] transition hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
               )}
               {plan && plan.topics.length > 0 && (
                 <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-[var(--background)] p-1">
                   {(
                     [
-                      { key: 'all', label: `All (${plan.topics.length})` },
-                      { key: 'remaining', label: `Left (${plan.topics.length - growCompletedCount})` },
-                      { key: 'done', label: `Done (${growCompletedCount})` },
+                      {
+                        key: 'all',
+                        label: `All (${topicSearch.trim() ? searchTabCounts.all : plan.topics.length})`,
+                      },
+                      {
+                        key: 'remaining',
+                        label: `Left (${topicSearch.trim() ? searchTabCounts.remaining : plan.topics.length - growCompletedCount})`,
+                      },
+                      {
+                        key: 'done',
+                        label: `Done (${topicSearch.trim() ? searchTabCounts.done : growCompletedCount})`,
+                      },
                     ] as const
                   ).map((tab) => (
                     <button
@@ -1879,7 +2118,7 @@ export function GrowPlanPanel({
                           <div className="flex items-start justify-between gap-2">
                             <span className="min-w-0 line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--text)]">
                               <span className="mr-1 text-[11px] font-medium tabular-nums text-[var(--textTertiary)]">
-                                {index + 1}.
+                                {topicNumberById.get(topic.id) ?? index + 1}.
                               </span>
                               {topic.title}
                             </span>
@@ -1919,11 +2158,35 @@ export function GrowPlanPanel({
                       );
                     })
                   ) : (
-                    <p className="py-6 text-center text-xs text-[var(--textSecondary)]">
-                      {topicSearch.trim()
-                        ? `No topics match “${topicSearch}”.`
-                        : 'No topics in this filter yet.'}
-                    </p>
+                    <div className="space-y-2 py-6 text-center text-xs text-[var(--textSecondary)]">
+                      <p>
+                        {topicSearch.trim()
+                          ? conceptFilter !== 'all' && allSearchMatches.length > 0
+                            ? `${allSearchMatches.length} match${allSearchMatches.length === 1 ? '' : 'es'} in All.`
+                            : `No topics match “${topicSearch.trim()}”.`
+                          : 'No topics in this filter yet.'}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {conceptFilter !== 'all' && allSearchMatches.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setConceptFilter('all')}
+                            className="rounded-lg bg-[var(--primary)] px-2.5 py-1 text-[11px] font-semibold text-white"
+                          >
+                            Show in All
+                          </button>
+                        )}
+                        {topicSearch.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setTopicSearch('')}
+                            className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text)]"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )
                 ) : (
                   <p className="text-sm text-[var(--textSecondary)]">

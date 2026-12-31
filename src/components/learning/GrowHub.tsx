@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { ArrowRight, BookOpen, MessageCircle, Mic, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, MessageCircle, Mic, Sparkles, TrendingUp, Users } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import type { LearningDashboard } from '@/types/learning.types';
 
-export type GrowHubSection = 'professor' | 'speak' | 'communication' | 'grammar' | 'mentor';
+export type GrowHubSection = 'professor' | 'speak' | 'communication' | 'grammar' | 'readiness' | 'mentor';
 
 /**
  * Clean landing hub shared by Grow and Career — mirrors LearnHub's calm layout.
@@ -160,13 +160,22 @@ export function GrowHub({
             onClick={() => onOpenSection('grammar')}
           />
           {isCareer && (
-            <HubCard
-              icon={<Users size={22} />}
-              title="Connect With Mentor"
-              text="Request 1-on-1 guidance with your preferred mode, language, and purpose."
-              action="Connect now"
-              onClick={() => onOpenSection('mentor')}
-            />
+            <>
+              <HubCard
+                icon={<TrendingUp size={22} />}
+                title="Readiness & Reassessment"
+                text="Track your readiness score, explore matching career paths, and take skill reassessments."
+                action="View readiness"
+                onClick={() => onOpenSection('readiness')}
+              />
+              <HubCard
+                icon={<Users size={22} />}
+                title="Connect With Mentor"
+                text="Request 1-on-1 guidance with your preferred mode, language, and purpose."
+                action="Connect now"
+                onClick={() => onOpenSection('mentor')}
+              />
+            </>
           )}
         </div>
       </section>

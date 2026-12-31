@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -136,13 +136,17 @@ export function CommunicationPage({ embedded = false }: { embedded?: boolean }) 
   const tab = TABS.find((t) => t.key === tabKey)!;
   const { data: home, error, reload } = useCachedLoad('comm:home', learningService.communication.getHome);
 
-  // Inside Learn the section stays in the address, so tabs and exercises keep the Communication section open.
-  const base: Record<string, string> = embedded ? { section: 'communication' } : {};
+  // Preserve jobPrefix (and section when embedded) across Communication tabs so
+  // returning to AI Professor or Career keeps the selected job intact.
+  const currentJobPrefix = params.get('jobPrefix');
+  const base: Record<string, string> = {};
+  if (embedded) base.section = 'communication';
+  if (currentJobPrefix) base.jobPrefix = currentJobPrefix;
   const openTab = (key: TabKey) => setParams(key === 'progress' ? base : { ...base, tab: key });
   const openAttempt = (id: string, key: TabKey = tabKey) => setParams({ ...base, tab: key, attempt: id });
 
   return (
-    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-6xl space-y-6 p-4 sm:p-6'}>
+    <div className={embedded ? 'mx-auto w-full max-w-[1360px] space-y-5 pb-24' : 'mx-auto max-w-6xl space-y-6 p-4 pb-24 sm:p-6'}>
       {(!embedded || attemptId || tabKey !== 'progress') && (
         <BackBar
           label={attemptId ? `Back to ${tab.label}` : embedded ? 'Back to Communication' : 'Back to Learning'}
@@ -265,7 +269,9 @@ export function CommunicationPage({ embedded = false }: { embedded?: boolean }) 
           <ProgressTab
             home={home}
             onOpenTab={openTab}
-            onOpenGrammar={() => setParams(embedded ? { section: 'grammar' } : { section: 'grammar' })}
+            onOpenGrammar={() =>
+              setParams(currentJobPrefix ? { section: 'grammar', jobPrefix: currentJobPrefix } : { section: 'grammar' })
+            }
             onOpenAttempt={(a) => openAttempt(a.id, SKILL_TAB[a.skill] ?? 'progress')}
           />
         ) : tabKey === 'speaking' ? (
@@ -339,7 +345,32 @@ function ProgressTab({
   onOpenGrammar: () => void;
   onOpenAttempt: (a: CommAttemptSummary) => void;
 }) {
-  const local = readLocalCounts();
+  const localBase = readLocalCounts();
+  const [dbGrammar, setDbGrammar] = useState<{ mastered: number; points: number } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    learningService
+      .getGrammarProgress()
+      .then((g) => {
+        if (!cancelled) {
+          setDbGrammar({
+            mastered: g.masteredTopicIds?.length ?? 0,
+            points: g.points ?? 0,
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const local = {
+    ...localBase,
+    grammarMastered: dbGrammar ? dbGrammar.mastered : localBase.grammarMastered,
+    grammarPoints: dbGrammar ? dbGrammar.points : localBase.grammarPoints,
+  };
   const focusTab =
     TABS.find((t) => t.key === SKILL_TAB[home.focusSkill]) ?? TABS.find((t) => t.key === 'speaking')!;
   const focusIsHidden = HIDDEN_SKILLS.has(home.focusSkill);

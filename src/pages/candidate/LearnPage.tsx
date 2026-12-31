@@ -12,6 +12,7 @@ import {
   Mic,
   RefreshCw,
   Sparkles,
+  TrendingUp,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ import type { SubjectView } from '@/types/practice.types';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
 import { GrowPlanPanel } from '@/components/learning/GrowPlanPanel';
 import { SpeakWithAIPanel } from '@/components/learning/SpeakWithAIPanel';
+import { CareerReadinessPanel } from '@/components/learning/CareerReadinessPanel';
 import { ConnectMentorPanel } from '@/components/learning/ConnectMentorPanel';
 import { prefetchCached, useCachedLoad } from '@/hooks/useCachedLoad';
 import { LearningServiceError, learningService } from '@/services/learning.service';
@@ -391,9 +393,11 @@ export function LearnPage({ initialPlan = 'learn' }: { initialPlan?: LearningMod
                 ? 'communication'
                 : searchParams.get('section') === 'grammar'
                   ? 'grammar'
-                  : module === 'career' && searchParams.get('section') === 'mentor'
-                    ? 'mentor'
-                    : 'professor'
+                  : module === 'career' && searchParams.get('section') === 'readiness'
+                    ? 'readiness'
+                    : module === 'career' && searchParams.get('section') === 'mentor'
+                      ? 'mentor'
+                      : 'professor'
           }
           onGrowSection={(section) => {
             const next = new URLSearchParams();
@@ -595,6 +599,12 @@ function PlanModule({
         <CommunicationPage embedded />
       ) : growSection === 'grammar' ? (
         <GrammarPanel />
+      ) : module === 'career' && growSection === 'readiness' ? (
+        <CareerReadinessPanel
+          jobPrefix={jobPrefix}
+          jobTitle={jobs.find((j) => j.jobPrefix === jobPrefix)?.jobTitle}
+          onGoToGrow={() => onGrowSection('professor')}
+        />
       ) : module === 'career' && growSection === 'mentor' ? (
         <ConnectMentorPanel
           jobPrefix={jobPrefix}
@@ -616,7 +626,7 @@ function PlanModule({
   );
 }
 
-type GrowSection = 'professor' | 'speak' | 'communication' | 'grammar' | 'mentor';
+type GrowSection = 'professor' | 'speak' | 'communication' | 'grammar' | 'readiness' | 'mentor';
 
 /** Grow and Career sections: AI Professor (needs released results), Communication skills, Grammar, plus Connect With Mentor on Career. */
 function GrowTabs({
@@ -658,6 +668,12 @@ function GrowTabs({
     },
     ...(showMentorButton
       ? [
+          {
+            key: 'readiness' as GrowSection,
+            label: 'Readiness & Reassessment',
+            hint: 'Readiness score, role paths & reassessment quiz',
+            icon: <TrendingUp size={15} />,
+          },
           {
             key: 'mentor' as GrowSection,
             label: 'Connect With Mentor',

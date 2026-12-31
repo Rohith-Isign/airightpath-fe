@@ -222,6 +222,44 @@ export function SpeakWithAIPanel() {
     setPreferredLang(selectedLangCode);
   }, [selectedLangCode, setPreferredLang]);
 
+  // Hydrate persisted Speak with AI voice conversation from the database.
+  useEffect(() => {
+    let cancelled = false;
+    learningService
+      .getGrowVoiceLog('speak')
+      .then((log) => {
+        if (cancelled || !log.messages?.length) return;
+        const hydrated: ChatMessage[] = log.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          createdAt: m.createdAt ?? new Date().toISOString(),
+        }));
+        setMessages(hydrated);
+        historyRef.current = hydrated.slice(-10).map((m) => ({ role: m.role, content: m.content }));
+        const lastProf = [...hydrated].reverse().find((m) => m.role === 'professor');
+        if (lastProf) setLastReply({ text: lastProf.content });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const persistMessages = useCallback((next: ChatMessage[]) => {
+    void learningService
+      .saveGrowVoiceLog(
+        'speak',
+        next.slice(-120).map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          createdAt: m.createdAt,
+        })),
+      )
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if (showTranscript) {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -501,7 +539,11 @@ export function SpeakWithAIPanel() {
         content: clean,
         createdAt: nowIso,
       };
-      setMessages((prev) => [...prev, userMsg]);
+      setMessages((prev) => {
+        const next = [...prev, userMsg];
+        persistMessages(next);
+        return next;
+      });
       setProcessingLabel('Thinking...');
       isThinkingRef.current = true;
 
@@ -525,7 +567,11 @@ export function SpeakWithAIPanel() {
           content: reply,
           createdAt: new Date().toISOString(),
         };
-        setMessages((prev) => [...prev, aiMsg]);
+        setMessages((prev) => {
+          const next = [...prev, aiMsg];
+          persistMessages(next);
+          return next;
+        });
         setLastReply({ text: reply, audioBase64: res.audioBase64 });
 
         // CRITICAL: Clear thinking state BEFORE starting voice playback so the UI
@@ -554,7 +600,7 @@ export function SpeakWithAIPanel() {
         }
       }
     },
-    [clearAutoListenTimer, scheduleAutoListen, showToast, speakText],
+    [clearAutoListenTimer, persistMessages, scheduleAutoListen, showToast, speakText],
   );
 
   const startWhisperFallbackRecording = useCallback(
@@ -930,7 +976,11 @@ export function SpeakWithAIPanel() {
           content: GREETING_TEXT,
           createdAt: new Date().toISOString(),
         };
-        setMessages([greetingMsg]);
+        setMessages((prev) => {
+          const next = [...prev, greetingMsg];
+          persistMessages(next);
+          return next;
+        });
         setLastReply({ text: GREETING_TEXT });
         pendingAutoListenRef.current = micGranted && handsFreeRef.current;
         const played = await speakText(GREETING_TEXT);
@@ -953,9 +1003,13 @@ export function SpeakWithAIPanel() {
     sendingRef.current = false;
     setLiveTranscript('');
     setTypedInput('');
-    setLastReply(null);
+  };
+
+  const handleClearTranscript = () => {
     setMessages([]);
+    setLastReply(null);
     historyRef.current = [];
+    void learningService.saveGrowVoiceLog('speak', []).catch(() => undefined);
   };
 
   const handleSendTyped = async () => {
@@ -978,7 +1032,7 @@ export function SpeakWithAIPanel() {
       : 0;
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] space-y-3">
+    <div className="mx-auto w-full max-w-[1360px] space-y-3 pb-24">
       {/* Compact Voice Studio Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 px-4 py-2 shadow-sm backdrop-blur">
         <div className="flex flex-wrap items-center gap-2">
@@ -1074,13 +1128,13 @@ export function SpeakWithAIPanel() {
       {/* Main Split: Live Two-Way Voice Stage + Conversation Transcript */}
       <div className={`grid gap-4 ${showTranscript ? 'lg:grid-cols-12' : 'grid-cols-1'}`}>
         <section
-          className={`flex flex-col items-center justify-between gap-4 rounded-3xl border border-[var(--primary)]/20 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.09),transparent_62%)] p-5 shadow-sm sm:p-6 ${
+          className={`flex flex-col items-center justify-between gap-3 rounded-3xl border border-[var(--primary)]/20 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.09),transparent_62%)] p-4 shadow-sm sm:p-5 ${
             showTranscript ? 'lg:col-span-7' : ''
           }`}
         >
-          <div className="flex w-full max-w-[430px] flex-col items-center">
+          <div className="flex w-full max-w-[360px] flex-col items-center">
             <AIAvatar
-              size="lg"
+              size="md"
               layout="stacked"
               interviewerName="Prof. Aria"
               roundLabel={`Speak with AI · ${selectedLanguage.backendName}`}
@@ -1246,15 +1300,26 @@ export function SpeakWithAIPanel() {
 
         {/* Live Two-Way Conversation Transcript */}
         {showTranscript && (
-          <aside className="flex h-[calc(100vh-200px)] min-h-[420px] max-h-[600px] flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-sm lg:col-span-5">
+          <aside className="flex h-[min(520px,calc(100vh-220px))] min-h-[380px] flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-sm lg:col-span-5">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--background)]/70 px-5 py-3">
               <div className="flex items-center gap-2">
                 <MessageSquare className="h-4 w-4 text-[var(--primary)]" />
                 <h3 className="text-sm font-bold text-[var(--text)]">Live Conversation</h3>
               </div>
-              <span className="text-[11px] font-medium text-[var(--textSecondary)]">
-                {messages.length} {messages.length === 1 ? 'message' : 'messages'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium text-[var(--textSecondary)]">
+                  {messages.length} {messages.length === 1 ? 'message' : 'messages'}
+                </span>
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearTranscript}
+                    className="rounded-md border border-[var(--border)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--textSecondary)] transition hover:border-red-300 hover:text-[var(--error)]"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="scrollbar-thin flex-1 space-y-3 overflow-y-auto p-4">

@@ -18,7 +18,10 @@ export function GrowLayout() {
   const [searchParams] = useSearchParams();
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const section = searchParams.get('section');
-  const inSession = Boolean(section && section !== 'professor');
+  // Keep the consistent standard Layout (with sidebar) across Grow Hub, AI Professor,
+  // Speak with AI, Communication Skills, and Grammar. Immersive Full-Screen coaching
+  // sessions portal directly to document.body at z-[60].
+  const inSession = Boolean(section && !['professor', 'speak', 'communication', 'grammar'].includes(section));
 
   useEffect(() => {
     const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
