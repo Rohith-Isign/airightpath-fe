@@ -281,6 +281,8 @@ export const ENDPOINTS = {
     GROW_SPEAK_TRANSCRIBE_CHUNK: "/api/learning/grow/speak-professor/transcribe-chunk",
     GROW_SPEAK_ASK: "/api/learning/grow/speak-professor/ask",
     GROW_TTS: "/api/learning/grow/tts",
+    GROW_TRACKER: "/api/learning/grow/tracker",
+    GROW_TRACKER_TOPIC: (topicId: string) => `/api/learning/grow/tracker/${seg(topicId)}`,
     CAREER_READINESS: "/api/learning/career/readiness",
     CAREER_REASSESSMENT_GENERATE: "/api/learning/career/reassessment/generate",
     CAREER_REASSESSMENT_SUBMIT: "/api/learning/career/reassessment/submit",
@@ -293,6 +295,7 @@ export const ENDPOINTS = {
     ADMIN_CODING_TESTS: '/api/learning/admin/coding-tests',
     ADMIN_CODING_TEST: (id: string) => `/api/learning/admin/coding-tests/${seg(id)}`,
     ADMIN_PROGRESS: "/api/learning/admin/progress",
+    ADMIN_GROW_TRACKER: "/api/learning/admin/grow-tracker",
     /** What a candidate did, for their profile in User Management; with an id, one entry in full. */
     ADMIN_RECORD: (part: 'practice' | 'interviews' | 'communication' | 'answers' | 'notes' | 'chats', id?: string) =>
       `/api/learning/admin/record/${part}${id ? `/${seg(id)}` : ''}`,

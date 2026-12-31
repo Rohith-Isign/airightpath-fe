@@ -17,14 +17,16 @@ import {
   Play,
   Radio,
   Send,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { AIAvatar } from '@/components/interview/AIAvatar';
 import { ConceptStepGuide } from '@/components/learning/ConceptStepGuide';
+import { GrowFocusBriefingModal } from '@/components/learning/GrowFocusBriefingModal';
+import { GrowImmersiveStage } from '@/components/learning/GrowImmersiveStage';
 import { ProfessorLearningInsights } from '@/components/learning/ProfessorLearningInsights';
 import { RichText } from '@/components/learning/RichText';
 import { Badge } from '@/components/ui/Badge';
@@ -34,11 +36,13 @@ import { useToast } from '@/components/ui/Toast';
 import { useAudioPlayback } from '@/hooks/useAudioPlayback';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import type {
+  GrowTopicTracker,
   LearningPlan,
   LearningTopic,
   ProfessorSession,
   SkillGapReport,
   SpeakTurn,
+  TopicProgressStatus,
   UnderstandingLevel,
 } from '@/types/learning.types';
 
@@ -75,6 +79,7 @@ const DIFFICULTY_OPTIONS: { value: DifficultyMode; label: string }[] = [
 
 const SILENCE_AUTO_SEND_MS = 1800;
 const PAUSED_STORAGE_PREFIX = 'rightpath:grow-paused:v1:';
+const COMPLETED_STORAGE_PREFIX = 'rightpath:grow-completed:v1:';
 const GENERAL_DOUBT_KEY = '__general__';
 
 interface SpeechRecognitionAlternativeLike {
@@ -110,7 +115,7 @@ interface DoubtEntry {
   createdAt: string;
 }
 
-interface TranscriptItem {
+export interface TranscriptItem {
   id: string;
   kind: 'coaching' | 'doubt';
   role: 'candidate' | 'professor';
@@ -125,6 +130,10 @@ interface GrowPlanPanelProps {
   report?: SkillGapReport | null;
   headerRight?: React.ReactNode;
   onSwitchToCareer?: () => void;
+  /** Enables the full-width Grow focus briefing modal & gentle attention reminder. */
+  focusMode?: boolean;
+  /** Propagates topic status/test-score updates (e.g. passing a Topic Test in Full Screen). */
+  onTopicStatusChange?: (id: string, status: TopicProgressStatus, testScore?: number) => void;
 }
 
 const readPausedFlag = (sessionId: string | null): boolean => {
@@ -168,7 +177,14 @@ const formatTime = (iso?: string | null) => {
  * - Live conversation transcript (real-time interim captions, unified coaching + doubt log, copy & download).
  * - Pause and resume sessions (freezes audio, mic, and Live Voice loop; persisted per session).
  */
-export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: GrowPlanPanelProps) {
+export function GrowPlanPanel({
+  plan,
+  report,
+  headerRight,
+  onSwitchToCareer,
+  focusMode = false,
+  onTopicStatusChange,
+}: GrowPlanPanelProps) {
   const { showToast } = useToast();
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(
     () => plan?.topics[0]?.id ?? null,
@@ -222,6 +238,162 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [topicSearch, setTopicSearch] = useState('');
+  const [conceptFilter, setConceptFilter] = useState<'all' | 'remaining' | 'done'>('all');
+  const [workspaceView, setWorkspaceView] = useState<'coach' | 'insights'>('coach');
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [briefingInfoOnly, setBriefingInfoOnly] = useState(false);
+  const [focusReminder, setFocusReminder] = useState<string | null>(null);
+  const [pendingStartAction, setPendingStartAction] = useState<{
+    title: string;
+    run: () => void;
+  } | null>(null);
+  const [browserFullscreen, setBrowserFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  const [manualImmersive, setManualImmersive] = useState(false);
+
+  // Keep immersive avatar + right tracker synced with browser Full Screen (including Esc exit).
+  useEffect(() => {
+    if (!focusMode) return undefined;
+    const sync = () => {
+      const active = Boolean(document.fullscreenElement);
+      setBrowserFullscreen(active);
+      if (!active) setManualImmersive(false);
+    };
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, [focusMode]);
+
+  const [manualCompletedIds, setManualCompletedIds] = useState<string[]>([]);
+  const [trackersByTopic, setTrackersByTopic] = useState<Record<string, GrowTopicTracker>>({});
+  const [trackersLoaded, setTrackersLoaded] = useState(false);
+
+  // Hydrate Grow tracker progress (objectives, tasks, pause state, subtask completion)
+  // from the database, falling back gracefully to localStorage if offline.
+  useEffect(() => {
+    const key = `${COMPLETED_STORAGE_PREFIX}${plan?.id ?? 'default'}`;
+    let localIds: string[] = [];
+    try {
+      const raw = window.localStorage.getItem(key);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      localIds = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      localIds = [];
+    }
+    setManualCompletedIds(localIds);
+
+    let cancelled = false;
+    setTrackersLoaded(false);
+    learningService
+      .getGrowTrackers(plan?.id)
+      .then((rows) => {
+        if (cancelled) return;
+        const map: Record<string, GrowTopicTracker> = {};
+        const dbDone: string[] = [];
+        for (const row of rows) {
+          map[row.topicId] = row;
+          if (row.allTasksDone) dbDone.push(row.topicId);
+        }
+        setTrackersByTopic(map);
+        setManualCompletedIds(dbDone);
+        try {
+          window.localStorage.setItem(key, JSON.stringify(dbDone));
+        } catch {
+          // ignore storage errors
+        }
+      })
+      .catch(() => {
+        // Keep localStorage fallback when API is unreachable
+      })
+      .finally(() => {
+        if (!cancelled) setTrackersLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [plan?.id]);
+
+  const handleTrackerSaved = useCallback((saved: GrowTopicTracker) => {
+    setTrackersByTopic((prev) => ({ ...prev, [saved.topicId]: saved }));
+  }, []);
+
+  const persistPaused = useCallback(
+    (sess: ProfessorSession, paused: boolean) => {
+      writePausedFlag(sess.sessionId, paused);
+      setTrackersByTopic((prev) => {
+        const current = prev[sess.topicId];
+        return {
+          ...prev,
+          [sess.topicId]: {
+            topicId: sess.topicId,
+            planId: current?.planId ?? plan?.id ?? null,
+            checkedObjectives: current?.checkedObjectives ?? [],
+            completedSteps: current?.completedSteps ?? [],
+            personalTasks: current?.personalTasks ?? [],
+            allTasksDone: current?.allTasksDone ?? false,
+            sessionPaused: paused,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+      });
+      void learningService
+        .saveGrowTracker(sess.topicId, { sessionPaused: paused })
+        .then((saved) => handleTrackerSaved(saved))
+        .catch(() => undefined);
+    },
+    [plan?.id, handleTrackerSaved],
+  );
+
+  const syncTopicCompleted = useCallback(
+    (topicId: string, done: boolean) => {
+      const key = `${COMPLETED_STORAGE_PREFIX}${plan?.id ?? 'default'}`;
+      setManualCompletedIds((prev) => {
+        const exists = prev.includes(topicId);
+        if (done === exists) return prev;
+        const next = done ? [...prev, topicId] : prev.filter((id) => id !== topicId);
+        try {
+          window.localStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+      void learningService
+        .saveGrowTracker(topicId, { allTasksDone: done })
+        .then((saved) => handleTrackerSaved(saved))
+        .catch(() => undefined);
+    },
+    [plan?.id, handleTrackerSaved],
+  );
+
+  // Strict completion rule across Grow Concepts list and Full Screen tracker:
+  // Done ONLY when Learn topic test passed OR every related step & task was completed.
+  const isGrowTopicCompleted = useCallback(
+    (topic: LearningTopic) =>
+      topic.status === 'COMPLETED' || manualCompletedIds.includes(topic.id),
+    [manualCompletedIds],
+  );
+
+  const growCompletedCount = useMemo(
+    () => (plan?.topics ?? []).filter((t) => isGrowTopicCompleted(t)).length,
+    [plan?.topics, isGrowTopicCompleted],
+  );
+  const growPercentComplete = useMemo(() => {
+    const total = plan?.topics.length ?? 0;
+    return total > 0 ? Math.round((growCompletedCount * 100) / total) : 0;
+  }, [plan?.topics, growCompletedCount]);
+
+  const immersiveActive = focusMode && (browserFullscreen || manualImmersive);
+
+  const handleExitImmersive = async () => {
+    setManualImmersive(false);
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // Ignore exit errors cleanly.
+      }
+    }
+  };
 
   // Latest refs for callbacks triggered inside async speech events
   const sessionRef = useRef(session);
@@ -697,7 +869,7 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
     if (isPaused) {
       setIsPaused(false);
       isPausedRef.current = false;
-      writePausedFlag(session.sessionId, false);
+      persistPaused(session, false);
       showToast('Session resumed. Ready to continue!', 'success');
       if (liveVoiceMode && voiceEnabled) {
         startListening('answer');
@@ -707,7 +879,7 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
       stopListening();
       setIsPaused(true);
       isPausedRef.current = true;
-      writePausedFlag(session.sessionId, true);
+      persistPaused(session, true);
       showToast('Session paused. You can resume anytime or still ask a doubt.', 'info');
     }
   };
@@ -718,20 +890,32 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
       stopListening();
       showToast('Live Voice Mode turned off.', 'info');
     } else {
-      setLiveVoiceMode(true);
-      setVoiceEnabled(true);
-      if (isPaused && session?.status === 'ACTIVE') {
-        setIsPaused(false);
-        isPausedRef.current = false;
-        writePausedFlag(session.sessionId, false);
+      const enableLive = () => {
+        setLiveVoiceMode(true);
+        setVoiceEnabled(true);
+        if (isPaused && session?.status === 'ACTIVE') {
+          setIsPaused(false);
+          isPausedRef.current = false;
+          persistPaused(session, false);
+        }
+        showToast(
+          'Live Voice Mode ON — speak naturally, pause to send, or interrupt Prof. Aria anytime.',
+          'success',
+        );
+        if (!isSpeaking) {
+          startListening(session?.status === 'ACTIVE' ? 'answer' : 'doubt');
+        }
+      };
+      if (focusMode && (!session || session.status !== 'ACTIVE')) {
+        setBriefingInfoOnly(false);
+        setPendingStartAction({
+          title: selectedTopic ? `${selectedTopic.title} (Live Voice)` : 'Live Voice Coaching',
+          run: enableLive,
+        });
+        setBriefingOpen(true);
+        return;
       }
-      showToast(
-        'Live Voice Mode ON — speak naturally, pause to send, or interrupt Prof. Aria anytime.',
-        'success',
-      );
-      if (!isSpeaking) {
-        startListening(session?.status === 'ACTIVE' ? 'answer' : 'doubt');
-      }
+      enableLive();
     }
   };
 
@@ -742,7 +926,9 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
       const loaded = await learningService.getGrowSession(sessionId);
       setSession(loaded);
       setSelectedTopicId(loaded.topicId);
-      const pausedState = loaded.status === 'ACTIVE' && readPausedFlag(loaded.sessionId);
+      const dbPaused = trackersByTopic[loaded.topicId]?.sessionPaused;
+      const pausedState =
+        loaded.status === 'ACTIVE' && (dbPaused ?? readPausedFlag(loaded.sessionId));
       setIsPaused(pausedState);
       setComposerMode(loaded.status === 'ACTIVE' && !pausedState ? 'answer' : 'doubt');
     } catch (err) {
@@ -750,7 +936,7 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
     }
   };
 
-  const handleStartSession = async (topicId: string) => {
+  const executeStartSession = async (topicId: string) => {
     setStartingSession(true);
     try {
       stopAudioOutput();
@@ -762,7 +948,7 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
       );
       setSession(started);
       setIsPaused(false);
-      writePausedFlag(started.sessionId, false);
+      persistPaused(started, false);
       setComposerMode('answer');
       refreshHistory();
       const lastProfTurn = [...started.turns].reverse().find((t) => t.role === 'professor');
@@ -774,6 +960,42 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
     }
   };
 
+  const handleStartSession = (topicId: string) => {
+    if (focusMode && (!session || session.topicId !== topicId)) {
+      const targetTitle = plan?.topics.find((t) => t.id === topicId)?.title ?? 'AI Professor Session';
+      setBriefingInfoOnly(false);
+      setPendingStartAction({
+        title: targetTitle,
+        run: () => void executeStartSession(topicId),
+      });
+      setBriefingOpen(true);
+      return;
+    }
+    void executeStartSession(topicId);
+  };
+
+  // Gentle non-blocking inline reminder inside the stage (never covers top controls or Course Tracker).
+  useEffect(() => {
+    if (!focusMode || session?.status !== 'ACTIVE' || isPaused) return undefined;
+    let timer: number | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (immersiveActive) {
+          setFocusReminder('Welcome back — stay focused on your session.');
+          if (timer !== null) window.clearTimeout(timer);
+          timer = window.setTimeout(() => setFocusReminder(null), 5000);
+        } else {
+          showToast('Stay focused — your Grow coaching session is active.', 'info');
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [focusMode, immersiveActive, session?.status, isPaused, showToast]);
+
   const handleEndSession = async () => {
     if (!session || endingSession) return;
     setEndingSession(true);
@@ -784,7 +1006,7 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
       const completed = await learningService.endGrowSession(session.sessionId);
       setSession(completed);
       setIsPaused(false);
-      writePausedFlag(completed.sessionId, false);
+      persistPaused(completed, false);
       refreshHistory();
       showToast('Session complete. Your mastery score and summary are saved.', 'success');
     } catch (err) {
@@ -876,8 +1098,10 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
 
   const handleSelectTopicFromInsights = (topicId: string) => {
     setSelectedTopicId(topicId);
+    setWorkspaceView('coach');
     if (session?.topicId !== topicId) {
       setSession(null);
+      setLastSpokenText(null);
       setIsPaused(false);
       stopAudioOutput();
       stopListening();
@@ -887,21 +1111,28 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
 
   const handleAskAboutMistake = (prompt: string) => {
     setComposerMode('doubt');
+    setWorkspaceView('coach');
     scrollToStage();
     void submitDoubtText(prompt);
   };
 
   const filteredTopics = useMemo(() => {
     const all = plan?.topics ?? [];
+    const byStatus =
+      conceptFilter === 'remaining'
+        ? all.filter((t) => !isGrowTopicCompleted(t))
+        : conceptFilter === 'done'
+          ? all.filter((t) => isGrowTopicCompleted(t))
+          : all;
     const q = topicSearch.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
+    if (!q) return byStatus;
+    return byStatus.filter(
       (t) =>
         t.title.toLowerCase().includes(q) ||
         t.skillName.toLowerCase().includes(q) ||
         (t.conceptSummary ?? '').toLowerCase().includes(q),
     );
-  }, [plan, topicSearch]);
+  }, [plan, topicSearch, conceptFilter, isGrowTopicCompleted]);
 
   const isBusy = submittingTurn || askingDoubt || startingSession;
 
@@ -919,31 +1150,285 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
             ? 'Reviewing your explanation...'
             : session
               ? 'Ready for your answer or doubt'
-              : 'Select a concept or ask a doubt';
+              : selectedTopic
+                ? 'Ready to start coaching'
+                : 'Select a concept or ask a doubt';
+
+  const growStats = useMemo(() => {
+    const scored = history.filter((h) => h.masteryScore != null);
+    const avgMastery =
+      scored.length > 0
+        ? Math.round(scored.reduce((sum, h) => sum + (h.masteryScore ?? 0), 0) / scored.length)
+        : null;
+    const total = plan?.topics.length ?? 0;
+    const remaining = Math.max(0, total - growCompletedCount);
+    return { total, remaining, sessionsCount: history.length, avgMastery };
+  }, [history, plan?.topics.length, growCompletedCount]);
+
+  const briefingModal = focusMode ? (
+    <GrowFocusBriefingModal
+      open={briefingOpen}
+      infoOnly={briefingInfoOnly}
+      sessionTitle={pendingStartAction?.title ?? selectedTopic?.title ?? null}
+      onClose={() => {
+        setBriefingOpen(false);
+        setPendingStartAction(null);
+      }}
+      onConfirmStart={() => {
+        const action = pendingStartAction?.run;
+        setBriefingOpen(false);
+        setPendingStartAction(null);
+        setManualImmersive(true);
+        action?.();
+      }}
+    />
+  ) : null;
+
+  if (immersiveActive) {
+    return (
+      <>
+        <GrowImmersiveStage
+          plan={plan}
+          selectedTopic={selectedTopic}
+          session={session}
+          history={history}
+          effectiveDifficultyLabel={effectiveDifficultyLabel}
+          languageCode={selectedLangCode}
+          languageName={selectedLanguage.backendName}
+          languages={PROFESSOR_LANGUAGES}
+          voiceSpeed={voiceSpeed}
+          voiceSpeeds={VOICE_SPEEDS}
+          voiceEnabled={voiceEnabled}
+          liveVoiceMode={liveVoiceMode}
+          isSpeaking={isSpeaking}
+          isRecording={isRecording}
+          isBusy={isBusy}
+          isPaused={isPaused}
+          startingSession={startingSession}
+          endingSession={endingSession}
+          playbackAmplitude={playbackAmplitude}
+          playbackTelemetryRef={playbackTelemetryRef}
+          avatarStatus={avatarStatus}
+          interimTranscript={interimTranscript}
+          latestCaption={latestProfessorMessage}
+          onChangeLanguage={setSelectedLangCode}
+          onChangeSpeed={setVoiceSpeed}
+          onToggleVoice={() => {
+            if (voiceEnabled && isSpeaking) stopAudioOutput();
+            setVoiceEnabled((prev) => !prev);
+          }}
+          onToggleLiveVoice={handleToggleLiveVoice}
+          onToggleMic={toggleVoiceInput}
+          onInterrupt={handleInterrupt}
+          onHearAgain={() => {
+            if (latestProfessorMessage) void speakProfessorText(latestProfessorMessage);
+          }}
+          onTogglePause={handleTogglePause}
+          onStartSession={(id) => void executeStartSession(id)}
+          onEndSession={() => void handleEndSession()}
+          onSelectTopic={(id) => {
+            setSelectedTopicId(id);
+            if (session?.topicId !== id) {
+              setSession(null);
+              setLastSpokenText(null);
+              setIsPaused(false);
+              stopAudioOutput();
+              stopListening();
+            }
+          }}
+          onComposerModeChange={setComposerMode}
+          onSubmitDoubt={(text) => {
+            setComposerMode('doubt');
+            void submitDoubtText(text);
+          }}
+          onSubmitAnswer={(text) => {
+            setComposerMode('answer');
+            void submitAnswerText(text);
+          }}
+          onExitFullScreen={() => void handleExitImmersive()}
+          manualCompletedIds={manualCompletedIds}
+          onSyncTopicCompleted={syncTopicCompleted}
+          trackersByTopic={trackersByTopic}
+          trackersLoaded={trackersLoaded}
+          onTrackerSaved={handleTrackerSaved}
+          onTopicStatusChange={onTopicStatusChange}
+          transcriptItems={transcriptItems}
+          copiedTranscript={copiedTranscript}
+          onCopyTranscript={() => void handleCopyTranscript()}
+          onDownloadTranscript={handleDownloadTranscript}
+          focusReminder={focusReminder}
+          onDismissFocusReminder={() => setFocusReminder(null)}
+        />
+        {briefingModal}
+      </>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      {/* Compact Unified Studio Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 shadow-sm">
+    <div className={`mx-auto w-full max-w-[1440px] pb-20 ${focusMode ? 'space-y-3' : 'space-y-4'}`}>
+      {/* AI Professor Dashboard KPI Strip */}
+      {plan && (
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 shadow-sm">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+              Roadmap Progress
+            </p>
+            <div className="mt-0.5 flex items-baseline justify-between gap-2">
+              <p className="text-lg font-bold text-[var(--text)]">
+                {growCompletedCount}/{growStats.total}
+              </p>
+              <span className="text-xs font-bold text-[var(--primary)]">{growPercentComplete}%</span>
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--background)]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[var(--primary)] to-emerald-400 transition-[width] duration-300"
+                style={{ width: `${growPercentComplete}%` }}
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setConceptFilter('remaining');
+              setWorkspaceView('coach');
+              scrollToStage();
+            }}
+            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-left shadow-sm transition hover:border-[var(--primary)]/50 hover:shadow-md"
+          >
+            <p className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+              Remaining Topics
+            </p>
+            <p className="mt-0.5 text-lg font-bold text-[var(--text)]">{growStats.remaining}</p>
+            <p className="mt-0.5 text-[11px] text-[var(--primary)]">View remaining &rarr;</p>
+          </button>
+
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 shadow-sm">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+              Coaching Sessions
+            </p>
+            <p className="mt-0.5 text-lg font-bold text-[var(--text)]">{growStats.sessionsCount}</p>
+            <p className="mt-0.5 text-[11px] text-[var(--textSecondary)]">
+              {history.filter((h) => h.status === 'ACTIVE').length} active now
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 shadow-sm">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--textSecondary)]">
+              Avg Mastery
+            </p>
+            <p className="mt-0.5 text-lg font-bold text-[var(--text)]">
+              {growStats.avgMastery != null ? `${growStats.avgMastery}%` : '—'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--textSecondary)]">
+              {growStats.avgMastery != null ? 'Across finished sessions' : 'Finish a session to score'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Clean Single-Row View Switcher (eliminates duplicate topic lists on screen) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-sm"
+          role="tablist"
+          aria-label="AI Professor workspace view"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceView === 'coach'}
+            onClick={() => setWorkspaceView('coach')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              workspaceView === 'coach'
+                ? 'bg-[var(--primary)] text-white shadow-sm'
+                : 'text-[var(--textSecondary)] hover:bg-[var(--surfaceHover)] hover:text-[var(--text)]'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Coaching Studio
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceView === 'insights'}
+            onClick={() => setWorkspaceView('insights')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+              workspaceView === 'insights'
+                ? 'bg-[var(--primary)] text-white shadow-sm'
+                : 'text-[var(--textSecondary)] hover:bg-[var(--surfaceHover)] hover:text-[var(--text)]'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            Roadmap &amp; Insights
+            {plan && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  workspaceView === 'insights'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[var(--background)] text-[var(--textSecondary)]'
+                }`}
+              >
+                {plan.topics.length}
+              </span>
+            )}
+          </button>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
+          {headerRight}
+          {onSwitchToCareer && (
+            <Button variant="outline" size="sm" onClick={onSwitchToCareer}>
+              Career Plan
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {workspaceView === 'insights' ? (
+        <ProfessorLearningInsights
+          plan={plan}
+          report={report}
+          selectedTopicId={selectedTopicId}
+          defaultExpanded
+          defaultTab="roadmap"
+          onSelectTopic={handleSelectTopicFromInsights}
+          onStartCoaching={(topicId) => {
+            setSelectedTopicId(topicId);
+            setWorkspaceView('coach');
+            void handleStartSession(topicId);
+          }}
+          onAskAboutMistake={handleAskAboutMistake}
+        />
+      ) : (
+        <>
+      {/* Unified Studio Toolbar — clean, grouped controls with clear tooltips */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 px-3 py-2 shadow-sm backdrop-blur">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Live two-way voice toggle */}
           <Button
             variant={liveVoiceMode ? 'primary' : 'outline'}
             size="sm"
             onClick={handleToggleLiveVoice}
+            title="Hands-free two-way conversation — pause speaking to auto-send"
             leftIcon={<Radio className={`h-3.5 w-3.5 ${liveVoiceMode ? 'animate-pulse' : ''}`} />}
           >
             {liveVoiceMode ? 'Live Voice On' : 'Live Voice'}
           </Button>
 
+          <span className="hidden h-5 w-px bg-[var(--border)] sm:inline-block" aria-hidden="true" />
+
           {/* Language selector */}
-          <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--text)] transition hover:border-[var(--primary)]/50">
+          <label
+            title="Choose the language Prof. Aria speaks and listens in"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--text)] transition hover:border-[var(--primary)]/50"
+          >
             <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
             <select
               aria-label="Conversation language"
               value={selectedLangCode}
               onChange={(e) => setSelectedLangCode(e.target.value)}
-              className="bg-transparent text-xs font-medium text-[var(--text)] focus:outline-none"
+              className="max-w-[116px] truncate bg-transparent text-xs font-medium text-[var(--text)] focus:outline-none"
             >
               {PROFESSOR_LANGUAGES.map((lang) => (
                 <option key={lang.code} value={lang.code}>
@@ -954,13 +1439,16 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
           </label>
 
           {/* Adaptive difficulty control */}
-          <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--text)] transition hover:border-[var(--primary)]/50">
+          <label
+            title="Choose adaptive auto-difficulty or lock a level"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--text)] transition hover:border-[var(--primary)]/50"
+          >
             <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
             <select
               aria-label="Difficulty level"
               value={difficultyMode}
               onChange={(e) => setDifficultyMode(e.target.value as DifficultyMode)}
-              className="bg-transparent text-xs font-medium text-[var(--text)] focus:outline-none"
+              className="max-w-[132px] truncate bg-transparent text-xs font-medium text-[var(--text)] focus:outline-none"
             >
               {DIFFICULTY_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -971,7 +1459,10 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
           </label>
 
           {/* Voice speed control */}
-          <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--text)] transition hover:border-[var(--primary)]/50">
+          <label
+            title="Adjust Prof. Aria's speaking speed"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs text-[var(--text)] transition hover:border-[var(--primary)]/50"
+          >
             <Gauge className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
             <select
               aria-label="Voice speed"
@@ -991,6 +1482,7 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
           <Button
             variant="outline"
             size="sm"
+            title={voiceEnabled ? 'Mute Prof. Aria voice output' : 'Unmute Prof. Aria voice output'}
             leftIcon={voiceEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
             onClick={() => {
               if (voiceEnabled && isSpeaking) stopAudioOutput();
@@ -1002,32 +1494,316 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {headerRight}
-          {onSwitchToCareer && (
-            <Button variant="outline" size="sm" onClick={onSwitchToCareer}>
-              Career Plan
-            </Button>
+          {focusMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setBriefingInfoOnly(true);
+                setPendingStartAction(null);
+                setBriefingOpen(true);
+              }}
+              title="Stay focused: quiet space, avoid switching tabs, and keep your full attention on the session."
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>Focus Guidelines</span>
+            </button>
           )}
         </div>
       </div>
 
-      {/* Main Coaching Workspace — Above the Fold */}
-      <div ref={stageRef} className="grid scroll-mt-4 grid-cols-1 gap-5 lg:grid-cols-12">
+      {/* Main Coaching Workspace */}
+      {focusMode ? (
+        <div ref={stageRef} className="grid scroll-mt-4 grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Primary Syllabus Column — Clean, direct Start per concept (zero redundant preview card) */}
+          <Card className="overflow-hidden lg:col-span-8">
+            <CardHeader className="space-y-3 border-b border-[var(--border)] bg-[var(--background)]/50 pb-4 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--primary)]/10 text-[var(--primary)]">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <CardTitle className="text-base font-bold">Concepts &amp; Coaching Syllabus</CardTitle>
+                    <p className="text-xs text-[var(--textSecondary)]">
+                      Click <strong>Start</strong> on any topic to launch your focused Full-Screen session with Prof. Aria
+                    </p>
+                  </div>
+                </div>
+                {plan && (
+                  <Badge variant={growPercentComplete === 100 ? 'success' : 'info'} size="sm">
+                    {growCompletedCount}/{plan.topics.length} done · {growPercentComplete}%
+                  </Badge>
+                )}
+              </div>
+
+              {plan && plan.topics.length > 0 && (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    type="text"
+                    value={topicSearch}
+                    onChange={(e) => setTopicSearch(e.target.value)}
+                    placeholder="Search topics or skills..."
+                    aria-label="Filter concepts"
+                    className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs text-[var(--text)] placeholder:text-[var(--textTertiary)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
+                  />
+                  <div className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+                    {(
+                      [
+                        { key: 'all', label: `All (${plan.topics.length})` },
+                        { key: 'remaining', label: `Left (${plan.topics.length - growCompletedCount})` },
+                        { key: 'done', label: `Done (${growCompletedCount})` },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setConceptFilter(tab.key)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          conceptFilter === tab.key
+                            ? 'bg-[var(--primary)] text-white shadow-sm'
+                            : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </CardHeader>
+
+            <CardContent className="p-3">
+              <div className="scrollbar-thin max-h-[540px] space-y-2 overflow-y-auto pr-1">
+                {plan && plan.topics.length > 0 ? (
+                  filteredTopics.length > 0 ? (
+                    filteredTopics.map((topic, index) => {
+                      const isDone = isGrowTopicCompleted(topic);
+                      const isCurrent = session?.topicId === topic.id && session.status === 'ACTIVE';
+                      return (
+                        <div
+                          key={topic.id}
+                          className={`group flex flex-col gap-3 rounded-2xl border p-4 transition sm:flex-row sm:items-center sm:justify-between ${
+                            isDone
+                              ? 'border-emerald-200 bg-emerald-50/40 hover:border-[var(--success)] dark:border-emerald-900 dark:bg-emerald-950/20'
+                              : isCurrent
+                                ? 'border-[var(--primary)] bg-emerald-50/50 shadow-sm dark:bg-emerald-950/25'
+                                : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--primary)]/45 hover:shadow-sm'
+                          }`}
+                        >
+                          <div className="flex min-w-0 flex-1 items-start gap-3">
+                            <span
+                              className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                                isDone
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                                  : isCurrent
+                                    ? 'bg-[var(--primary)] text-white'
+                                    : 'bg-[var(--background)] text-[var(--textSecondary)]'
+                              }`}
+                            >
+                              {isDone ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="truncate text-sm font-bold text-[var(--text)]">
+                                  {topic.title}
+                                </h3>
+                                <Badge variant="info" size="sm" className="shrink-0 whitespace-nowrap">
+                                  {topic.skillName}
+                                </Badge>
+                              </div>
+                              {topic.conceptSummary && (
+                                <p className="mt-0.5 line-clamp-1 text-xs text-[var(--textSecondary)]">
+                                  {topic.conceptSummary}
+                                </p>
+                              )}
+                              <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[var(--textTertiary)]">
+                                <span
+                                  className={`inline-flex items-center gap-1 font-medium ${
+                                    isDone
+                                      ? 'text-[var(--success)]'
+                                      : isCurrent || topic.status === 'IN_PROGRESS'
+                                        ? 'text-[var(--primary)]'
+                                        : ''
+                                  }`}
+                                >
+                                  {isDone
+                                    ? 'Completed'
+                                    : isCurrent
+                                      ? 'Active session'
+                                      : topic.status === 'IN_PROGRESS'
+                                        ? 'In progress'
+                                        : 'Not started'}
+                                </span>
+                                {topic.estimatedMinutes > 0 && <span>~{topic.estimatedMinutes} min</span>}
+                                {topic.testScore != null && (
+                                  <span className="font-semibold text-[var(--success)]">
+                                    Test {topic.testScore}%
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <Button
+                            size="sm"
+                            variant={isDone ? 'outline' : 'primary'}
+                            disabled={startingSession}
+                            leftIcon={
+                              startingSession && selectedTopicId === topic.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Play className="h-3.5 w-3.5" />
+                              )
+                            }
+                            onClick={() => {
+                              setSelectedTopicId(topic.id);
+                              handleStartSession(topic.id);
+                            }}
+                            className="w-full shrink-0 sm:w-auto"
+                          >
+                            {isDone ? 'Review' : isCurrent ? 'Resume' : 'Start'}
+                          </Button>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="py-10 text-center text-xs text-[var(--textSecondary)]">
+                      {topicSearch.trim()
+                        ? `No topics match “${topicSearch}”.`
+                        : 'No topics in this filter yet.'}
+                    </p>
+                  )
+                ) : (
+                  <p className="py-10 text-center text-sm text-[var(--textSecondary)]">
+                    Generate your roadmap in the Learn plan first to practice topics here.
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Right Summary Rail — Recent Sessions & How It Works */}
+          <div className="space-y-4 lg:col-span-4">
+            <Card className="overflow-hidden">
+              <CardHeader className="border-b border-[var(--border)] bg-[var(--background)]/50 pb-3 pt-4">
+                <CardTitle className="flex items-center justify-between text-sm font-bold">
+                  <span>Recent Sessions</span>
+                  {history.length > 0 && (
+                    <Badge variant="default" size="sm">
+                      {history.length}
+                    </Badge>
+                  )}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="scrollbar-thin max-h-[380px] space-y-2 overflow-y-auto p-3">
+                {history.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[var(--textSecondary)]">
+                    No coaching sessions yet. Click <strong>Start</strong> on any topic to begin.
+                  </p>
+                ) : (
+                  history.slice(0, 10).map((h) => {
+                    const pausedRow =
+                      h.status === 'ACTIVE' &&
+                      (trackersByTopic[h.topicId]?.sessionPaused ?? readPausedFlag(h.sessionId));
+                    return (
+                      <button
+                        key={h.sessionId}
+                        type="button"
+                        onClick={() => {
+                          void openPastSession(h.sessionId);
+                          setManualImmersive(true);
+                        }}
+                        className={`w-full rounded-xl border p-3 text-left transition hover:border-[var(--primary)]/45 hover:bg-[var(--surfaceHover)] ${
+                          session?.sessionId === h.sessionId
+                            ? 'border-[var(--primary)] bg-emerald-50/50 dark:bg-emerald-950/25'
+                            : 'border-[var(--border)] bg-[var(--surface)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-semibold text-[var(--text)]">
+                            {h.topicTitle}
+                          </span>
+                          <Badge
+                            variant={
+                              h.status === 'ACTIVE'
+                                ? pausedRow
+                                  ? 'info'
+                                  : 'warning'
+                                : 'success'
+                            }
+                            size="sm"
+                          >
+                            {h.status === 'ACTIVE'
+                              ? pausedRow
+                                ? 'Paused'
+                                : 'Open'
+                              : h.masteryScore != null
+                                ? `${h.masteryScore}%`
+                                : 'Done'}
+                          </Badge>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-[var(--textTertiary)]">
+                          <span className="truncate">{h.skillName}</span>
+                          {h.startedAt && (
+                            <span className="shrink-0">{new Date(h.startedAt).toLocaleDateString()}</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="border-[var(--primary)]/20 bg-gradient-to-br from-emerald-50/60 via-[var(--surface)] to-[var(--surface)] dark:from-emerald-950/25">
+              <CardContent className="space-y-2.5 p-4">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--primary)]">
+                  Inside Each Session
+                </h3>
+                <ul className="space-y-1.5 text-xs text-[var(--textSecondary)]">
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+                    Live two-way voice coaching with Prof. Aria
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+                    5-step guided explanation &amp; quick doubts
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+                    Lesson, practice quiz, topic test &amp; live notes
+                  </li>
+                </ul>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      ) : (
+      <div ref={stageRef} className="grid scroll-mt-4 grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left: Compact Scrollable Concepts List & Session History */}
-        <div className="space-y-4 lg:col-span-4">
+        <div className={focusMode ? 'space-y-3 lg:col-span-3' : 'space-y-4 lg:col-span-4'}>
           <Card className="overflow-hidden">
-            <CardHeader className="pb-3">
+            <CardHeader className="pb-2.5 pt-4">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-sm font-bold">
                   <Sparkles className="h-4 w-4 text-[var(--primary)]" />
                   Concepts
                 </CardTitle>
                 {plan && (
-                  <Badge variant="default" size="sm">
-                    {plan.progress.topicsCompleted}/{plan.progress.topicsTotal}
+                  <Badge variant={growPercentComplete === 100 ? 'success' : 'default'} size="sm">
+                    {growCompletedCount}/{plan.topics.length} done
                   </Badge>
                 )}
               </div>
+              {plan && (
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--background)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-300"
+                    style={{ width: `${growPercentComplete}%` }}
+                  />
+                </div>
+              )}
               {plan && plan.topics.length > 3 && (
                 <input
                   type="text"
@@ -1035,16 +1811,41 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
                   onChange={(e) => setTopicSearch(e.target.value)}
                   placeholder="Filter topics or skills..."
                   aria-label="Filter concepts"
-                  className="mt-2.5 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-xs text-[var(--text)] focus:border-[var(--primary)] focus:outline-none"
+                  className="mt-2.5 w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--textTertiary)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/15"
                 />
+              )}
+              {plan && plan.topics.length > 0 && (
+                <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-[var(--background)] p-1">
+                  {(
+                    [
+                      { key: 'all', label: `All (${plan.topics.length})` },
+                      { key: 'remaining', label: `Left (${plan.topics.length - growCompletedCount})` },
+                      { key: 'done', label: `Done (${growCompletedCount})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setConceptFilter(tab.key)}
+                      className={`rounded-lg px-1.5 py-1 text-[11px] font-semibold transition ${
+                        conceptFilter === tab.key
+                          ? 'bg-[var(--primary)] text-white shadow-sm'
+                          : 'text-[var(--textSecondary)] hover:text-[var(--text)]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               )}
             </CardHeader>
             <CardContent className="space-y-2 pt-0">
-              <div className="max-h-[430px] space-y-2 overflow-y-auto pr-1">
+              <div className="scrollbar-thin max-h-[390px] space-y-1.5 overflow-y-auto pr-1">
                 {plan && plan.topics.length > 0 ? (
                   filteredTopics.length > 0 ? (
-                    filteredTopics.map((topic) => {
+                    filteredTopics.map((topic, index) => {
                       const isSelected = selectedTopic?.id === topic.id;
+                      const isDone = isGrowTopicCompleted(topic);
                       return (
                         <button
                           key={topic.id}
@@ -1052,34 +1853,66 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
                           onClick={() => {
                             setSelectedTopicId(topic.id);
                             setSession(null);
+                            setLastSpokenText(null);
                             setIsPaused(false);
                             stopAudioOutput();
                             stopListening();
                           }}
-                          className={`w-full rounded-xl border p-3 text-left transition ${
-                            isSelected
-                              ? 'border-[var(--primary)] bg-[var(--primary)]/5 shadow-sm'
-                              : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surfaceHover)]'
+                          className={`group relative w-full rounded-xl border p-3 text-left transition ${
+                            isDone
+                              ? isSelected
+                                ? 'border-[var(--success)] bg-emerald-50/90 shadow-sm dark:bg-emerald-950/40'
+                                : 'border-emerald-200 bg-emerald-50/40 hover:border-[var(--success)] dark:border-emerald-900 dark:bg-emerald-950/20'
+                              : isSelected
+                                ? 'border-[var(--primary)] bg-emerald-50/60 shadow-sm dark:bg-emerald-950/25'
+                                : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--primary)]/35 hover:bg-[var(--surfaceHover)]'
                           }`}
                         >
+                          {isSelected && (
+                            <span
+                              aria-hidden="true"
+                              className={`absolute bottom-2.5 left-0 top-2.5 w-1 rounded-r-full ${
+                                isDone ? 'bg-[var(--success)]' : 'bg-[var(--primary)]'
+                              }`}
+                            />
+                          )}
                           <div className="flex items-start justify-between gap-2">
-                            <span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--text)]">
+                            <span className="min-w-0 line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--text)]">
+                              <span className="mr-1 text-[11px] font-medium tabular-nums text-[var(--textTertiary)]">
+                                {index + 1}.
+                              </span>
                               {topic.title}
                             </span>
-                            <Badge variant="info" size="sm">
+                            <Badge variant="info" size="sm" className="shrink-0 whitespace-nowrap">
                               {topic.skillName}
                             </Badge>
                           </div>
                           <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--textSecondary)]">
-                            <span className="line-clamp-1">
-                              {topic.status === 'COMPLETED'
+                            <span
+                              className={`inline-flex items-center gap-1.5 ${
+                                isDone ? 'font-semibold text-[var(--success)]' : ''
+                              }`}
+                            >
+                              {isDone ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
+                              ) : (
+                                <span
+                                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    topic.status === 'IN_PROGRESS' ? 'bg-[var(--primary)]' : 'bg-[var(--textTertiary)]/60'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              {isDone
                                 ? 'Completed'
                                 : topic.status === 'IN_PROGRESS'
                                   ? 'In progress'
                                   : 'Not started'}
                             </span>
-                            {topic.status === 'COMPLETED' && (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
+                            {topic.estimatedMinutes > 0 && (
+                              <span className="shrink-0 text-[10px] text-[var(--textTertiary)]">
+                                ~{topic.estimatedMinutes} min
+                              </span>
                             )}
                           </div>
                         </button>
@@ -1087,7 +1920,9 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
                     })
                   ) : (
                     <p className="py-6 text-center text-xs text-[var(--textSecondary)]">
-                      No topics match &ldquo;{topicSearch}&rdquo;.
+                      {topicSearch.trim()
+                        ? `No topics match “${topicSearch}”.`
+                        : 'No topics in this filter yet.'}
                     </p>
                   )
                 ) : (
@@ -1130,7 +1965,9 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
               </CardHeader>
               <CardContent className="max-h-56 space-y-1.5 overflow-y-auto pt-0">
                 {history.slice(0, 8).map((h) => {
-                  const pausedRow = h.status === 'ACTIVE' && readPausedFlag(h.sessionId);
+                  const pausedRow =
+                    h.status === 'ACTIVE' &&
+                    (trackersByTopic[h.topicId]?.sessionPaused ?? readPausedFlag(h.sessionId));
                   return (
                     <button
                       key={h.sessionId}
@@ -1177,27 +2014,39 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
         </div>
 
         {/* Right: AI Professor Stage + Step-by-Step Guide + Live Transcript + Composer */}
-        <div className="space-y-4 lg:col-span-8">
+        <div className={focusMode ? 'space-y-4 lg:col-span-9' : 'space-y-4 lg:col-span-8'}>
           <Card className="overflow-hidden">
-            {/* Clean Stage Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--background)] px-5 py-3">
-              <div className="min-w-0">
+            {/* Clean Stage Header with short concept summary */}
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] bg-gradient-to-r from-emerald-50/60 via-[var(--background)] to-[var(--background)] px-5 py-3.5 dark:from-emerald-950/25">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate text-sm font-bold text-[var(--text)]">
+                  <h2 className="truncate text-base font-bold text-[var(--text)]">
                     {selectedTopic ? selectedTopic.title : 'AI Professor — Prof. Aria'}
                   </h2>
                   {selectedTopic && (
-                    <Badge variant="info" size="sm">
+                    <Badge variant="info" size="sm" className="shrink-0 whitespace-nowrap">
                       {selectedTopic.skillName}
                     </Badge>
                   )}
+                  {selectedTopic && (
+                    <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--textSecondary)] ring-1 ring-[var(--border)]">
+                      {isGrowTopicCompleted(selectedTopic)
+                        ? 'Completed'
+                        : selectedTopic.status === 'IN_PROGRESS'
+                          ? 'In progress'
+                          : 'Ready'}
+                      {selectedTopic.estimatedMinutes > 0 ? ` · ~${selectedTopic.estimatedMinutes} min` : ''}
+                    </span>
+                  )}
                 </div>
-                <p className="text-[11px] text-[var(--textSecondary)]">
-                  {effectiveDifficultyLabel} · {selectedLanguage.backendName} · {voiceSpeed}× speed
+                <p className="mt-1 line-clamp-1 text-xs text-[var(--textSecondary)]">
+                  {selectedTopic?.conceptSummary
+                    ? selectedTopic.conceptSummary
+                    : 'Choose a concept on the left to start your guided voice coaching session.'}
                 </p>
               </div>
               {session?.status === 'ACTIVE' && (
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
@@ -1219,38 +2068,51 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
               )}
             </div>
 
-            <CardContent className="space-y-4 p-5">
-              {/* Avatar Stage */}
-              <div className="flex flex-col items-center gap-3.5 rounded-xl border border-[var(--border)] bg-[var(--surfaceHover)]/60 p-4">
-                <AIAvatar
-                  size="lg"
-                  layout="stacked"
-                  interviewerName="Prof. Aria"
-                  roundLabel={`AI Professor · ${effectiveDifficultyLabel} · ${selectedLanguage.backendName} · ${voiceSpeed}×`}
-                  isSpeaking={isSpeaking}
-                  isThinking={isBusy}
-                  isListening={isRecording}
-                  amplitude={playbackAmplitude}
-                  playbackTelemetryRef={playbackTelemetryRef}
-                  statusLabel={avatarStatus}
-                  statusHint={
-                    session
+            <CardContent className="space-y-3.5 p-4">
+              {/* Compact Coaching Action Card (Prof. Aria video opens inside Full Screen) */}
+              <div className="flex flex-col items-center gap-3.5 rounded-2xl border border-[var(--primary)]/15 bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.08),transparent_68%)] px-5 py-6">
+                <div className="flex flex-wrap items-center justify-center gap-2 text-center">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--primary)]/25 bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--text)] shadow-xs">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        isPaused
+                          ? 'bg-amber-500'
+                          : isSpeaking
+                            ? 'animate-pulse bg-[var(--primary)]'
+                            : isRecording
+                              ? 'animate-pulse bg-[var(--error)]'
+                              : isBusy
+                                ? 'animate-pulse bg-amber-500'
+                                : 'bg-emerald-500'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {avatarStatus}
+                  </span>
+                  <span className="text-xs text-[var(--textSecondary)]">
+                    {session
                       ? `Topic: ${session.topicTitle}`
-                      : 'Two-way voice coaching · ask doubts anytime'
-                  }
-                />
+                      : selectedTopic
+                        ? `Up next: ${selectedTopic.title}`
+                        : 'Two-way voice coaching · ask doubts anytime'}
+                  </span>
+                </div>
+
+                <p className="text-[11px] font-medium text-[var(--textTertiary)]">
+                  Prof. Aria · {effectiveDifficultyLabel} · {selectedLanguage.backendName} · {voiceSpeed}×
+                </p>
 
                 {/* Stage Action Controls */}
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {selectedTopic && (!session || session.topicId !== selectedTopic.id) && (
                     <Button
-                      size="sm"
+                      size="md"
                       disabled={startingSession}
                       leftIcon={
                         startingSession ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
-                          <Play className="h-3.5 w-3.5" />
+                          <Play className="h-4 w-4" />
                         )
                       }
                       onClick={() => void handleStartSession(selectedTopic.id)}
@@ -1283,8 +2145,8 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
 
                   <Button
                     variant="outline"
-                    size="sm"
-                    leftIcon={<HelpCircle className="h-3.5 w-3.5 text-[var(--primary)]" />}
+                    size={selectedTopic && (!session || session.topicId !== selectedTopic.id) ? 'md' : 'sm'}
+                    leftIcon={<HelpCircle className="h-4 w-4 text-[var(--primary)]" />}
                     onClick={() => {
                       setComposerMode('doubt');
                       startListening('doubt');
@@ -1293,6 +2155,32 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
                     Ask Doubt
                   </Button>
                 </div>
+
+                {/* Friendly 3-step micro-guide before a session starts */}
+                {(!session || session.topicId !== selectedTopic?.id) && (
+                  <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 border-t border-[var(--border)]/60 pt-3 text-[11.5px] text-[var(--textSecondary)]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--primary)]/15 text-[10px] font-bold text-[var(--primary)]">
+                        1
+                      </span>
+                      Click <strong className="text-[var(--text)]">Start Session</strong>
+                    </span>
+                    <span className="hidden text-[var(--textTertiary)] sm:inline">&rarr;</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--primary)]/15 text-[10px] font-bold text-[var(--primary)]">
+                        2
+                      </span>
+                      Listen, speak &amp; ask doubts
+                    </span>
+                    <span className="hidden text-[var(--textTertiary)] sm:inline">&rarr;</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[var(--primary)]/15 text-[10px] font-bold text-[var(--primary)]">
+                        3
+                      </span>
+                      Track steps, quiz &amp; notes
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Interactive Step-by-Step Concept Guide */}
@@ -1305,10 +2193,12 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
                   onAskStepPrompt={(prompt) => {
                     setComposerMode('doubt');
                     void submitDoubtText(prompt);
+                    transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
                   }}
                   onNextStepAnswer={(prompt) => {
                     setComposerMode('answer');
                     void submitAnswerText(prompt);
+                    transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
                   }}
                 />
               )}
@@ -1549,20 +2439,11 @@ export function GrowPlanPanel({ plan, report, headerRight, onSwitchToCareer }: G
           </Card>
         </div>
       </div>
+      )}
+        </>
+      )}
 
-      {/* Learning Insights Summary Strip (below the main workspace so Prof. Aria stays above the fold) */}
-      <ProfessorLearningInsights
-        plan={plan}
-        report={report}
-        selectedTopicId={selectedTopicId}
-        onSelectTopic={handleSelectTopicFromInsights}
-        onStartCoaching={(topicId) => {
-          setSelectedTopicId(topicId);
-          scrollToStage();
-          void handleStartSession(topicId);
-        }}
-        onAskAboutMistake={handleAskAboutMistake}
-      />
+      {briefingModal}
     </div>
   );
 }

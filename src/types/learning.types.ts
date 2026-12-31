@@ -387,6 +387,31 @@ export interface GrowTtsResponse {
   audioBase64?: string | null;
 }
 
+export interface GrowTaskItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface GrowTopicTracker {
+  topicId: string;
+  planId?: number | null;
+  checkedObjectives: number[];
+  completedSteps?: number[];
+  personalTasks: GrowTaskItem[];
+  allTasksDone: boolean;
+  sessionPaused: boolean;
+  updatedAt?: string | null;
+}
+
+export interface GrowTrackerUpdatePayload {
+  checkedObjectives?: number[];
+  completedSteps?: number[];
+  personalTasks?: GrowTaskItem[];
+  allTasksDone?: boolean;
+  sessionPaused?: boolean;
+}
+
 // ── Career ──────────────────────────────────────────────────────────────────
 
 export interface SkillProgress {

@@ -57,6 +57,8 @@ import type {
   PracticeQuestion,
   PracticeSubmissionResult,
   GrowTtsResponse,
+  GrowTopicTracker,
+  GrowTrackerUpdatePayload,
   ProfessorSession,
   ReassessmentAttempt,
   ReassessmentGenerated,
@@ -408,6 +410,20 @@ export const learningService = {
 
   growTts: (text: string) =>
     call(() => api.post<GrowTtsResponse>(R.GROW_TTS, { text }, { ...QUIET, timeout: 60_000 })),
+
+  getGrowTrackers: (planId?: number) =>
+    call(() =>
+      api.get<GrowTopicTracker[]>(R.GROW_TRACKER, {
+        ...QUIET,
+        ...(planId != null ? { params: { planId } } : {}),
+      }),
+    ),
+
+  getGrowTracker: (topicId: string) =>
+    call(() => api.get<GrowTopicTracker>(R.GROW_TRACKER_TOPIC(topicId), QUIET)),
+
+  saveGrowTracker: (topicId: string, payload: GrowTrackerUpdatePayload) =>
+    call(() => api.put<GrowTopicTracker>(R.GROW_TRACKER_TOPIC(topicId), payload, QUIET)),
 
   // ── Career (CAREER tier) ───────────────────────────────────────────────
   getCareerReadiness: (jobPrefix: string) =>
