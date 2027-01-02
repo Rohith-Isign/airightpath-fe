@@ -13,6 +13,9 @@ import {
   Target,
   Trash2,
 } from 'lucide-react';
+import { CodingTestAssign } from '@/components/admin/CodingTestAssign';
+import { CodingResultView } from '@/components/learning/CodingResultView';
+import { QuestionBankPicker } from '@/components/admin/QuestionBankPicker';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
@@ -200,6 +203,8 @@ function ManageAccessDialog({
   const [savedOverrides, setSavedOverrides] = useState<JobResultVisibility[]>([]);
   const [jobs, setJobs] = useState<JobOption[]>([]);
   const [requests, setRequests] = useState<CareerSupportRequest[]>([]);
+  const [resultId, setResultId] = useState<string | null>(null);
+  const [bankPick, setBankPick] = useState<{ jobPrefix: string; onUse: (file: File) => void } | null>(null);
 
   const fail = useCallback(
     (err: unknown, fallback: string) =>
@@ -284,197 +289,227 @@ function ManageAccessDialog({
   const today = new Date().toISOString().slice(0, 10);
 
   return (
-    <Modal
-      isOpen
-      onClose={onClose}
-      size="xl"
-      title="Manage learning access"
-      footer={
-        <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="min-w-0 text-xs text-[var(--textSecondary)]">
-            {loading ? (
-              'Loading…'
-            ) : gets.length > 0 ? (
-              <>
-                <span className="font-semibold text-[var(--text)]">
-                  {dirty ? 'After saving, candidate gets:' : 'Candidate has:'}
-                </span>{' '}
-                {gets.join(' · ')}
-              </>
-            ) : (
-              <span className="font-semibold text-[var(--error)]">
-                {dirty ? 'After saving, candidate will have no learning access.' : 'Candidate has no learning access.'}
-              </span>
-            )}
-          </p>
-          <div className="flex shrink-0 gap-2">
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={save} isLoading={saving} disabled={loading || !dirty}>
-              {dirty ? 'Save changes' : 'No changes'}
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      {loading ? (
-        <div className="flex justify-center py-10" role="status" aria-label="Loading access settings">
-          <Loader2 className="h-6 w-6 animate-spin text-[var(--primary)]" />
-        </div>
-      ) : (
-        <div className="space-y-6">
-          <CandidateCard
-            name={candidateName}
-            email={candidateEmail}
-            jobs={jobs}
-            current={current}
-            savedGets={candidateGets(saved, hasResults)}
-          />
-
-          <Step n={1} title="Quick setup: one click turns on everything needed">
-            <div className="grid gap-3 md:grid-cols-2">
-              <ModeCard
-                icon={<Target size={18} />}
-                title="From their interview results"
-                tag={hasResults ? 'Recommended' : undefined}
-                active={mode === 'results'}
-                disabled={!hasResults}
-                disabledText="Needs at least one scored assessment or interview."
-                points={[
-                  'Releases L1–L4 results to the candidate',
-                  'Opens My interview roadmap: high-focus topics from their weak answers',
-                  'Lessons, topic tests and a final test per job',
-                ]}
-                onChoose={() => choose('results')}
-              />
-              <ModeCard
-                icon={<Sprout size={18} />}
-                title="Learn from scratch"
-                tag={!hasResults ? 'Recommended' : undefined}
-                active={mode === 'scratch'}
-                points={[
-                  'For candidates starting out, with or without an interview',
-                  'Opens a starter learning roadmap: core skills step by step, Basics → Advanced',
-                  'Job-ready skills, practice, chapter tests and the AI professor. No results released',
-                ]}
-                onChoose={() => choose('scratch')}
-              />
+    <>
+      <Modal
+        isOpen
+        // Escape closes the window open on top, not this dialog with it.
+        onClose={() => !bankPick && !resultId && onClose()}
+        size="xl"
+        title="Manage learning access"
+        footer={
+          <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="min-w-0 text-xs text-[var(--textSecondary)]">
+              {loading ? (
+                'Loading…'
+              ) : gets.length > 0 ? (
+                <>
+                  <span className="font-semibold text-[var(--text)]">
+                    {dirty ? 'After saving, candidate gets:' : 'Candidate has:'}
+                  </span>{' '}
+                  {gets.join(' · ')}
+                </>
+              ) : (
+                <span className="font-semibold text-[var(--error)]">
+                  {dirty
+                    ? 'After saving, candidate will have no learning access.'
+                    : 'Candidate has no learning access.'}
+                </span>
+              )}
+            </p>
+            <div className="flex shrink-0 gap-2">
+              <Button variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button onClick={save} isLoading={saving} disabled={loading || !dirty}>
+                {dirty ? 'Save changes' : 'No changes'}
+              </Button>
             </div>
-            {mode === null && (
-              <p className="text-xs text-[var(--textSecondary)]">
-                Pick one to turn everything on in one click, or switch items on one by one in step 2.
-              </p>
-            )}
-          </Step>
+          </div>
+        }
+      >
+        {loading ? (
+          <div className="flex justify-center py-10" role="status" aria-label="Loading access settings">
+            <Loader2 className="h-6 w-6 animate-spin text-[var(--primary)]" />
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <CandidateCard
+              name={candidateName}
+              email={candidateEmail}
+              jobs={jobs}
+              current={current}
+              savedGets={candidateGets(saved, hasResults)}
+            />
 
-          <Step n={2} title="Or give access one by one">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-[var(--text)]">Results the candidate can see</p>
-                  <div className="flex gap-2 text-xs">
-                    <button
-                      type="button"
-                      className="font-medium text-[var(--primary)] hover:underline"
-                      onClick={() => setDraft((d) => ({ ...d, results: ALL }))}
-                    >
-                      All
-                    </button>
-                    <button
-                      type="button"
-                      className="font-medium text-[var(--textSecondary)] hover:underline"
-                      onClick={() => setDraft((d) => ({ ...d, results: NONE }))}
-                    >
-                      None
-                    </button>
+            <Step n={1} title="Quick setup: one click turns on everything needed">
+              <div className="grid gap-3 md:grid-cols-2">
+                <ModeCard
+                  icon={<Target size={18} />}
+                  title="From their interview results"
+                  tag={hasResults ? 'Recommended' : undefined}
+                  active={mode === 'results'}
+                  disabled={!hasResults}
+                  disabledText="Needs at least one scored assessment or interview."
+                  points={[
+                    'Releases L1–L4 results to the candidate',
+                    'Opens My interview roadmap: high-focus topics from their weak answers',
+                    'Lessons, topic tests and a final test per job',
+                  ]}
+                  onChoose={() => choose('results')}
+                />
+                <ModeCard
+                  icon={<Sprout size={18} />}
+                  title="Learn from scratch"
+                  tag={!hasResults ? 'Recommended' : undefined}
+                  active={mode === 'scratch'}
+                  points={[
+                    'For candidates starting out, with or without an interview',
+                    'Opens a starter learning roadmap: core skills step by step, Basics → Advanced',
+                    'Job-ready skills, practice, chapter tests and the AI professor. No results released',
+                  ]}
+                  onChoose={() => choose('scratch')}
+                />
+              </div>
+              {mode === null && (
+                <p className="text-xs text-[var(--textSecondary)]">
+                  Pick one to turn everything on in one click, or switch items on one by one in step 2.
+                </p>
+              )}
+            </Step>
+
+            <Step n={2} title="Or give access one by one">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-[var(--text)]">Results the candidate can see</p>
+                    <div className="flex gap-2 text-xs">
+                      <button
+                        type="button"
+                        className="font-medium text-[var(--primary)] hover:underline"
+                        onClick={() => setDraft((d) => ({ ...d, results: ALL }))}
+                      >
+                        All
+                      </button>
+                      <button
+                        type="button"
+                        className="font-medium text-[var(--textSecondary)] hover:underline"
+                        onClick={() => setDraft((d) => ({ ...d, results: NONE }))}
+                      >
+                        None
+                      </button>
+                    </div>
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {LEVEL_KEYS.map((k) => (
+                      <Toggle
+                        key={k}
+                        label={k.toUpperCase()}
+                        hint={LEVEL_NAME[k]}
+                        checked={draft.results[k]}
+                        onChange={(v) => setDraft((d) => ({ ...d, results: { ...d.results, [k]: v } }))}
+                      />
+                    ))}
+                  </div>
+                  {!hasResults && (
+                    <p className="text-xs text-[var(--textSecondary)]">
+                      No scored results yet. Levels switched on here show as soon as a result is scored.
+                    </p>
+                  )}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {LEVEL_KEYS.map((k) => (
+
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-[var(--text)]">Modules</p>
+                  {PLANS.map((p) => (
                     <Toggle
-                      key={k}
-                      label={k.toUpperCase()}
-                      hint={LEVEL_NAME[k]}
-                      checked={draft.results[k]}
-                      onChange={(v) => setDraft((d) => ({ ...d, results: { ...d.results, [k]: v } }))}
+                      key={p.key}
+                      label={p.label}
+                      hint={p.hint}
+                      checked={draft[p.key]}
+                      onChange={(v) => setDraft((d) => ({ ...d, [p.key]: v }))}
                     />
                   ))}
                 </div>
-                {!hasResults && (
-                  <p className="text-xs text-[var(--textSecondary)]">
-                    No scored results yet. Levels switched on here show as soon as a result is scored.
-                  </p>
-                )}
               </div>
 
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-[var(--text)]">Modules</p>
-                {PLANS.map((p) => (
-                  <Toggle
-                    key={p.key}
-                    label={p.label}
-                    hint={p.hint}
-                    checked={draft[p.key]}
-                    onChange={(v) => setDraft((d) => ({ ...d, [p.key]: v }))}
+              {anyPlan && (
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                  <Input
+                    type="date"
+                    label="Access ends on (optional)"
+                    min={today}
+                    value={draft.expiresOn}
+                    onChange={(e) => setDraft((d) => ({ ...d, expiresOn: e.target.value }))}
+                    helperText="Leave empty for no end date."
                   />
-                ))}
-              </div>
-            </div>
+                  <Textarea
+                    label="Note (optional)"
+                    rows={2}
+                    maxLength={2000}
+                    value={draft.note}
+                    onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
+                    placeholder="e.g. Granted after L2 review"
+                  />
+                </div>
+              )}
+              {(anyPlan || levelsShown(draft.results).length > 0) && (
+                <button
+                  type="button"
+                  onClick={removeAll}
+                  className="text-xs font-medium text-[var(--error)] hover:underline"
+                >
+                  Remove all access
+                </button>
+              )}
+            </Step>
 
-            {anyPlan && (
-              <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-                <Input
-                  type="date"
-                  label="Access ends on (optional)"
-                  min={today}
-                  value={draft.expiresOn}
-                  onChange={(e) => setDraft((d) => ({ ...d, expiresOn: e.target.value }))}
-                  helperText="Leave empty for no end date."
-                />
-                <Textarea
-                  label="Note (optional)"
-                  rows={2}
-                  maxLength={2000}
-                  value={draft.note}
-                  onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
-                  placeholder="e.g. Granted after L2 review"
-                />
-              </div>
-            )}
-            {(anyPlan || levelsShown(draft.results).length > 0) && (
-              <button
-                type="button"
-                onClick={removeAll}
-                className="text-xs font-medium text-[var(--error)] hover:underline"
-              >
-                Remove all access
-              </button>
-            )}
-          </Step>
-
-          {hasResults && (
-            <Advanced count={effectiveOverrides.length}>
-              <JobOverrides jobs={jobs} overrides={overrides} onChange={setOverrides} />
-              <PreviewPanel
+            <Step n={3} title="Assign weekly and final coding tests">
+              <CodingTestAssign
                 candidateEmail={candidateEmail}
+                candidateName={candidateName}
                 jobs={jobs}
-                results={draft.results}
-                overrides={effectiveOverrides}
-                onError={fail}
+                learnOn={saved.learnEnabled && !current?.expired}
+                onPickFromBank={(jobPrefix, onUse) => setBankPick({ jobPrefix, onUse })}
+                onViewResult={setResultId}
               />
-            </Advanced>
-          )}
+            </Step>
 
-          <SupportRequests
-            requests={requests}
-            defaultAssignee={user?.email ?? ''}
-            onUpdated={(r) => setRequests((prev) => prev.map((x) => (x.id === r.id ? r : x)))}
-            onError={fail}
-          />
-        </div>
+            {hasResults && (
+              <Advanced count={effectiveOverrides.length}>
+                <JobOverrides jobs={jobs} overrides={overrides} onChange={setOverrides} />
+                <PreviewPanel
+                  candidateEmail={candidateEmail}
+                  jobs={jobs}
+                  results={draft.results}
+                  overrides={effectiveOverrides}
+                  onError={fail}
+                />
+              </Advanced>
+            )}
+
+            <SupportRequests
+              requests={requests}
+              defaultAssignee={user?.email ?? ''}
+              onUpdated={(r) => setRequests((prev) => prev.map((x) => (x.id === r.id ? r : x)))}
+              onError={fail}
+            />
+          </div>
+        )}
+      </Modal>
+      {resultId && (
+        <Modal isOpen size="xl" title={`Coding result: ${candidateName}`} onClose={() => setResultId(null)}>
+          <CodingResultView load={() => learningService.admin.codingTestResult(resultId)} />
+        </Modal>
       )}
-    </Modal>
+      {bankPick && (
+        <QuestionBankPicker
+          isOpen
+          type="CODING"
+          jobPrefix={bankPick.jobPrefix}
+          onUse={bankPick.onUse}
+          onClose={() => setBankPick(null)}
+        />
+      )}
+    </>
   );
 }
 

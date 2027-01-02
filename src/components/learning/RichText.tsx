@@ -145,7 +145,7 @@ function inline(text: string): ReactNode {
       return (
         <code
           key={i}
-          className="rounded bg-[var(--surfaceHover)] px-1 py-0.5 font-mono text-[0.85em] text-[var(--primary)]"
+          className="rounded border border-emerald-200/70 bg-emerald-50/70 px-1 py-px font-mono text-[0.86em] font-medium text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
         >
           {part.slice(1, -1)}
         </code>

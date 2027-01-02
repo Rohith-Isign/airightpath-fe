@@ -215,7 +215,7 @@ export function CareerPlanPanel({ jobPrefix, onSwitchToGrow }: CareerPlanPanelPr
                       <span className="text-sm font-medium text-[var(--text)]">{s.skillName}</span>
                       <span className="flex gap-2">
                         <Badge variant="default" size="sm">
-                          Baseline {s.baselineScore == null ? 'not assessed' : s.baselineScore}
+                          Baseline {s.baselineScore ?? '—'}
                         </Badge>
                         <Badge variant={s.delta != null && s.delta > 0 ? 'success' : 'info'} size="sm">
                           Now {s.currentScore ?? '—'}

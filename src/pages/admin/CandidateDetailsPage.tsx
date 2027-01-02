@@ -2,7 +2,8 @@ import { INTERVIEW_ASSIGN_STAGES } from '@/utils/interview-assign-stages';
 import { STRINGS } from '@/constants/strings';
 import { Input } from '@/components/ui/Input';
 import { Pagination } from '@/components/ui/Pagination';
-import { INTERVIEW_PHASES, stageOf } from '@/utils/interview-phase';
+import { buildExpertPhases, EXPERT_PHASES, INTERVIEW_PHASES, stageOf, type ExpertPhase } from '@/utils/interview-phase';
+import { assessmentService } from '@/services/assessment.service';
 import { ResumeViewerModal } from '@/components/admin/ResumeViewerModal';
 import { resumeExtensionForType } from '@/utils/file.utils';
 import { useState, useEffect, useMemo, useRef } from 'react';
@@ -76,6 +77,7 @@ const ASSIGN_STAGES: JobApplicationStatus[] = [
   'RECONFIRMED',
   'EXAM_SENT',
   'EXAM_COMPLETED',
+  ...EXPERT_PHASES,
 ];
 
 /**
@@ -95,6 +97,7 @@ const ASSIGN_STAGES: JobApplicationStatus[] = [
  */
 const INTERVIEW_COLUMN_STAGES: JobApplicationStatus[] = [
   'EXAM_COMPLETED',
+  ...EXPERT_PHASES,
   'INTERVIEW_SCHEDULED',
   'INTERVIEW_COMPLETED',
   ...INTERVIEW_PHASES,
@@ -103,6 +106,7 @@ const INTERVIEW_COLUMN_STAGES: JobApplicationStatus[] = [
 
 const RESULT_STAGES: JobApplicationStatus[] = [
   'EXAM_COMPLETED',
+  ...EXPERT_PHASES,
   'INTERVIEW_SCHEDULED',
   'INTERVIEW_COMPLETED',
   ...INTERVIEW_PHASES,
@@ -119,6 +123,7 @@ const RESULT_STAGES: JobApplicationStatus[] = [
 const EXAM_STAGES: JobApplicationStatus[] = [
   'EXAM_SENT',
   'EXAM_COMPLETED',
+  ...EXPERT_PHASES,
   'INTERVIEW_SCHEDULED',
   'INTERVIEW_COMPLETED',
   ...INTERVIEW_PHASES,
@@ -140,6 +145,8 @@ const STAGES: JobApplicationStatus[] = [
   'RECONFIRMED',
   'EXAM_SENT',
   'EXAM_COMPLETED',
+  // L1 Expert DSA Coding follow-up, derived from CODING_EXPERT assessments.
+  ...EXPERT_PHASES,
   // One phase per interview round, in the order a candidate moves through them.
   ...INTERVIEW_PHASES,
   'SELECTED',
@@ -238,6 +245,8 @@ const STAGE_ACTIONS: Record<string, BulkAction[]> = {
   // L2 dropped out could not be given another, because their stage had already
   // moved past the one button that could book it.
   EXAM_COMPLETED: ['rejection'],
+  EXPERT_SENT: ['rejection'],
+  EXPERT_DONE: ['rejection'],
   INTERVIEW_SCHEDULED: ['rejection'],
   INTERVIEW_COMPLETED: ['success', 'rejection'],
   L2_SENT: ['rejection'],
@@ -321,6 +330,8 @@ export function CandidateDetailsPage() {
 
   // Candidate detail modal
   const [selectedCandidate, setSelectedCandidate] = useState<JobApplicationDTO | null>(null);
+  // Expert DSA Coding phases per candidate email (fetched once per job via slim projections).
+  const [expertPhases, setExpertPhases] = useState<Map<string, ExpertPhase>>(new Map());
 
   // Manual shortlist / referral validation in-flight flags
   const [shortlisting, setShortlisting] = useState(false);
@@ -344,9 +355,22 @@ export function CandidateDetailsPage() {
 
   useEffect(() => {
     setCandidates([]);
+    setExpertPhases(new Map());
     if (selectedPrefix) fetchCandidates();
     setSelectedEmails(new Set());
   }, [selectedPrefix]);
+
+  async function fetchExpertPhases(prefix: string) {
+    try {
+      const res = await assessmentService.getAssessmentsByJobPrefix(prefix, { silent: true });
+      if (latestPrefix.current === prefix) {
+        setExpertPhases(buildExpertPhases(Array.isArray(res.data) ? res.data : []));
+      }
+    } catch {
+      // Best-effort: failure leaves candidates in their stored EXAM_SENT / EXAM_COMPLETED tabs.
+      if (latestPrefix.current === prefix) setExpertPhases(new Map());
+    }
+  }
 
   async function fetchJobs() {
     setLoadingJobs(true);
@@ -363,6 +387,7 @@ export function CandidateDetailsPage() {
   async function fetchCandidates() {
     if (!selectedPrefix) return;
     const prefix = selectedPrefix;
+    void fetchExpertPhases(prefix);
     try {
       const res = await jobApplicationService.getByPrefix(prefix);
       // A slow answer for a job the admin has already left must not overwrite the one now on screen.
@@ -394,9 +419,11 @@ export function CandidateDetailsPage() {
     reload: reloadInterviews,
   } = useJobInterviews(selectedPrefix);
 
-  /** The tab a candidate sits on: their stored status, with the interview stage split into L2 and L3 phases. */
-  const stageFor = (c: JobApplicationDTO) =>
-    stageOf(c.status, interviewStandings.get(getAppEmail(c).toLowerCase()));
+  /** The tab a candidate sits on: their stored status, with Expert DSA and interview rounds split into phases. */
+  const stageFor = (c: JobApplicationDTO) => {
+    const email = getAppEmail(c).toLowerCase();
+    return stageOf(c.status, interviewStandings.get(email), expertPhases.get(email));
+  };
 
   // Find one person among many: name, email, phone or role, case-insensitive, every word must match. The tab counts
   // follow the search, so the tab the person is in is the one that still shows a number.
@@ -773,6 +800,22 @@ export function CandidateDetailsPage() {
     });
   }
 
+  // Go to the Assign page pre-set to Expert DSA Coding (separate advanced L1 section).
+  function handleAssignExpertDsa() {
+    if (selectedEmails.size === 0) {
+      showToast(MESSAGES.admin.common.selectCandidate, 'warning');
+      return;
+    }
+    navigate(ROUTES.ADMIN.ASSESSMENTS_ASSIGN, {
+      state: {
+        jobPrefix: selectedPrefix,
+        emails: Array.from(selectedEmails),
+        preselectType: 'CODING_EXPERT',
+        from: { label: STRINGS.candidatesAdmin.backTo, path: ROUTES.ADMIN.CANDIDATES },
+      },
+    });
+  }
+
   /** Where the results screens should send the admin back to. */
   const resultsOrigin = { label: STRINGS.candidatesAdmin.backTo, path: ROUTES.ADMIN.CANDIDATES };
 
@@ -824,7 +867,7 @@ export function CandidateDetailsPage() {
 
   const hasCompletedL1 = (email: string) => {
     const standing = standings.get(email.toLowerCase());
-    return !!(standing?.aptitude.sat || standing?.coding.sat);
+    return !!(standing?.aptitude.sat || standing?.coding.sat || standing?.codingExpert.sat);
   };
 
   const hasCompletedInterview = (email: string) =>
@@ -834,6 +877,7 @@ export function CandidateDetailsPage() {
 
   const STRENGTHOUT_ELIGIBLE_STAGES: JobApplicationStatus[] = [
     'EXAM_COMPLETED',
+    ...EXPERT_PHASES,
     'L2_DONE' as JobApplicationStatus,
     'L3_SENT' as JobApplicationStatus,
     'L3_DONE' as JobApplicationStatus,
@@ -1241,6 +1285,22 @@ export function CandidateDetailsPage() {
                   {assignButtonLabel(activeStage)}
                 </Button>
               )}
+              {ASSIGN_STAGES.includes(activeStage) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<ClipboardList size={16} />}
+                  onClick={handleAssignExpertDsa}
+                  title="Assign the single expert-level DSA coding question (L1)"
+                >
+                  {EXPERT_PHASES.includes(activeStage)
+                    ? 'Reassign Expert DSA'
+                    : activeStage === 'APPLIED' || activeStage === 'SHORTLISTED' || activeStage === 'ACKNOWLEDGED'
+                      ? 'Send Expert DSA Directly'
+                      : 'Assign Expert DSA'}
+                  {selectedEmails.size > 0 ? ` (${selectedEmails.size})` : ''}
+                </Button>
+              )}
               {/* Booking an interview reads as the sibling of assigning an
                   assessment, so it sits next to it and behaves the same way:
                   pick candidates, press this, choose what they get. Offered on
@@ -1262,7 +1322,9 @@ export function CandidateDetailsPage() {
                   const short = INTERVIEW_ROUND_SHORT[round];
                   // The step that follows the phase being looked at leads: L2 once the exam is done, L3 once L2 is.
                   const isNextStep =
-                    (round === 'L2_TECHNICAL' && activeStage === ('EXAM_COMPLETED' as JobApplicationStatus)) ||
+                    (round === 'L2_TECHNICAL' &&
+                      (activeStage === ('EXAM_COMPLETED' as JobApplicationStatus) ||
+                        activeStage === ('EXPERT_DONE' as JobApplicationStatus))) ||
                     (round === 'L3_ADVANCED_TECHNICAL' && activeStage === ('L2_DONE' as JobApplicationStatus)) ||
                     (round === 'L4_MANAGERIAL' && activeStage === ('L3_DONE' as JobApplicationStatus));
                   return (

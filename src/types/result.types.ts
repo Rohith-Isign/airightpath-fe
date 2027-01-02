@@ -1,7 +1,7 @@
 export interface Result {
   id: number;
   candidateEmail: string;
-  assessmentType: 'APTITUDE' | 'CODING';
+  assessmentType: 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
   score: number;
   status?: 'PASSED' | 'FAILED';
   totalMarks?: number;

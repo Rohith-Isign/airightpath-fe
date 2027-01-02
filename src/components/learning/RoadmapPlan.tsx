@@ -1,25 +1,36 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   ArrowRight,
   BookMarked,
   CheckCircle2,
   ChevronDown,
   Circle,
   CircleDot,
-  Flag,
   Flame,
   Lock,
   MessageCircle,
   Minus,
   TrendingDown,
   TrendingUp,
-  Trophy,
 } from 'lucide-react';
 import { ROUTES } from '@/config/routes';
+import { CodingTestCards } from '@/components/learning/CodingTestCards';
 import { isSoftSkill, orderSkills } from '@/utils/learning-order';
-import type { LearningPlan, LearningTopic, SkillGapItem, SkillGapReport } from '@/types/learning.types';
+import { learningService } from '@/services/learning.service';
+import type {
+  AdminCandidateLearningSummary,
+  LearningPlan,
+  LearningTopic,
+  SkillGapItem,
+  SkillGapReport,
+} from '@/types/learning.types';
 import type { ChapterRef, PracticeLevel, SkillLink } from '@/types/practice.types';
+import {
+  SkillLearningTrackerDrawer,
+  type TrackerSkillSnapshot,
+} from '@/components/learning/roadmap/SkillLearningTrackerDrawer';
 
 /** The three stages every skill goes through, matching the tutorial's levels. */
 const STAGES: {
@@ -103,7 +114,7 @@ interface Standing {
   target: number;
   /** Change between the two most recent rounds that scored it. */
   trend: number | null;
-  label: 'Fix first' | 'Improve' | 'Almost there' | 'Strong' | 'Not tested';
+  label: 'Fix first' | 'Improve' | 'Almost there' | 'Strong' | 'To improve';
 }
 
 function buildStandings(report: SkillGapReport | null, order: string[]): Standing[] {
@@ -113,7 +124,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
     const k = name.toLowerCase();
     let row = rows.get(k);
     if (!row) {
-      row = { name, scores: {}, target, trend: null, label: 'Not tested' };
+      row = { name, scores: {}, target, trend: null, label: 'To improve' };
       rows.set(k, row);
     }
     return row;
@@ -124,7 +135,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
     const score = gap.currentScore;
     row.label =
       gap.status === 'NOT_ASSESSED' || score == null
-        ? 'Not tested'
+        ? 'To improve'
         : gap.priority === 'HIGH' || score < 50
           ? 'Fix first'
           : score >= gap.targetScore - 5
@@ -154,7 +165,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
     }
   }
   const rank = (l: Standing['label']) =>
-    l === 'Fix first' ? 0 : l === 'Improve' ? 1 : l === 'Almost there' ? 2 : l === 'Not tested' ? 3 : 4;
+    l === 'Fix first' ? 0 : l === 'Improve' ? 1 : l === 'Almost there' ? 2 : l === 'To improve' ? 3 : 4;
   const placed = (name: string) => {
     const i = order.findIndex((o) => o.toLowerCase() === name.toLowerCase());
     return i === -1 ? order.length : i;
@@ -162,10 +173,7 @@ function buildStandings(report: SkillGapReport | null, order: string[]): Standin
   return list.sort((a, b) => rank(a.label) - rank(b.label) || placed(a.name) - placed(b.name));
 }
 
-/** Study pace the week estimates assume: about an hour a day. */
-const MINUTES_PER_WEEK = 7 * 60;
 /** Time for one tutorial chapter (read, run the examples, practise). */
-const CHAPTER_MINUTES = 25;
 
 type StageState = 'done' | 'current' | 'next' | 'empty';
 
@@ -176,9 +184,6 @@ interface Stage {
   state: StageState;
   done: number;
   total: number;
-  minutes: number;
-  weekFrom: number;
-  weekTo: number;
 }
 
 interface SkillRow {
@@ -193,15 +198,14 @@ interface SkillRow {
 
 /**
  * The interview roadmap as an upskilling journey the candidate wants to follow:
- * 1. A hero with job readiness (scores from the released results), how long the
- *    plan takes at an hour a day, and one "next step" button.
+ * 1. A hero with job readiness (scores from the released results) and one
+ *    "next step" button.
  * 2. A snapshot card per skill: where they are, the target, the level to start at.
  * 3. The journey: a timeline of every skill's Basics → Intermediate → Advanced
- *    stages with "You are here", the week each stage falls in, and inside each
- *    stage the interview lessons and the matching tutorial chapters.
+ *    stages with "You are here", and inside each stage the interview lessons and the matching tutorial chapters.
  * 4. The finish line: the final test, then job ready.
  * Technical skills come first; soft skills such as communication last. Every state
- * comes from saved progress and released results; only the weeks are an estimate.
+ * comes from saved progress and released results.
  */
 export function RoadmapPlan({
   plan,
@@ -217,25 +221,43 @@ export function RoadmapPlan({
   links: SkillLink[] | undefined;
   /** Sits opposite the title, where the job picker goes. */
   headerRight?: ReactNode;
-  onOpenTopic: (topicId: string) => void;
-  /** Opens a skill's tutorial (or one chapter) inside the roadmap instead of leaving it. */
-  onOpenChapter?: (skillName: string, topicKey?: string) => void;
+  onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
+  /** Opens a skill's roadmap view first (Screenshot 3), optionally highlighting a topic before its lesson. */
+  onOpenChapter?: (skillName: string, topicKey?: string, highlightTopicId?: string) => void;
   onFinal: () => void;
 }) {
   const navigate = useNavigate();
   const here = useLocation();
+  // Always route Overview → Skill Roadmap (Basic/Int/Adv + transcript gaps) → Lesson/Exam.
+  const openSkillRoadmap = (skillName: string, highlightTopicId?: string) => {
+    if (onOpenChapter) return onOpenChapter(skillName, undefined, highlightTopicId);
+    const matched = links?.find((l) => l.skillName.toLowerCase() === skillName.toLowerCase());
+    const key = matched?.subjectKey ?? skillName.toLowerCase();
+    navigate(ROUTES.CANDIDATE.learnSkills(key, undefined, here.pathname + here.search));
+  };
   // Tutorial links come back here with the ← button.
   const openTutorial = (subjectKey: string, topicKey?: string) => {
-    const skill = links?.find((l) => l.subjectKey === subjectKey)?.skillName;
-    if (onOpenChapter && skill) return onOpenChapter(skill, topicKey);
+    const matched = links?.find((l) => l.subjectKey === subjectKey)?.skillName;
+    const skillName =
+      matched ?? plan.topics.find((t) => t.skillName.toLowerCase() === subjectKey.toLowerCase())?.skillName ?? subjectKey;
+    if (onOpenChapter) return onOpenChapter(skillName, topicKey);
     navigate(ROUTES.CANDIDATE.learnSkills(subjectKey, topicKey, here.pathname + here.search));
   };
 
   const rows = useMemo<SkillRow[]>(() => {
     const gaps = report?.gaps ?? [];
+    const reqSkills = report?.requiredSkills ?? [];
+    const reqSet = new Set(reqSkills.map((s) => s.trim().toLowerCase()));
+    const orderedAll = orderSkills(plan.topics, gaps);
+    // Keep only skills configured on this Job ID when requiredSkills are present.
+    const matchedNames =
+      reqSet.size > 0
+        ? orderedAll.filter((name) => reqSet.has(name.trim().toLowerCase()))
+        : orderedAll;
+    const skillList = matchedNames.length > 0 ? matchedNames : orderedAll;
+
     let currentGiven = false;
-    let minutesSoFar = 0;
-    return orderSkills(plan.topics, gaps).map((name) => {
+    return skillList.map((name) => {
       const topics = plan.topics.filter((t) => t.skillName === name);
       const link = links?.find((l) => l.skillName === name);
       const stages = STAGES.map((meta): Stage => {
@@ -251,14 +273,7 @@ export function RoadmapPlan({
           state = 'current';
           currentGiven = true;
         }
-        // Remaining work only: finished lessons and mastered chapters cost no more time.
-        const minutes =
-          inStage.filter((t) => t.status !== 'COMPLETED').reduce((m, t) => m + (t.estimatedMinutes || 30), 0) +
-          chapters.filter((c) => !c.mastered).length * CHAPTER_MINUTES;
-        const weekFrom = Math.floor(minutesSoFar / MINUTES_PER_WEEK) + 1;
-        minutesSoFar += minutes;
-        const weekTo = Math.max(weekFrom, Math.ceil(minutesSoFar / MINUTES_PER_WEEK));
-        return { meta, topics: inStage, chapters, state, done, total, minutes, weekFrom, weekTo };
+        return { meta, topics: inStage, chapters, state, done, total };
       });
       return {
         name,
@@ -273,16 +288,18 @@ export function RoadmapPlan({
   }, [plan.topics, report, links]);
 
   const allDone = plan.progress.topicsTotal > 0 && plan.progress.topicsCompleted === plan.progress.topicsTotal;
-  const totalMinutes = rows.reduce((m, r) => m + r.stages.reduce((n, s) => n + s.minutes, 0), 0);
   const rounds = useMemo(() => buildRounds(report), [report]);
-  const standings = useMemo(
-    () =>
-      buildStandings(
-        report,
-        rows.map((r) => r.name),
-      ),
-    [report, rows],
-  );
+  const standings = useMemo(() => {
+    const all = buildStandings(
+      report,
+      rows.map((r) => r.name),
+    );
+    const req = report?.requiredSkills ?? [];
+    if (req.length === 0) return all;
+    const reqSet = new Set(req.map((s) => s.trim().toLowerCase()));
+    const matched = all.filter((st) => reqSet.has(st.name.trim().toLowerCase()));
+    return matched.length > 0 ? matched : all;
+  }, [report, rows]);
   const advancedTopics = rows
     .filter((row) => !row.soft)
     .flatMap((row) => {
@@ -297,6 +314,17 @@ export function RoadmapPlan({
   return (
     <div className="space-y-6">
       <PageTitle plan={plan} attempted={attempted} right={headerRight} />
+      <JobSkillsOverview
+        requiredSkills={report?.requiredSkills ?? []}
+        rows={rows}
+        standings={standings}
+        plan={plan}
+        links={links}
+        onOpenSkill={onOpenChapter ? (skill) => openSkillRoadmap(skill) : undefined}
+        onOpenTopic={onOpenTopic}
+        onOpenTutorial={openTutorial}
+        onFinal={onFinal}
+      />
       {attempted.length > 0 && <RoundJourney rounds={rounds} advancedTopics={advancedTopics} />}
       <NextStep
         plan={plan}
@@ -304,30 +332,432 @@ export function RoadmapPlan({
         standings={standings}
         rounds={rounds}
         allDone={allDone}
-        totalMinutes={totalMinutes}
-        onOpenTopic={onOpenTopic}
-        onTutorial={openTutorial}
+        onOpenSkill={openSkillRoadmap}
         onFinal={onFinal}
       />
       <HighFocus
         rows={rows}
         standings={standings}
         attempted={attempted}
-        onOpenTopic={onOpenTopic}
-        onTutorial={openTutorial}
+        onOpenSkill={openSkillRoadmap}
       />
-      {standings.length > 0 && <SkillStanding standings={standings} rounds={attempted} />}
+      {standings.length > 0 && (
+        <SkillStanding
+          standings={standings}
+          rounds={attempted}
+          onOpenSkill={openSkillRoadmap}
+        />
+      )}
       <Journey
         rows={rows}
-        allDone={allDone}
-        plan={plan}
         nextRound={nextRound}
         standings={standings}
-        onOpenTopic={onOpenTopic}
+        onOpenTopic={(id) => {
+          const t = plan.topics.find((tp) => tp.id === id);
+          if (t) openSkillRoadmap(t.skillName, t.id);
+          else onOpenTopic(id);
+        }}
         onTutorial={openTutorial}
-        onFinal={onFinal}
       />
       {attempted.length > 0 && <RoundNotes rounds={attempted} standings={standings} />}
+    </div>
+  );
+}
+
+// ── Executive overview: every admin-entered job skill + live metrics ────────
+
+/**
+ * Displays every skill configured by the admin on this Job Post (never guessed
+ * from the description) alongside live roadmap progress, gap status, and test scores.
+ */
+function JobSkillsOverview({
+  requiredSkills,
+  rows,
+  standings,
+  plan,
+  links,
+  onOpenSkill,
+  onOpenTopic,
+  onOpenTutorial,
+  onFinal,
+}: {
+  requiredSkills: string[];
+  rows: SkillRow[];
+  standings: Standing[];
+  plan: LearningPlan;
+  links: SkillLink[] | undefined;
+  onOpenSkill?: (skillName: string) => void;
+  onOpenTopic: (topicId: string, tab?: 'lesson' | 'test') => void;
+  onOpenTutorial: (subjectKey: string, topicKey?: string) => void;
+  onFinal: () => void;
+}) {
+  const [trackerOpen, setTrackerOpen] = useState(false);
+  const [trackerInitialTab, setTrackerInitialTab] = useState<'skills' | 'updates'>('skills');
+  const [tracking, setTracking] = useState<AdminCandidateLearningSummary | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  const syncProgress = useCallback(async () => {
+    if (!plan.jobPrefix) return;
+    setSyncing(true);
+    try {
+      const fresh = await learningService.getMyProgress(plan.jobPrefix);
+      setTracking(fresh);
+      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    } finally {
+      setSyncing(false);
+    }
+  }, [plan.jobPrefix]);
+
+  // Sync automatically on mount & whenever roadmap completion/scores change.
+  const scoreSignature = useMemo(
+    () => plan.topics.map((t) => `${t.id}:${t.status}:${t.testScore ?? ''}`).join('|'),
+    [plan.topics],
+  );
+  useEffect(() => {
+    void syncProgress();
+  }, [syncProgress, scoreSignature]);
+
+  const skillsList = requiredSkills.length > 0 ? requiredSkills : rows.map((r) => r.name);
+
+  // Build rich live snapshots dynamically for every skill configured on this job.
+  const trackerSkills = useMemo<TrackerSkillSnapshot[]>(() => {
+    return skillsList.map((skillName) => {
+      const row = rows.find((r) => r.name.toLowerCase() === skillName.toLowerCase());
+      const standing = standings.find((s) => s.name.toLowerCase() === skillName.toLowerCase());
+      const link = links?.find((l) => l.skillName.toLowerCase() === skillName.toLowerCase()) ?? row?.link;
+      const topics = row?.topics ?? plan.topics.filter((t) => t.skillName.toLowerCase() === skillName.toLowerCase());
+      const roadmapTotal = topics.length;
+      const roadmapDone = topics.filter((t) => t.status === 'COMPLETED').length;
+      const roadmapInProgress = topics.filter((t) => t.status === 'IN_PROGRESS').length;
+      const chapters = link?.path ?? [];
+      const chaptersTotal = chapters.length;
+      const chaptersMastered = chapters.filter((c) => c.mastered).length;
+      const combinedTotal = roadmapTotal + chaptersTotal;
+      const combinedDone = roadmapDone + chaptersMastered;
+      const combinedPercent = combinedTotal > 0 ? Math.round((combinedDone * 100) / combinedTotal) : standing?.label === 'Strong' ? 100 : 0;
+
+      const scored = topics.filter((t) => t.testScore != null);
+      const bestTestScore = scored.length
+        ? Math.max(...scored.map((t) => t.testScore ?? 0))
+        : null;
+      const trackedSkill = tracking?.skills.find((s) => s.skillName.toLowerCase() === skillName.toLowerCase());
+      const avgTestScore =
+        trackedSkill?.avgTestScore ??
+        (scored.length ? Math.round(scored.reduce((sum, t) => sum + (t.testScore ?? 0), 0) / scored.length) : null);
+
+      const stages = STAGES.map((meta) => {
+        const inStage = topics.filter((t) => (t.programStage ?? 'FOUNDATION') === meta.stage);
+        const ch = chapters.filter((c) => c.level === meta.level);
+        return {
+          stage: meta.stage,
+          label: meta.title,
+          done: inStage.filter((t) => t.status === 'COMPLETED').length + ch.filter((c) => c.mastered).length,
+          total: inStage.length + ch.length,
+          inProgress: inStage.filter((t) => t.status === 'IN_PROGRESS').length,
+        };
+      });
+
+      const nextTopic = topics.find((t) => t.status !== 'COMPLETED') ?? null;
+
+      return {
+        name: skillName,
+        statusLabel: standing?.label ?? (row?.gap?.currentScore == null ? 'To improve' : row.gap.currentScore >= 70 ? 'Strong' : 'Improve'),
+        baselineScore: row?.gap?.currentScore ?? trackedSkill?.baselineScore ?? null,
+        topics,
+        roadmapDone,
+        roadmapTotal,
+        roadmapInProgress,
+        chaptersMastered,
+        chaptersTotal,
+        combinedPercent,
+        bestTestScore,
+        avgTestScore,
+        stages,
+        nextTopic,
+        subjectKey: link?.subjectKey ?? null,
+      };
+    });
+  }, [skillsList, rows, standings, links, plan.topics, tracking]);
+
+  const combinedTotals = useMemo(() => {
+    const totalItems = trackerSkills.reduce((s, k) => s + k.roadmapTotal + k.chaptersTotal, 0);
+    const doneItems = trackerSkills.reduce((s, k) => s + k.roadmapDone + k.chaptersMastered, 0);
+    const pct = totalItems > 0 ? Math.round((doneItems * 100) / totalItems) : plan.progress.percentComplete;
+    const streak = tracking?.currentStreakDays ?? 0;
+    const focus = trackerSkills
+      .filter((k) => k.roadmapDone < k.roadmapTotal || k.chaptersMastered < k.chaptersTotal)
+      .sort((a, b) => a.combinedPercent - b.combinedPercent)[0];
+    return { totalItems, doneItems, pct, streak, focus };
+  }, [trackerSkills, plan.progress.percentComplete, tracking]);
+
+  const scoredTests = plan.topics.filter((t) => t.testScore != null);
+  const avgTestScore = scoredTests.length
+    ? Math.round(scoredTests.reduce((sum, t) => sum + (t.testScore ?? 0), 0) / scoredTests.length)
+    : null;
+  const gapsCount = standings.filter((s) => s.label === 'Fix first' || s.label === 'Improve' || s.label === 'To improve').length;
+
+  const openOrScrollToSkill = (skillName: string) => {
+    if (onOpenSkill) {
+      onOpenSkill(skillName);
+      return;
+    }
+    const idx = rows.findIndex((r) => r.name.toLowerCase() === skillName.toLowerCase());
+    if (idx >= 0) {
+      document.getElementById(`skill-${idx + 1}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const openTracker = (tab: 'skills' | 'updates' = 'skills') => {
+    setTrackerInitialTab(tab);
+    setTrackerOpen(true);
+    void syncProgress();
+  };
+
+  const miniR = 19;
+  const miniC = 2 * Math.PI * miniR;
+  const miniOffset = miniC - (Math.max(0, Math.min(100, combinedTotals.pct)) / 100) * miniC;
+
+  return (
+    <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+      {/* KPI Metrics Strip */}
+      <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] border-b border-[var(--border)] bg-gradient-to-r from-emerald-50/60 via-[var(--surface)] to-teal-50/40 dark:from-emerald-950/25 dark:via-[var(--surface)] dark:to-teal-950/15 sm:grid-cols-4 sm:divide-y-0">
+        <KpiMetric label="Job Skills" value={`${skillsList.length}`} sub="Configured by admin" />
+        <KpiMetric
+          label="Roadmap Progress"
+          value={`${plan.progress.percentComplete}%`}
+          sub={`${plan.progress.topicsCompleted} of ${plan.progress.topicsTotal} topics done`}
+          accent
+        />
+        <KpiMetric
+          label="Gaps to Close"
+          value={`${gapsCount}`}
+          sub="Target score: 70%+"
+        />
+        <KpiMetric
+          label="Avg Test Score"
+          value={avgTestScore != null ? `${avgTestScore}%` : '—'}
+          sub={scoredTests.length > 0 ? `${scoredTests.length} topic test(s) taken` : 'Pass 70%+ to complete'}
+        />
+      </div>
+
+      {/* Every Required Skill Card Grid + Live Learning Progress Tracker Box beside it */}
+      {skillsList.length > 0 && (
+        <div className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[var(--text)]">Required Skills for this Job</h3>
+              <p className="mt-0.5 text-xs text-[var(--textSecondary)]">
+                Every skill listed by the admin on this job posting — click any skill to learn, or open your live progress tracker beside it.
+              </p>
+            </div>
+            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              Saved permanently
+            </span>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {skillsList.map((skill) => {
+              const row = rows.find((r) => r.name.toLowerCase() === skill.toLowerCase());
+              const standing = standings.find((s) => s.name.toLowerCase() === skill.toLowerCase());
+              const snap = trackerSkills.find((s) => s.name.toLowerCase() === skill.toLowerCase());
+              const total = row?.topics.length ?? 0;
+              const done = row?.completed ?? 0;
+              const pct = snap?.combinedPercent ?? (total > 0 ? Math.round((done * 100) / total) : standing?.label === 'Strong' ? 100 : 0);
+              const bestTest = snap?.bestTestScore ?? null;
+              const score = row?.gap?.currentScore ?? null;
+              const statusLabel = standing?.label ?? (score == null ? 'To improve' : score >= 70 ? 'Strong' : 'Improve');
+              const badgeCls =
+                statusLabel === 'Strong'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : statusLabel === 'Fix first'
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                    : statusLabel === 'Improve' || statusLabel === 'To improve' || statusLabel === 'Almost there'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+
+              return (
+                <button
+                  key={skill}
+                  type="button"
+                  onClick={() => openOrScrollToSkill(skill)}
+                  className="group flex h-full flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--primary)] hover:shadow-sm"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-bold capitalize text-[var(--text)] group-hover:text-[var(--primary)]">
+                        {skill}
+                      </span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badgeCls}`}>
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-[var(--textSecondary)]">
+                      <span>
+                        {score != null ? `Interview: ${score}%` : statusLabel === 'Strong' ? 'Meets target (70%+)' : 'Target: 70%'}
+                      </span>
+                      <span className="font-semibold text-[var(--text)] tabular-nums">
+                        {bestTest != null ? `Best topic test: ${bestTest}%` : total > 0 ? `${done}/${total} topics` : 'Ready'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          statusLabel === 'Strong' || pct === 100
+                            ? 'bg-emerald-500'
+                            : statusLabel === 'Fix first'
+                              ? 'bg-rose-500'
+                              : 'bg-[var(--primary)]'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between border-t border-[var(--border)]/70 pt-2 text-[11px]">
+                      <span className="font-medium text-[var(--textSecondary)] tabular-nums">
+                        {pct}% complete
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-bold text-[var(--primary)] transition group-hover:translate-x-0.5">
+                        View roadmap <ArrowRight size={12} />
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+
+            {plan.jobPrefix && <CodingTestCards jobPrefix={plan.jobPrefix} />}
+
+            {/* Companion interactive Learning Progress Tracker box right beside the skill cards */}
+            <div className="group flex flex-col justify-between gap-2.5 rounded-xl border border-emerald-300/90 bg-gradient-to-br from-emerald-50/80 via-[var(--surface)] to-teal-50/50 p-3.5 text-left shadow-sm transition hover:border-emerald-500 hover:shadow-md dark:border-emerald-800/80 dark:from-emerald-950/40 dark:via-[var(--surface)] dark:to-teal-950/25">
+              <button
+                type="button"
+                onClick={() => openTracker('skills')}
+                className="flex items-center justify-between gap-3 text-left"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Activity size={13} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span className="truncate text-sm font-bold text-emerald-950 group-hover:text-emerald-700 dark:text-emerald-200 dark:group-hover:text-emerald-300">
+                      Track My Learning
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-[var(--textSecondary)]">
+                    {combinedTotals.focus
+                      ? `Next: ${combinedTotals.focus.name}`
+                      : 'All job skills mastered!'}
+                    {combinedTotals.streak > 0 ? ` · ${combinedTotals.streak}d streak` : ''}
+                  </p>
+                </div>
+
+                {/* Live Mini Progress Ring */}
+                <div className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center">
+                  <svg width="44" height="44" className="-rotate-90" aria-hidden="true">
+                    <circle
+                      cx="22"
+                      cy="22"
+                      r={miniR}
+                      fill="none"
+                      strokeWidth="4.5"
+                      className="stroke-emerald-200/70 dark:stroke-emerald-900/70"
+                    />
+                    <circle
+                      cx="22"
+                      cy="22"
+                      r={miniR}
+                      fill="none"
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      strokeDasharray={miniC}
+                      strokeDashoffset={miniOffset}
+                      className="stroke-emerald-600 transition-all duration-700 dark:stroke-emerald-400"
+                    />
+                  </svg>
+                  <span className="absolute text-[10px] font-extrabold text-emerald-900 tabular-nums dark:text-emerald-200">
+                    {combinedTotals.pct}%
+                  </span>
+                </div>
+              </button>
+
+              {/* One-line skill track: where you are · done · remaining */}
+              <div className="space-y-1.5">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-emerald-200/70 dark:bg-emerald-900/70">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all duration-700 dark:bg-emerald-400"
+                    style={{ width: `${combinedTotals.pct}%` }}
+                  />
+                </div>
+                <p className="truncate text-[10.5px] font-semibold text-[var(--textSecondary)] tabular-nums">
+                  <span className="text-emerald-700 dark:text-emerald-400">{combinedTotals.doneItems} done</span>
+                  {' · '}
+                  <span>{Math.max(0, combinedTotals.totalItems - combinedTotals.doneItems)} left</span>
+                  {combinedTotals.focus ? ` · At: ${combinedTotals.focus.name}` : ' · Complete'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-200/60 pt-2 text-[11px] dark:border-emerald-900/50">
+                <button
+                  type="button"
+                  onClick={() => openTracker('updates')}
+                  className="rounded-md bg-white/80 px-2 py-0.5 font-bold text-emerald-800 ring-1 ring-emerald-200 transition hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800"
+                >
+                  + Daily / Weekly Update
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTracker('skills')}
+                  className="inline-flex items-center gap-1 font-bold text-emerald-700 transition hover:translate-x-0.5 dark:text-emerald-400"
+                >
+                  Open tracker <ArrowRight size={12} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SkillLearningTrackerDrawer
+        open={trackerOpen}
+        initialTab={trackerInitialTab}
+        onClose={() => setTrackerOpen(false)}
+        plan={plan}
+        skills={trackerSkills}
+        tracking={tracking}
+        syncing={syncing}
+        lastSyncedAt={lastSyncedAt}
+        onSync={() => void syncProgress()}
+        onOpenSkill={openOrScrollToSkill}
+        onOpenTopic={onOpenTopic}
+        onOpenTutorial={onOpenTutorial}
+        onFinal={onFinal}
+      />
+    </section>
+  );
+}
+
+function KpiMetric({
+  label,
+  value,
+  sub,
+  accent = false,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  accent?: boolean;
+}) {
+  return (
+    <div className="px-5 py-4">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--textSecondary)]">{label}</p>
+      <p
+        className={`mt-1 text-2xl font-extrabold tabular-nums ${
+          accent ? 'text-[var(--primary)]' : 'text-[var(--text)]'
+        }`}
+      >
+        {value}
+      </p>
+      <p className="mt-0.5 text-[11px] text-[var(--textSecondary)]">{sub}</p>
     </div>
   );
 }
@@ -371,7 +801,6 @@ interface FocusPick {
   why: string;
   evidence: string | null;
   started: boolean;
-  minutes: number;
   open: () => void;
 }
 
@@ -403,7 +832,7 @@ function scoreLine(standing: Standing | undefined, baseline: number | null | und
       const low = seen.reduce((a, b) => ((standing.scores[a] as number) <= (standing.scores[b] as number) ? a : b));
       return `Scored ${standing.scores[low]} in ${low} · target ${standing.target}`;
     }
-    if (standing.label === 'Not tested') return 'Not tested yet · the role needs it';
+    if (standing.label === 'To improve') return 'To improve · the role needs it';
   }
   return baseline != null ? `Scored ${baseline} · target 70` : 'Came up in your results';
 }
@@ -418,14 +847,12 @@ function HighFocus({
   rows,
   standings,
   attempted,
-  onOpenTopic,
-  onTutorial,
+  onOpenSkill,
 }: {
   rows: SkillRow[];
   standings: Standing[];
   attempted: Round[];
-  onOpenTopic: (id: string) => void;
-  onTutorial: (subjectKey: string, topicKey?: string) => void;
+  onOpenSkill: (skillName: string, highlightTopicId?: string) => void;
 }) {
   const picks = useMemo<FocusPick[]>(() => {
     const standingOf = (name: string) => standings.find((s) => s.name.toLowerCase() === name.toLowerCase());
@@ -447,8 +874,7 @@ function HighFocus({
         why: scoreLine(standingOf(t.skillName), t.baselineScore),
         evidence: t.evidence?.trim() || null,
         started: t.status === 'IN_PROGRESS',
-        minutes: t.estimatedMinutes || 30,
-        open: () => onOpenTopic(t.id),
+        open: () => onOpenSkill(t.skillName, t.id),
       }));
     const chapters = rows.flatMap((r) =>
       r.link
@@ -462,17 +888,16 @@ function HighFocus({
               why: scoreLine(standingOf(r.name), r.gap?.currentScore),
               evidence: null,
               started: false,
-              minutes: CHAPTER_MINUTES,
-              open: () => onTutorial(r.link!.subjectKey, c.topicKey),
+              open: () => onOpenSkill(r.name),
             }))
         : [],
     );
     return [...lessons, ...chapters].slice(0, FOCUS_SHOWN);
-  }, [rows, standings, onOpenTopic, onTutorial]);
+  }, [rows, standings, onOpenSkill]);
 
   if (picks.length === 0) return null;
   const high = picks.filter((p) => p.priority === 'HIGH').length;
-  const from = attempted.length > 0 ? attempted.map((r) => r.key).join(', ') : 'your results';
+  const from = attempted.length > 0 ? attempted.map((r) => r.key).join(', ') : 'assessment';
 
   return (
     <section
@@ -513,7 +938,6 @@ function HighFocus({
                   >
                     #{i + 1} · {style.label}
                   </span>
-                  <span className="text-xs text-[var(--textTertiary,var(--textSecondary))]">~{p.minutes} min</span>
                 </span>
                 <span className="mt-2 line-clamp-2 text-sm font-semibold text-[var(--text)]">{p.title}</span>
                 <span className="mt-1 text-xs text-[var(--textSecondary)]">
@@ -523,7 +947,7 @@ function HighFocus({
                   <span className="mt-1.5 line-clamp-2 text-xs italic text-[var(--textSecondary)]">“{p.evidence}”</span>
                 )}
                 <span className="mt-auto flex items-center gap-1 pt-2 text-xs font-semibold text-[var(--primary)]">
-                  {p.started ? 'Continue' : 'Start'}
+                  View <span className="capitalize">{p.skill}</span> roadmap
                   <ArrowRight size={13} className="transition group-hover:translate-x-0.5" />
                 </span>
               </button>
@@ -548,9 +972,7 @@ function NextStep({
   standings,
   rounds,
   allDone,
-  totalMinutes,
-  onOpenTopic,
-  onTutorial,
+  onOpenSkill,
   onFinal,
 }: {
   plan: LearningPlan;
@@ -558,32 +980,25 @@ function NextStep({
   standings: Standing[];
   rounds: Round[];
   allDone: boolean;
-  totalMinutes: number;
-  onOpenTopic: (id: string) => void;
-  onTutorial: (subjectKey: string, topicKey?: string) => void;
+  onOpenSkill: (skillName: string, highlightTopicId?: string) => void;
   onFinal: () => void;
 }) {
   const row = rows.find((r) => r.stages.some((s) => s.state === 'current'));
   const stage = row?.stages.find((s) => s.state === 'current');
   const topic = stage?.topics.find((t) => t.status !== 'COMPLETED');
-  const chapter = stage?.chapters.find((c) => !c.mastered && c.suggested) ?? stage?.chapters.find((c) => !c.mastered);
-  const weeks = Math.max(1, Math.ceil(totalMinutes / MINUTES_PER_WEEK));
   const percent = allDone ? 100 : plan.progress.percentComplete;
   const nextRound = rounds.find((r) => r.state === 'next') ?? null;
   const latest = [...rounds].reverse().find((r) => r.state === 'done') ?? null;
 
   const go = () => {
     if (allDone || !row) onFinal();
-    else if (topic) onOpenTopic(topic.id);
-    else if (row.link && chapter) onTutorial(row.link.subjectKey, chapter.topicKey);
+    else onOpenSkill(row.name, topic?.id);
   };
   const nextLabel = allDone
     ? 'Take the final test'
-    : topic
-      ? `${topic.status === 'IN_PROGRESS' ? 'Continue' : 'Start'}: ${topic.title}`
-      : chapter
-        ? `Read: ${chapter.title}`
-        : 'Continue';
+    : row
+      ? `Open ${row.name} roadmap`
+      : 'Continue';
 
   // Why this skill, in the candidate's own numbers. Each reading makes one whole
   // sentence on its own, so the round it blocks is only added where it reads.
@@ -623,7 +1038,7 @@ function NextStep({
                 <span className="font-semibold capitalize text-[var(--text)]">
                   {row.name} · {stage.meta.title}
                 </span>
-                . About {weeks} week{weeks === 1 ? '' : 's'} to job-ready at 1 hour a day.
+                .
               </>
             ) : (
               `${rows.length} skill${rows.length === 1 ? '' : 's'} in your plan.`
@@ -760,7 +1175,7 @@ function RoundJourney({
           return (
             <li
               key={round.key}
-              className={`rounded-xl p-4 ${
+              className={`flex h-full flex-col rounded-xl p-4 ${
                 isLatest
                   ? 'border-2 border-[var(--primary)] bg-[var(--surface)]'
                   : done
@@ -776,10 +1191,10 @@ function RoundJourney({
                   aria-expanded={showAdvancedTopics}
                   aria-controls="advanced-technical-topics"
                   onClick={() => setShowAdvancedTopics((shown) => !shown)}
-                  className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+                  className="flex h-full w-full flex-col rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
                 >
                   {card}
-                  <span className="mt-3 flex items-center justify-between gap-2 text-xs font-semibold text-[var(--primary)]">
+                  <span className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs font-semibold text-[var(--primary)]">
                     {showAdvancedTopics ? 'Hide advanced topics' : 'View advanced topics'}
                     <ChevronDown size={15} className={showAdvancedTopics ? 'rotate-180' : ''} />
                   </span>
@@ -857,15 +1272,23 @@ const STANDING_STYLE: Record<Standing['label'], string> = {
   Improve: 'bg-[var(--warning)]/10 text-[var(--warning)]',
   'Almost there': 'bg-[var(--warning)]/10 text-[var(--warning)]',
   Strong: 'bg-[var(--primary)]/10 text-[var(--primary)]',
-  'Not tested': 'bg-[var(--surfaceHover)] text-[var(--textSecondary)]',
+  'To improve': 'bg-[var(--warning)]/10 text-[var(--warning)]',
 };
 
 /**
  * Every skill's score in every round the candidate has attempted, so a skill that
  * is slipping between rounds is impossible to miss. A skill a round never tested
- * reads "not tested", which is not the same as scoring badly in it.
+ * shows a dash, which is not the same as scoring badly in it.
  */
-function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: Round[] }) {
+function SkillStanding({
+  standings,
+  rounds,
+  onOpenSkill,
+}: {
+  standings: Standing[];
+  rounds: Round[];
+  onOpenSkill?: (skillName: string) => void;
+}) {
   const target = standings[0]?.target ?? 70;
   const columns = rounds.length > 0 ? rounds : [];
   return (
@@ -873,10 +1296,10 @@ function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: R
       <h3 className="text-base font-bold text-[var(--text)]">Where you stand, skill by skill</h3>
       <p className="mt-1 text-sm text-[var(--textSecondary)]">
         Your score for each skill in {columns.length === 1 ? 'the round you attempted' : 'each round you attempted'}.
-        Target for this job: {target}%.
+        Target for this job: {target}%. Click any skill to open its focused roadmap.
       </p>
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[520px] border-collapse text-sm">
+        <table className="w-full min-w-[560px] border-collapse text-sm">
           <thead>
             <tr className="text-left text-xs font-semibold text-[var(--textSecondary)]">
               <th className="px-3 py-2">Skill</th>
@@ -887,18 +1310,25 @@ function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: R
               ))}
               {columns.length > 1 && <th className="px-3 py-2">Trend</th>}
               <th className="px-3 py-2">Status</th>
+              {onOpenSkill && <th className="px-3 py-2 text-right">Action</th>}
             </tr>
           </thead>
           <tbody>
             {standings.map((row) => (
-              <tr key={row.name} className="border-t border-[var(--border)]">
+              <tr
+                key={row.name}
+                onClick={onOpenSkill ? () => onOpenSkill(row.name) : undefined}
+                className={`border-t border-[var(--border)] ${
+                  onOpenSkill ? 'cursor-pointer transition hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20' : ''
+                }`}
+              >
                 <td className="px-3 py-3 font-semibold capitalize text-[var(--text)]">{row.name}</td>
                 {columns.map((r) => {
                   const score = row.scores[r.key];
                   return (
                     <td key={r.key} className="px-3 py-3">
                       {score == null ? (
-                        <span className="text-xs text-[var(--textSecondary)]">not tested</span>
+                        <span className="text-[var(--textSecondary)]">—</span>
                       ) : (
                         <span className={score >= row.target ? 'font-semibold text-[var(--primary)]' : ''}>
                           {score}%
@@ -925,6 +1355,20 @@ function SkillStanding({ standings, rounds }: { standings: Standing[]; rounds: R
                     {row.label}
                   </span>
                 </td>
+                {onOpenSkill && (
+                  <td className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenSkill(row.name);
+                      }}
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[var(--primary)] hover:underline"
+                    >
+                      View roadmap <ArrowRight size={12} />
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -1031,17 +1475,9 @@ function stageItems(
 function weakIn(standing: Standing | undefined) {
   if (!standing) return null;
   const weak = ROUNDS.filter((r) => standing.scores[r] != null && (standing.scores[r] as number) < standing.target);
-  if (weak.length === 0) return standing.label === 'Not tested' ? 'Not tested yet' : null;
+  if (weak.length === 0) return standing.label === 'To improve' ? 'To improve' : null;
   const list = weak.length === 1 ? weak[0] : `${weak.slice(0, -1).join(', ')} and ${weak[weak.length - 1]}`;
   return `Weak in ${list}`;
-}
-
-function weekRange(row: SkillRow) {
-  const live = row.stages.filter((s) => s.state !== 'empty' && s.state !== 'done');
-  if (live.length === 0) return null;
-  const from = live[0].weekFrom;
-  const to = live[live.length - 1].weekTo;
-  return from === to ? `week ${from}` : `weeks ${from}–${to}`;
 }
 
 function FocusTag() {
@@ -1055,29 +1491,23 @@ function FocusTag() {
 
 /**
  * The plan, as the design lays it out: the skill the candidate is on is open as a
- * Basics → Intermediate → Advanced ladder, every other skill is one line that
- * opens the same ladder, and the final test closes the list. Focus topics — the
- * ones an interview found weak — are tagged and listed first in every stage.
+ * Basics → Intermediate → Advanced ladder, and every other skill is one line that
+ * opens the same ladder. Focus topics — the ones an interview found weak — are
+ * tagged and listed first in every stage.
  */
 function Journey({
   rows,
-  allDone,
-  plan,
   nextRound,
   standings,
   onOpenTopic,
   onTutorial,
-  onFinal,
 }: {
   rows: SkillRow[];
-  allDone: boolean;
-  plan: LearningPlan;
   /** The round this plan prepares them for, when one is left. */
   nextRound: Round | null;
   standings: Standing[];
   onOpenTopic: (id: string) => void;
   onTutorial: (subjectKey: string, topicKey?: string) => void;
-  onFinal: () => void;
 }) {
   const currentSkill = rows.find((r) => r.stages.some((s) => s.state === 'current'))?.name ?? rows[0]?.name;
   const [openSkills, setOpenSkills] = useState<string[]>(currentSkill ? [currentSkill] : []);
@@ -1123,34 +1553,6 @@ function Journey({
             </li>
           );
         })}
-
-        <li>
-          <button
-            type="button"
-            onClick={onFinal}
-            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--primary)]/30 bg-[var(--primary)]/5 px-5 py-4 text-left transition hover:border-[var(--primary)]"
-          >
-            <span className="flex items-center gap-2 text-base font-bold text-[var(--text)]">
-              {allDone ? (
-                <Trophy size={18} className="text-[var(--primary)]" />
-              ) : (
-                <Flag size={18} className="text-[var(--primary)]" />
-              )}
-              Final test → ready for{' '}
-              {nextRound ? `${nextRound.key} ${ROUND_META[nextRound.key].name}` : 'your next interview'}
-            </span>
-            <span className="flex items-center gap-1.5 text-sm text-[var(--textSecondary)]">
-              {allDone ? (
-                <span className="font-semibold text-[var(--primary)]">Take it now →</span>
-              ) : (
-                <>
-                  <Lock size={13} /> Unlocks when all steps are complete · {plan.progress.topicsCompleted}/
-                  {plan.progress.topicsTotal} lessons
-                </>
-              )}
-            </span>
-          </button>
-        </li>
       </ol>
     </section>
   );
@@ -1178,7 +1580,7 @@ function SkillLadder({
   const navigate = useNavigate();
   const stages = row.stages.filter((s) => s.state !== 'empty');
   const firstPending = stages.findIndex((s) => s.state !== 'done' && s.state !== 'current');
-  const why = [weakIn(standing), weekRange(row)].filter(Boolean).join(' · ');
+  const why = weakIn(standing);
 
   return (
     <article
@@ -1204,15 +1606,13 @@ function SkillLadder({
         </button>
         <span className="flex flex-wrap items-center gap-3">
           {why && <span className="text-sm text-[var(--textSecondary)]">{why}</span>}
-          {row.link && (
-            <button
-              type="button"
-              onClick={() => onTutorial(row.link!.subjectKey)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--text)] transition hover:border-[var(--primary)] hover:text-[var(--primary)]"
-            >
-              <BookMarked size={13} /> {row.link.subjectTitle} tutorial
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onTutorial(row.name)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+          >
+            <BookMarked size={13} /> View all {row.name} topics
+          </button>
           {row.soft && (
             <button
               type="button"
@@ -1370,7 +1770,6 @@ function SkillLine({
 }) {
   const done = row.stages.every((s) => s.state === 'done' || s.state === 'empty');
   const score = row.gap?.currentScore;
-  const weeks = weekRange(row);
   // Each stage as one word, or its first focus topic when it has one — the
   // whole skill's route in a line: "Basics → REST APIs Focus → Security & JPA".
   const route = row.stages
@@ -1412,7 +1811,7 @@ function SkillLine({
               )}
             </span>
           ))}
-          {weeks ? ` · ${weeks}` : done ? ' · completed' : ''}
+          {done ? ' · completed' : ''}
         </span>
         <ChevronDown size={16} className="shrink-0" />
       </span>

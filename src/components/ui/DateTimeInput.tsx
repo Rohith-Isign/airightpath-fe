@@ -108,7 +108,7 @@ export function DateTimeInput({
         {label}
         {required && <span className="text-[var(--error)] ml-0.5">*</span>}
       </label>
-      <div className="grid grid-cols-[3fr_2fr] gap-3">
+      <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
         <Input
           type="date"
           aria-label={`${label}: date`}

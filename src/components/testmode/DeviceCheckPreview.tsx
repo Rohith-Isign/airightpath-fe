@@ -32,6 +32,7 @@ export function DeviceCheckPreview({
   target = { kind: 'assessment', assessmentId: 0 },
   persist = false,
   candidateEmail = 'test-mode@preview.local',
+  disabled = false,
 }: Readonly<{
   /**
    * True once a photo has been taken and the room scan requirement is met.
@@ -50,6 +51,8 @@ export function DeviceCheckPreview({
   persist?: boolean;
   /** Whose captures these are. Required in practice whenever `persist` is true. */
   candidateEmail?: string;
+  /** Locks the capture buttons (e.g. while the real interview is starting). */
+  disabled?: boolean;
 }>) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -249,6 +252,7 @@ export function DeviceCheckPreview({
               faceStatus={faceStatus}
               faceCheckEnabled={faceCheckEnabled && isLoaded}
               cameraReady={!!stream}
+              disabled={disabled}
               onStatusChange={(status) => setPhotoTaken(status === 'saved')}
               onRoomScanChange={handleRoomScanChange}
             />

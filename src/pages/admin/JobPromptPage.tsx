@@ -23,6 +23,7 @@ function promptTypeLabels(prompts: { promptType: string }[]): string[] {
   prompts.forEach((p) => {
     if (p.promptType === 'APTITUDE') labels.add('Aptitude');
     else if (p.promptType === 'CODING') labels.add('Coding');
+    else if (p.promptType === 'CODING_EXPERT') labels.add('Expert DSA');
     else if (p.promptType === 'INTERVIEW') labels.add('Interview');
   });
   return Array.from(labels);
@@ -70,6 +71,15 @@ const PROMPT_TABS: PromptTab[] = [
     promptType: 'CODING',
     promptStage: null,
     description: 'Prompt used to generate coding questions for this job.',
+    placeholders: [],
+  },
+  {
+    key: 'coding-expert',
+    label: 'Expert DSA Coding',
+    promptType: 'CODING_EXPERT',
+    promptStage: null,
+    description:
+      'Prompt used to generate the single expert-level DSA coding question (advanced L1 section) for this job. Until this job has its own, the built-in default is used.',
     placeholders: [],
   },
   {

@@ -198,6 +198,20 @@ export interface PracticeItemView {
   nextId?: string | null;
 }
 
+/** Admin → candidate profile: one practice question the candidate has answered or tried. */
+export interface PracticeRecordRow {
+  id: string;
+  subjectKey: string;
+  subjectTitle: string;
+  topicTitle: string;
+  kind: PracticeKind;
+  title: string;
+  difficulty: PracticeDifficulty;
+  status: PracticeStatus;
+  attempts: number;
+  solvedAt?: string | null;
+}
+
 export interface McqAnswerResult {
   correct: boolean;
   correctIndex: number;

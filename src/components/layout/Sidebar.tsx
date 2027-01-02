@@ -18,6 +18,9 @@ import {
   PanelLeftClose,
   FlaskConical,
   ChevronDown,
+  LifeBuoy,
+  ShieldCheck,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { useSidebar } from "@/contexts/SidebarContext";
@@ -155,6 +158,21 @@ const adminNavItems: NavItem[] = [
     label: "User Management",
     icon: <Users size={18} />,
     path: ROUTES.ADMIN.USERS,
+  },
+  {
+    label: "Release Results & Plans",
+    icon: <ShieldCheck size={18} />,
+    path: ROUTES.ADMIN.RELEASE_ACCESS,
+  },
+  {
+    label: "Learning Progress",
+    icon: <TrendingUp size={18} />,
+    path: ROUTES.ADMIN.LEARNING_PROGRESS,
+  },
+  {
+    label: "Mentor Requests",
+    icon: <LifeBuoy size={18} />,
+    path: ROUTES.ADMIN.MENTOR_REQUESTS,
   },
   // Upload Questions — question papers are generated or uploaded from the
   // Assign Assessment screen, so this duplicate entry is hidden. Route and page

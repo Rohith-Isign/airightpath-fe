@@ -20,15 +20,13 @@ import { useToast } from '@/components/ui/Toast';
 import { RichText } from '@/components/learning/RichText';
 import { BackBar } from '@/components/learning/BackBar';
 import { ScrollArea } from '@/components/learning/ScrollArea';
-import { CodePlayground } from '@/components/learning/CodePlayground';
+import { CodeExampleGuide } from '@/components/learning/CodeExampleGuide';
 import { InlineText } from '@/components/learning/RichText';
-import { LivePreview, PreviewFrame, type PreviewLanguage } from '@/components/learning/LivePreview';
 import { Bar, ItemRow } from '@/components/practice/PracticeWidgets';
 import { ROUTES } from '@/config/routes';
 import { LearningServiceError, learningService } from '@/services/learning.service';
 import {
   LEVEL_LABEL,
-  type LessonExample,
   type LessonView,
   type PracticeLevel,
   type SubjectCard,
@@ -373,9 +371,9 @@ export function MenuLink({
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`group flex w-full items-center gap-2 px-4 py-1.5 text-left text-[15px] transition ${
+      className={`group flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[13.5px] leading-snug transition ${
         active
-          ? 'rounded-r-full bg-[#04AA6D] font-semibold text-white'
+          ? 'bg-[#04AA6D] font-semibold text-white shadow-sm'
           : 'text-[var(--text)] hover:bg-emerald-100/70 dark:hover:bg-emerald-950/30'
       }`}
     >
@@ -554,7 +552,7 @@ function Chapter({
   );
 
   return (
-    <article className="max-w-4xl space-y-8">
+    <article className="w-full space-y-8 pb-24">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#04AA6D]">
           {subject.title} · {LEVEL_LABEL[topic.level]}
@@ -590,7 +588,15 @@ function Chapter({
                 <InlineText text={s.heading} />
               </h2>
               <RichText text={s.body} className="text-[15px] leading-7 text-[var(--text)]" />
-              {s.example && <ExampleBox example={s.example} runnable={lesson.runnable} />}
+              {s.example && (
+                <CodeExampleGuide
+                  example={s.example}
+                  runnable={lesson.runnable}
+                  subjectKey={subject.key}
+                  topicKey={topic.key}
+                  sectionHeading={s.heading}
+                />
+              )}
             </section>
           ))}
 
@@ -614,7 +620,7 @@ function Chapter({
               {lesson.interviewQuestions.map((q, i) => (
                 <details key={i} className="group rounded-lg border border-[var(--border)] p-4">
                   <summary className="flex cursor-pointer list-none items-start gap-2 font-medium text-[var(--text)]">
-                    <HelpCircle size={16} className="mt-1 shrink-0 text-[#04AA6D]" /> {q.question}
+                    <HelpCircle size={16} className="mt-1 shrink-0 text-[#04AA6D]" /> <InlineText text={q.question} />
                   </summary>
                   <RichText text={q.answer} className="mt-3 text-sm text-[var(--textSecondary)]" />
                 </details>
@@ -647,60 +653,6 @@ function ListBlock({ title, items, icon }: { title: string; items: string[]; ico
         ))}
       </ul>
     </section>
-  );
-}
-
-/** A W3Schools example box: code, its real output, and "Try it Yourself" in place. */
-function ExampleBox({ example, runnable }: { example: LessonExample; runnable: boolean }) {
-  const [trying, setTrying] = useState(false);
-  // HTML and React examples render in the browser (sandboxed); code examples run on the server.
-  const preview: PreviewLanguage | null =
-    example.language === 'html' || example.language === 'jsx' ? example.language : null;
-  const canTry = runnable || preview !== null;
-  return (
-    <div className="space-y-4">
-      <div className="rounded-xl bg-emerald-50/60 p-5 dark:bg-[var(--surfaceHover)]">
-        <h3 className="mb-3 text-2xl font-normal text-[var(--text)]">Example</h3>
-        <pre className="overflow-x-auto border-l-4 border-[#04AA6D] bg-[var(--surface)] p-4 font-mono text-sm leading-6 text-[var(--text)]">
-          {example.code}
-        </pre>
-        {example.output && (
-          <div className="mt-3">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--textSecondary)]">Output</p>
-            <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 font-mono text-sm text-emerald-800 dark:text-emerald-300">
-              {example.output}
-            </pre>
-          </div>
-        )}
-        {preview === 'html' && !trying && (
-          <div className="mt-3">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--textSecondary)]">Result</p>
-            <PreviewFrame code={example.code} language="html" height={180} />
-          </div>
-        )}
-        {canTry && !trying && (
-          <button
-            type="button"
-            onClick={() => setTrying(true)}
-            className={`mt-4 inline-flex items-center gap-1 rounded-md px-5 py-2.5 font-medium ${GREEN}`}
-          >
-            Try it Yourself <ChevronRight size={16} />
-          </button>
-        )}
-        {trying &&
-          (preview ? (
-            <LivePreview initialCode={example.code} language={preview} />
-          ) : (
-            <CodePlayground initialCode={example.code} language={example.language} />
-          ))}
-      </div>
-      {example.explanation && (
-        <div>
-          <h3 className="text-xl font-normal text-[var(--text)]">Example explained</h3>
-          <RichText text={example.explanation} className="mt-2 text-[15px] leading-7 text-[var(--text)]" />
-        </div>
-      )}
-    </div>
   );
 }
 

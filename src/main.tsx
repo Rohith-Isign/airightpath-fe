@@ -9,6 +9,7 @@ import { ProfileImageProvider } from '@/contexts/ProfileImageContext';
 import { SidebarProvider } from '@/contexts/SidebarContext';
 import { PendingAssessmentsProvider } from '@/contexts/PendingAssessmentsContext';
 import { PendingInterviewsProvider } from '@/contexts/PendingInterviewsContext';
+import { LearningAlertsProvider } from '@/contexts/LearningAlertsContext';
 import { ToastProvider } from '@/components/ui/Toast';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { installInvisibleCharGuard } from '@/utils/invisible-chars.utils';
@@ -28,7 +29,9 @@ createRoot(document.getElementById('root')!).render(
                 <SidebarProvider>
                   <PendingAssessmentsProvider>
                     <PendingInterviewsProvider>
-                      <App />
+                      <LearningAlertsProvider>
+                        <App />
+                      </LearningAlertsProvider>
                     </PendingInterviewsProvider>
                   </PendingAssessmentsProvider>
                 </SidebarProvider>

@@ -3,6 +3,7 @@ import { FullPageSpinner } from '@/components/ui/Spinner';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Layout } from '@/components/layout/Layout';
 import { ExamLayout } from '@/components/layout/ExamLayout';
+import { GrowLayout } from '@/components/layout/GrowLayout';
 import { InterviewLayout } from '@/components/layout/InterviewLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { PublicOnlyRoute } from '@/components/auth/PublicOnlyRoute';
@@ -23,6 +24,9 @@ const AdminJobsPage = lazy(() => import('@/pages/admin/AdminJobsPage').then(modu
 const JobPostFormPage = lazy(() => import('@/pages/admin/JobPostFormPage').then(module => ({ default: module.JobPostFormPage })));
 const CandidateDetailsPage = lazy(() => import('@/pages/admin/CandidateDetailsPage').then(module => ({ default: module.CandidateDetailsPage })));
 const UserListPage = lazy(() => import('@/pages/admin/UserListPage').then(module => ({ default: module.UserListPage })));
+const ReleaseResultsAccessPage = lazy(() => import('@/pages/admin/ReleaseResultsAccessPage').then(module => ({ default: module.ReleaseResultsAccessPage })));
+const LearningProgressPage = lazy(() => import('@/pages/admin/LearningProgressPage').then(module => ({ default: module.LearningProgressPage })));
+const MentorRequestsPage = lazy(() => import('@/pages/admin/MentorRequestsPage').then(module => ({ default: module.MentorRequestsPage })));
 const QuestionBankPage = lazy(() => import('@/pages/admin/QuestionBankPage').then(module => ({ default: module.QuestionBankPage })));
 const UserDetailsPage = lazy(() => import('@/pages/admin/UserDetailsPage').then(module => ({ default: module.UserDetailsPage })));
 const AtsScreeningPage = lazy(() => import('@/pages/admin/AtsScreeningPage').then(module => ({ default: module.AtsScreeningPage })));
@@ -64,6 +68,7 @@ const ResultDetailPage = lazy(() => import('@/pages/candidate/ResultDetailPage')
 const LearnPage = lazy(() => import('@/pages/candidate/LearnPage').then(module => ({ default: module.LearnPage })));
 const GrowPage = lazy(() => import('@/pages/candidate/GrowPage').then(module => ({ default: module.GrowPage })));
 const CareerPage = lazy(() => import('@/pages/candidate/CareerPage').then(module => ({ default: module.CareerPage })));
+const CodingResultsPage = lazy(() => import('@/pages/candidate/CodingResultsPage').then(module => ({ default: module.CodingResultsPage })));
 const PracticeItemPage = lazy(() => import('@/pages/candidate/PracticeItemPage').then(module => ({ default: module.PracticeItemPage })));
 const MobileConnect = lazy(() => import('./pages/candidate/MobileConnect'));
 // Public pages
@@ -144,6 +149,9 @@ function App() {
           <Route path="jobs/:jobPrefix/view" element={<JobPostFormPage />} />
           <Route path="candidates" element={<CandidateDetailsPage />} />
           <Route path="users" element={<UserListPage />} />
+          <Route path="release-access" element={<ReleaseResultsAccessPage />} />
+          <Route path="learning-progress" element={<LearningProgressPage />} />
+          <Route path="mentor-requests" element={<MentorRequestsPage />} />
           <Route path="question-bank" element={<QuestionBankPage />} />
           <Route path="users/:email" element={<UserDetailsPage />} />
           <Route path="ats" element={<AtsScreeningPage />} />
@@ -196,6 +204,18 @@ function App() {
           <Route path="summary" element={<InterviewSummaryPage />} />
         </Route>
 
+        {/* Grow route (full-width focus mode — no sidebar/navbar) */}
+        <Route
+          path="/candidate/grow"
+          element={
+            <ProtectedRoute>
+              <GrowLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<GrowPage />} />
+        </Route>
+
         {/* Candidate routes */}
         <Route
           path="/candidate"
@@ -224,9 +244,10 @@ function App() {
           <Route path="learn" element={<LearnPage />} />
           <Route path="learn/roadmap" element={<LearnPage />} />
           <Route path="learn/skills" element={<LearnPage />} />
-          <Route path="grow" element={<GrowPage />} />
           <Route path="career" element={<CareerPage />} />
           <Route path="learn/practice/:itemId" element={<PracticeItemPage />} />
+          <Route path="learn/mistakes" element={<Navigate to="/candidate/learn" replace />} />
+          <Route path="learn/coding-results" element={<CodingResultsPage />} />
           <Route path="learn/communication" element={<Navigate to="/candidate/grow?section=communication" replace />} />
         </Route>
 

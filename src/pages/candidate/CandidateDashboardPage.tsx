@@ -17,6 +17,7 @@ import { jobApplicationService } from '@/services/job-application.service';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { CandidateLearningOverview } from '@/components/learning/CandidateLearningOverview';
 import { ROUTES } from '@/config/routes';
 import { formatDate, formatDateTime } from '@/utils/format.utils';
 import { useNow } from '@/hooks/useNow';
@@ -337,6 +338,9 @@ export function CandidateDashboardPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Learning Plans, Materials, Practice Tasks, Skill Progress & Reassessment */}
+      <CandidateLearningOverview />
     </div>
   );
 }

@@ -999,6 +999,30 @@
   }
 }
 
+/* Scoped proportions strictly for Grow immersive full-screen focus stage */
+@media (min-width: 1024px) {
+  .grow-immersive-avatar .ai-avatar-video-stage--xl {
+    width: auto;
+    max-width: min(100%, 560px);
+    height: min(28vh, 250px);
+    aspect-ratio: 16 / 9;
+  }
+
+  .grow-immersive-avatar .ai-avatar-video-stage--md {
+    width: auto;
+    max-width: min(100%, 260px);
+    height: min(16vh, 136px);
+    aspect-ratio: 16 / 9;
+  }
+}
+
+@media (min-width: 1280px) and (min-height: 780px) {
+  .grow-immersive-avatar .ai-avatar-video-stage--xl {
+    max-width: min(100%, 600px);
+    height: min(30vh, 275px);
+  }
+}
+
 /* Smooth real-office video-call lighting & atmosphere effects */
 @keyframes ai-lamp-shimmer {
   0%, 100% { opacity: 0.22; transform: scale(1); }

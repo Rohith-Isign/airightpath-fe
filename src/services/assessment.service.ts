@@ -134,6 +134,13 @@ export const assessmentService = {
     });
   },
 
+  generateExpertCodingQuestions(jobPrefix: string) {
+    return api.get<RawCodingQuestion[]>(ENDPOINTS.ASSESSMENTS.GENERATE_EXPERT_CODING_QUESTIONS, {
+      params: { jobPrefix },
+      timeout: APP_CONFIG.AI_GENERATION_TIMEOUT_MS,
+    });
+  },
+
   /**
    * Moves a pending paper's exam window.
    *

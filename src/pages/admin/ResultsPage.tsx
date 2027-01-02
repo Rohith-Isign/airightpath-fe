@@ -103,9 +103,13 @@ interface CandidateAssignment {
   /** Their coding assessment id, when they were set one. */
   codingId?: number;
   hasCoding: boolean;
+  /** Their expert DSA coding assessment id, when they were set one. */
+  codingExpertId?: number;
+  hasCodingExpert: boolean;
   /** The pass mark each paper was assigned with, defaulted where absent. */
   aptitudePassMark: number;
   codingPassMark: number;
+  codingExpertPassMark: number;
   /** When each paper's exam window opened, for the exported report. */
   aptitudeStart?: string;
   codingStart?: string;
@@ -120,9 +124,11 @@ interface CandidateRow {
    */
   aptitudeAttempts: Result[];
   codingAttempts: Result[];
+  codingExpertAttempts: Result[];
   /** The latest attempt — what the scores and verdicts below describe. */
   aptitudeResult?: Result;
   codingResult?: Result;
+  codingExpertResult?: Result;
   codeSubmissions: CodeSubmissionResponse[];
   overallStatus: 'PASSED' | 'FAILED' | 'PARTIAL';
   /** Coding was part of this candidate's exam, whether or not they sat it. */
@@ -130,6 +136,7 @@ interface CandidateRow {
   /** Percentages derived per module — `Result.score` is marks, not a percent. */
   aptitudeScore: number | null;
   codingScore: number | null;
+  codingExpertScore: number | null;
   overallScore: number | null;
   /**
    * Pass/fail derived from the percentage against the paper's own pass mark.
@@ -138,6 +145,7 @@ interface CandidateRow {
    */
   aptitudeVerdict: 'PASSED' | 'FAILED' | null;
   codingVerdict: 'PASSED' | 'FAILED' | null;
+  codingExpertVerdict: 'PASSED' | 'FAILED' | null;
   /** The application behind the email — name, contact, experience, referral. */
   profile?: JobApplicationDTO;
   /** When each paper's exam window opened, as scheduled at assign time. */
@@ -191,6 +199,8 @@ export function ResultsPage() {
   const [codeSubmissions, setCodeSubmissions] = useState<CodeSubmissionResponse[]>([]);
   /** The job's coding paper; null until loaded, and null if it could not be. */
   const [codingPaper, setCodingPaper] = useState<RawCodingQuestion[] | null>(null);
+  /** The job's expert DSA coding paper (1 question); null until loaded. */
+  const [codingExpertPaper, setCodingExpertPaper] = useState<RawCodingQuestion[] | null>(null);
   /** Emails with a coding assessment on this job, whether or not they sat it. */
   const [codingAssigned, setCodingAssigned] = useState<Set<string>>(new Set());
   /** Per-candidate assessment facts: pass marks and when each window opened. */
@@ -250,6 +260,7 @@ export function ResultsPage() {
       setResults([]);
       setCodeSubmissions([]);
       setCodingPaper(null);
+      setCodingExpertPaper(null);
       setCodingAssigned(new Set());
       setAssignments(new Map());
       setProfiles(new Map());
@@ -371,8 +382,10 @@ export function ResultsPage() {
     const found = Array.from(emails, (email): CandidateAssignment => {
       const mine = orderedAssessments(byCandidate.get(email) ?? []);
       const codingAssessments = mine.filter((a) => a.assessmentType === 'CODING');
+      const codingExpertAssessments = mine.filter((a) => a.assessmentType === 'CODING_EXPERT');
       const aptitudeAssessments = mine.filter((a) => a.assessmentType === 'APTITUDE');
       const coding = codingAssessments[codingAssessments.length - 1];
+      const codingExpert = codingExpertAssessments[codingExpertAssessments.length - 1];
       const aptitude = aptitudeAssessments[aptitudeAssessments.length - 1];
       // Returned even with no coding paper: the pass marks are wanted either
       // way, and dropping the row would grade aptitude against the default.
@@ -380,8 +393,11 @@ export function ResultsPage() {
         email,
         codingId: coding?.id,
         hasCoding: !!coding,
+        codingExpertId: codingExpert?.id,
+        hasCodingExpert: !!codingExpert,
         aptitudePassMark: passMarkOf(aptitude),
         codingPassMark: passMarkOf(coding),
+        codingExpertPassMark: passMarkOf(codingExpert),
         aptitudeStart: aptitude?.startTime,
         codingStart: coding?.startTime,
       };
@@ -391,16 +407,27 @@ export function ResultsPage() {
     setAssignments(new Map(found.map((a) => [a.email, a])));
 
     const paperId = found.find((a) => a.codingId != null)?.codingId;
-    if (paperId == null) return;
+    const expertPaperId = found.find((a) => a.codingExpertId != null)?.codingExpertId;
 
-    try {
-      const paper = await assessmentService.fetchQuestions(paperId);
-      if (token !== codingFetchToken.current) return;
-      setCodingPaper(parseAnswers<RawCodingQuestion>(paper.data?.questions));
-    } catch {
-      // Best effort. A missing paper costs the coding column its percentage,
-      // which is the honest outcome — never a number derived from a guess.
-    }
+    const loadPaper = async (id: number | undefined): Promise<RawCodingQuestion[] | null> => {
+      if (id == null) return null;
+      try {
+        const paper = await assessmentService.fetchQuestions(id);
+        return parseAnswers<RawCodingQuestion>(paper.data?.questions);
+      } catch {
+        // Best effort. A missing paper costs the coding column its percentage,
+        // which is the honest outcome — never a number derived from a guess.
+        return null;
+      }
+    };
+
+    const [loadedCoding, loadedExpert] = await Promise.all([
+      loadPaper(paperId),
+      loadPaper(expertPaperId),
+    ]);
+    if (token !== codingFetchToken.current) return;
+    setCodingPaper(loadedCoding);
+    setCodingExpertPaper(loadedExpert);
   }
 
   // ── Aggregate results into per-candidate rows ────────────────────────
@@ -411,14 +438,17 @@ export function ResultsPage() {
       email,
       aptitudeAttempts: [],
       codingAttempts: [],
+      codingExpertAttempts: [],
       codeSubmissions: [],
       overallStatus: 'PARTIAL',
       hasCoding: false,
       aptitudeScore: null,
       codingScore: null,
+      codingExpertScore: null,
       overallScore: null,
       aptitudeVerdict: null,
       codingVerdict: null,
+      codingExpertVerdict: null,
     });
 
     for (const r of results) {
@@ -432,6 +462,8 @@ export function ResultsPage() {
         row.aptitudeAttempts.push(r);
       } else if (r.assessmentType === 'CODING') {
         row.codingAttempts.push(r);
+      } else if (r.assessmentType === 'CODING_EXPERT') {
+        row.codingExpertAttempts.push(r);
       }
     }
 
@@ -451,8 +483,10 @@ export function ResultsPage() {
       // can show them.
       row.aptitudeAttempts = orderedAttempts(row.aptitudeAttempts, 'APTITUDE');
       row.codingAttempts = orderedAttempts(row.codingAttempts, 'CODING');
+      row.codingExpertAttempts = orderedAttempts(row.codingExpertAttempts, 'CODING_EXPERT');
       row.aptitudeResult = row.aptitudeAttempts[row.aptitudeAttempts.length - 1];
       row.codingResult = row.codingAttempts[row.codingAttempts.length - 1];
+      row.codingExpertResult = row.codingExpertAttempts[row.codingExpertAttempts.length - 1];
 
       // Aptitude ships raw marks and coding ships 0, so both are re-derived
       // here with the same helpers the result detail page uses — and, now, the
@@ -496,9 +530,36 @@ export function ResultsPage() {
         ),
         codingAnswers,
       );
+      const { answers: expertAnswers } = splitResultsJson<CodingAnswer>(
+        row.codingExpertResult?.resultsJson,
+      );
+      const expertPaperUsable =
+        codingExpertPaper !== null &&
+        codingExpertPaper.length > 0 &&
+        !!row.codingExpertResult &&
+        (expertAnswers.length === 0 || codingExpertPaper.length === expertAnswers.length);
+      const expertRows = buildCodingRows(
+        expertPaperUsable ? codingExpertPaper : [],
+        submissionsForAttempt(
+          row.codeSubmissions,
+          row.codingExpertAttempts,
+          row.codingExpertResult,
+          assignments.get(row.email)?.codingExpertId,
+        ),
+        expertAnswers,
+      );
       row.aptitudeScore = aptitudeScorePercent(row.aptitudeResult, aptitudeAnswers);
       row.codingScore = paperUsable ? codingScorePercent(codingRows, row.codingResult) : null;
-      row.overallScore = overallScorePercent([row.aptitudeScore, row.codingScore]);
+      row.codingExpertScore = expertPaperUsable
+        ? codingScorePercent(expertRows, row.codingExpertResult)
+        : row.codingExpertResult && typeof row.codingExpertResult.percentage === 'number'
+          ? row.codingExpertResult.percentage
+          : null;
+      row.overallScore = overallScorePercent([
+        row.aptitudeScore,
+        row.codingScore,
+        row.codingExpertScore,
+      ]);
 
       // Graded here rather than read off `Result.status`: that column compared
       // raw marks against a hardcoded 50, so a 17/20 aptitude paper was stored
@@ -507,6 +568,7 @@ export function ResultsPage() {
       const assignment = assignments.get(row.email);
       const aptitudeMark = assignment?.aptitudePassMark ?? DEFAULT_PASS_PERCENTAGE;
       const codingMark = assignment?.codingPassMark ?? DEFAULT_PASS_PERCENTAGE;
+      const expertMark = assignment?.codingExpertPassMark ?? DEFAULT_PASS_PERCENTAGE;
 
       row.profile = profiles.get(row.email.toLowerCase());
       row.aptitudeStart = assignment?.aptitudeStart;
@@ -569,18 +631,22 @@ export function ResultsPage() {
 
       row.aptitudeVerdict = moduleVerdict(row.aptitudeScore, aptitudeMark);
       row.codingVerdict = row.hasCoding ? moduleVerdict(row.codingScore, codingMark) : null;
+      row.codingExpertVerdict = row.codingExpertResult
+        ? moduleVerdict(row.codingExpertScore, expertMark)
+        : null;
 
       // Only the bars for papers this candidate actually has count towards the
       // overall, so an aptitude-only candidate is not held to a coding standard.
       const applicable = [
         ...(row.aptitudeResult ? [aptitudeMark] : []),
         ...(row.hasCoding ? [codingMark] : []),
+        ...(row.codingExpertResult ? [expertMark] : []),
       ];
       row.overallStatus = overallVerdict(row.overallScore, applicable) ?? 'PARTIAL';
     }
 
     return Array.from(map.values());
-  }, [results, codeSubmissions, codingPaper, codingAssigned, assignments, profiles]);
+  }, [results, codeSubmissions, codingPaper, codingExpertPaper, codingAssigned, assignments, profiles]);
 
   // ── Filtering ────────────────────────────────────────────────────────
   const visibleRows = useMemo(() => {
@@ -1142,14 +1208,24 @@ function AptitudeCell({ row }: { row: CandidateRow }) {
 function CodingCell({ row }: { row: CandidateRow }) {
   // "--" is reserved for candidates who were never set coding. One who was set
   // it and never sat it scores 0, the same as on their detail page.
-  if (!row.hasCoding) {
+  if (!row.hasCoding && !row.codingExpertResult) {
     return <span className="text-[var(--textTertiary)] text-sm">--</span>;
   }
   return (
     <div className="space-y-0.5">
-      <ScoreBadge score={row.codingScore} status={row.codingVerdict} />
-      <AttemptNote count={row.codingAttempts.length} />
-      <CodingSubmissionSummary submissions={row.codeSubmissions} />
+      {row.hasCoding && (
+        <>
+          <ScoreBadge score={row.codingScore} status={row.codingVerdict} />
+          <AttemptNote count={row.codingAttempts.length} />
+          <CodingSubmissionSummary submissions={row.codeSubmissions} />
+        </>
+      )}
+      {row.codingExpertResult && (
+        <div className="pt-1 flex flex-wrap items-center gap-1.5">
+          <Badge variant="error" size="sm">Expert DSA</Badge>
+          <ScoreBadge score={row.codingExpertScore} status={row.codingExpertVerdict} />
+        </div>
+      )}
     </div>
   );
 }

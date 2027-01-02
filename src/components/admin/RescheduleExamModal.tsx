@@ -7,6 +7,7 @@ import { DateTimeInput } from '@/components/ui/DateTimeInput';
 import { useToast } from '@/components/ui/Toast';
 import { assessmentService } from '@/services/assessment.service';
 import { nowDateTimeLocal, isPast } from '@/utils/datetime.utils';
+import { assessmentTypeLabel } from '@/utils/exam-duration.utils';
 import type { Assessment } from '@/types/assessment.types';
 
 /**
@@ -46,7 +47,7 @@ export function RescheduleExamModal({
   const [deadline, setDeadline] = useState(toPickerValue(assessment.deadline));
   const [saving, setSaving] = useState(false);
 
-  const moduleLabel = assessment.assessmentType === 'APTITUDE' ? 'Aptitude' : 'Coding';
+  const moduleLabel = assessmentTypeLabel(assessment.assessmentType);
 
   // Checked as the admin types so the reason a save is blocked is on screen
   // before they press the button, not after.

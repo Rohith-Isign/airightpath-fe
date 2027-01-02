@@ -24,7 +24,7 @@ import type { Assessment, RawCodingQuestion } from '@/types/assessment.types';
 import type { AptitudeAnswer, CodingAnswer, Result } from '@/types/result.types';
 import type { CodeSubmissionResponse } from '@/types/compiler.types';
 
-export type ModuleKind = 'APTITUDE' | 'CODING';
+export type ModuleKind = 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
 
 /** Where one candidate stands on one module. */
 export interface ModuleStanding {
@@ -45,6 +45,7 @@ export interface CandidateStanding {
   email: string;
   aptitude: ModuleStanding;
   coding: ModuleStanding;
+  codingExpert: ModuleStanding;
   overallScore: number | null;
   /** PARTIAL is "still pending", not a failure. */
   overallStatus: 'PASSED' | 'FAILED' | 'PARTIAL';
@@ -67,6 +68,8 @@ export interface ScoreboardInput {
    * denominator.
    */
   codingPaper: RawCodingQuestion[] | null;
+  /** The job's expert DSA coding paper (1 question), when assigned. */
+  codingExpertPaper?: RawCodingQuestion[] | null;
 }
 
 const EMPTY: ModuleStanding = {
@@ -100,7 +103,7 @@ function paperFits(
 }
 
 export function buildCandidateStandings(input: ScoreboardInput): Map<string, CandidateStanding> {
-  const { emails, results, submissions, assessments, codingPaper } = input;
+  const { emails, results, submissions, assessments, codingPaper, codingExpertPaper = null } = input;
 
   // Bucketed once rather than filtered per candidate — a job with 200 results
   // and 30 candidates would otherwise walk the list 60 times.
@@ -131,12 +134,15 @@ export function buildCandidateStandings(input: ScoreboardInput): Map<string, Can
     const mine = orderedAssessments(assessments.get(key) ?? []);
     const aptitudePapers = mine.filter((a) => a.assessmentType === 'APTITUDE');
     const codingPapers = mine.filter((a) => a.assessmentType === 'CODING');
+    const expertPapers = mine.filter((a) => a.assessmentType === 'CODING_EXPERT');
 
     const own = resultsByEmail.get(key) ?? [];
     const aptitudeAttempts = orderedAttempts(own, 'APTITUDE');
     const codingAttempts = orderedAttempts(own, 'CODING');
+    const expertAttempts = orderedAttempts(own, 'CODING_EXPERT');
     const aptitudeResult = aptitudeAttempts[aptitudeAttempts.length - 1];
     const codingResult = codingAttempts[codingAttempts.length - 1];
+    const expertResult = expertAttempts[expertAttempts.length - 1];
 
     const ownSubmissions = submissionsByEmail.get(key) ?? [];
 
@@ -146,6 +152,7 @@ export function buildCandidateStandings(input: ScoreboardInput): Map<string, Can
     const aptitudeAssigned = aptitudePapers.length > 0 || aptitudeAttempts.length > 0;
     const codingAssigned =
       codingPapers.length > 0 || codingAttempts.length > 0 || ownSubmissions.length > 0;
+    const expertAssigned = expertPapers.length > 0 || expertAttempts.length > 0;
 
     const { answers: aptitudeAnswers } = splitResultsJson<AptitudeAnswer>(
       aptitudeResult?.resultsJson,
@@ -207,24 +214,64 @@ export function buildCandidateStandings(input: ScoreboardInput): Map<string, Can
         }
       : EMPTY;
 
-    const overallScore = overallScorePercent([aptitude.score, coding.score]);
+    const codingExpert: ModuleStanding = expertAssigned
+      ? (() => {
+          const expertPaperRecord = expertPapers[expertPapers.length - 1];
+          const expertPassMark = passMarkOf(expertPaperRecord);
+          const { answers: expertAnswers } = splitResultsJson<CodingAnswer>(
+            expertResult?.resultsJson,
+          );
+          const expertUsable =
+            expertResult && paperFits(codingExpertPaper, expertAnswers, expertAssigned);
+          const expertScore = expertUsable
+            ? codingScorePercent(
+                buildCodingRows(
+                  codingExpertPaper ?? [],
+                  submissionsForAttempt(
+                    ownSubmissions,
+                    expertAttempts,
+                    expertResult,
+                    expertPaperRecord?.id,
+                  ),
+                  expertAnswers,
+                ),
+                expertResult,
+              )
+            : expertResult && typeof expertResult.percentage === 'number'
+              ? expertResult.percentage
+              : null;
+          return {
+            assigned: true,
+            sat: !!expertResult,
+            attempts: Math.max(expertPapers.length, expertAttempts.length),
+            score: expertScore,
+            verdict: moduleVerdict(expertScore, expertPassMark),
+            passMark: expertPassMark,
+          };
+        })()
+      : EMPTY;
+
+    const overallScore = overallScorePercent([aptitude.score, coding.score, codingExpert.score]);
 
     // Only the bars for papers this candidate actually holds count towards the
     // overall, so an aptitude-only candidate is not held to a coding standard.
     const applicable = [
       ...(aptitude.sat ? [aptitudePassMark] : []),
       ...(coding.sat ? [codingPassMark] : []),
+      ...(codingExpert.sat ? [codingExpert.passMark] : []),
     ];
 
     standings.set(key, {
       email,
       aptitude,
       coding,
+      codingExpert,
       overallScore,
       overallStatus: overallVerdict(overallScore, applicable) ?? 'PARTIAL',
       pending: [
         ...(aptitude.assigned && !aptitude.sat ? (['APTITUDE'] as ModuleKind[]) : []),
         ...(coding.assigned && !coding.sat ? (['CODING'] as ModuleKind[]) : []),
+        ...(codingExpert.assigned && !codingExpert.sat ? (['CODING_EXPERT'] as ModuleKind[]) : []),
       ],
     });
   }

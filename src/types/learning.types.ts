@@ -94,6 +94,38 @@ export interface AccessPreview {
   skillGaps: string[];
 }
 
+export interface CandidateJobAccessRow {
+  candidateEmail: string;
+  learnEnabled: boolean;
+  growEnabled: boolean;
+  careerEnabled: boolean;
+  showL1: boolean;
+  showL2: boolean;
+  showL3: boolean;
+  showL4: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface BulkAccessRequest {
+  jobPrefix: string;
+  candidateEmails: string[];
+  showL1?: boolean | null;
+  showL2?: boolean | null;
+  showL3?: boolean | null;
+  showL4?: boolean | null;
+  learnEnabled?: boolean | null;
+  growEnabled?: boolean | null;
+  careerEnabled?: boolean | null;
+}
+
+export interface BulkAccessResponse {
+  jobPrefix: string;
+  updatedCount: number;
+  skippedCount: number;
+  rows: CandidateJobAccessRow[];
+}
+
 // ── Skill gaps (evidence) ───────────────────────────────────────────────────
 
 export interface SkillGapItem {
@@ -148,6 +180,8 @@ export interface SkillGapReport {
   visibleLevels: string[];
   /** Every assessed (skill, round, score). Absent on reports from an older server. */
   roundScores?: SkillRoundScore[];
+  /** Exact skills entered by admin on the Job Post (never inferred from description). */
+  requiredSkills?: string[];
   disclaimer: string;
 }
 
@@ -158,6 +192,16 @@ export interface LearningJob {
   hasPlan: boolean;
   /** Newer results exist than the plan was built from. */
   planOutdated: boolean;
+}
+
+/** Every active job created by an admin, with safe status flags for the candidate Job ID dropdown. */
+export interface LearningJobCatalogItem {
+  jobPrefix: string;
+  jobTitle: string;
+  keySkills: string[];
+  attempted: boolean;
+  resultsReleased: boolean;
+  hasPlan: boolean;
 }
 
 // ── Plan, topics, lessons ───────────────────────────────────────────────────
@@ -343,6 +387,53 @@ export interface GrowTtsResponse {
   audioBase64?: string | null;
 }
 
+export interface GrowTaskItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface GrowTopicTracker {
+  topicId: string;
+  planId?: number | null;
+  checkedObjectives: number[];
+  completedSteps?: number[];
+  personalTasks: GrowTaskItem[];
+  allTasksDone: boolean;
+  sessionPaused: boolean;
+  updatedAt?: string | null;
+}
+
+export interface GrowTrackerUpdatePayload {
+  checkedObjectives?: number[];
+  completedSteps?: number[];
+  personalTasks?: GrowTaskItem[];
+  allTasksDone?: boolean;
+  sessionPaused?: boolean;
+}
+
+export interface GrammarProgressView {
+  points: number;
+  streak: number;
+  readTopicIds: string[];
+  masteredTopicIds: string[];
+  bestScoreByTopic: Record<string, number>;
+  updatedAt?: string | null;
+}
+
+export interface GrowVoiceLogEntry {
+  id: string;
+  role: 'candidate' | 'professor';
+  content: string;
+  createdAt?: string | null;
+}
+
+export interface GrowVoiceLogView {
+  scopeKey: string;
+  messages: GrowVoiceLogEntry[];
+  updatedAt?: string | null;
+}
+
 // ── Career ──────────────────────────────────────────────────────────────────
 
 export interface SkillProgress {
@@ -424,6 +515,121 @@ export interface SupportRequestUpdate {
   followUp?: string;
 }
 
+// ── Admin: candidate learning progress & daily assessment tracking ──────────
+
+export interface AdminSkillProgress {
+  skillName: string;
+  baselineScore?: number | null;
+  topicsTotal: number;
+  topicsCompleted: number;
+  topicsInProgress: number;
+  percentComplete: number;
+  avgTestScore?: number | null;
+  latestRetestScore?: number | null;
+  status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+}
+
+export interface AdminDailyActivity {
+  date: string;
+  topicsStarted: number;
+  topicsCompleted: number;
+  testsTaken: number;
+  testsPassed: number;
+  avgTestScore?: number | null;
+  practiceAttempted: number;
+  practiceSolved: number;
+}
+
+export type LearningExamKind =
+  | TopicTestKind
+  | 'PRACTICE_MCQ'
+  | 'PRACTICE_CODING'
+  | 'CODING_TEST'
+  | 'REASSESSMENT'
+  | 'COMMUNICATION';
+
+export interface AdminTestAttempt {
+  testId: string;
+  kind: LearningExamKind;
+  topicTitle: string;
+  skillName: string;
+  score?: number | null;
+  correctCount?: number | null;
+  totalQuestions: number;
+  passed?: boolean | null;
+  submittedAt?: string | null;
+}
+
+export interface AdminTopicProgress {
+  topicId: string;
+  skillName: string;
+  stage: 'FOUNDATION' | 'INTERMEDIATE' | 'ADVANCED';
+  title: string;
+  status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+  baselineScore?: number | null;
+  bestTestScore?: number | null;
+  latestRetestScore?: number | null;
+  attemptsCount: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+}
+
+export interface AdminCandidateLearningSummary {
+  candidateEmail: string;
+  jobPrefix: string;
+  jobTitle: string;
+  hasPlan: boolean;
+  generatedAt?: string | null;
+  topicsTotal: number;
+  topicsCompleted: number;
+  topicsInProgress: number;
+  percentComplete: number;
+  testsTaken: number;
+  testsPassed: number;
+  avgTestScore?: number | null;
+  practiceAnswered: number;
+  practiceCorrect: number;
+  currentStreakDays: number;
+  requiredSkills: string[];
+  skills: AdminSkillProgress[];
+  topics?: AdminTopicProgress[];
+  dailyActivity: AdminDailyActivity[];
+  recentTests: AdminTestAttempt[];
+}
+
+// ── Daily and Weekly Learning Updates ───────────────────────────────────────
+
+export type LearningUpdateCadence = 'DAILY' | 'WEEKLY';
+
+export interface LearningUpdate {
+  id: string;
+  candidateEmail: string;
+  jobPrefix?: string | null;
+  cadence: LearningUpdateCadence;
+  periodDate: string;
+  topicsCovered: string;
+  challenges?: string | null;
+  nextSteps: string;
+  hoursSpent?: number | null;
+  confidenceLevel?: number | null;
+  reviewerNote?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearningUpdatePayload {
+  cadence: LearningUpdateCadence;
+  jobPrefix?: string | null;
+  periodDate: string;
+  topicsCovered: string;
+  challenges?: string | null;
+  nextSteps: string;
+  hoursSpent?: number | null;
+  confidenceLevel?: number | null;
+}
+
 /** Display helpers shared by Learn, Grow, Career and the admin dialog. */
 export const TIER_LABEL: Record<LearningTier, string> = {
   FREE: 'Free',
@@ -466,6 +672,92 @@ export interface TestQuestion {
   explanation?: string | null;
 }
 
+/** Admin → candidate profile: a finished test, or the quick questions answered inside one topic. */
+export interface AnswerSheet {
+  id: string;
+  kind: 'TOPIC' | 'RETEST' | 'FINAL' | 'REASSESSMENT' | 'QUICK';
+  title: string;
+  jobPrefix?: string | null;
+  score?: number | null;
+  correct: number;
+  total: number;
+  /** Null for quick questions, which have no pass mark. */
+  passed?: boolean | null;
+  answeredAt?: string | null;
+}
+
+/** One row of the candidate's learning alerts. TEST stays until it is taken; the others until seen. */
+export interface LearningAlert {
+  id: string;
+  type: 'TEST' | 'FEEDBACK' | 'MENTOR' | 'ACCESS';
+  title: string;
+  detail?: string | null;
+  jobPrefix?: string | null;
+  at: string;
+  /** TEST only: the last date to start it. */
+  dueAt?: string | null;
+}
+
+export type LearnerStatus = 'STUCK' | 'INACTIVE' | 'ACTIVE' | 'NOT_STARTED' | 'COMPLETED';
+
+/** One candidate on one job, for the admin. `jobPrefix` is empty when they have Learn but no roadmap. */
+export interface LearnerRow {
+  email: string;
+  name: string;
+  jobPrefix: string;
+  jobTitle?: string | null;
+  learnOn: boolean;
+  hasPlan: boolean;
+  topicsTotal: number;
+  topicsCompleted: number;
+  percentComplete: number;
+  averageTestScore?: number | null;
+  lastWeeklyScore?: number | null;
+  bestFinalCodingScore?: number | null;
+  bestFinalTestScore?: number | null;
+  waitingTests: number;
+  missedTests: number;
+  lastActiveAt?: string | null;
+  status: LearnerStatus;
+  stuckOn?: string | null;
+  skills: { name: string; topicsCompleted: number; topicsTotal: number; averageScore?: number | null }[];
+}
+
+export interface AnswerSheetView {
+  sheet: AnswerSheet;
+  /** False when only the score was saved, so what they chose is unknown. */
+  answersKept: boolean;
+  questions: {
+    topic?: string | null;
+    prompt: string;
+    options: string[];
+    selectedIndex?: number | null;
+    correctIndex: number;
+    explanation?: string | null;
+  }[];
+  /** The coding part of a final test; each opens as a practice question. */
+  coding: { itemId: string; title: string }[];
+  /** Proctored tests only. */
+  warnings?: number | null;
+  /** Why a proctored test ended itself; null when the candidate submitted it. */
+  endReason?: string | null;
+}
+
+/** One conversation with the AI tutor or assistant; `topic` and `ref` together identify it. */
+export interface LearningConversation {
+  topic: string;
+  ref: string;
+  title: string;
+  questions: number;
+  lastAt: string;
+}
+
+export interface LearningConversationMessage {
+  role: 'candidate' | 'assistant';
+  content: string;
+  at: string;
+}
+
 export interface TopicTestScore {
   topicId: string;
   topicTitle: string;
@@ -494,6 +786,19 @@ export interface TopicTest {
   topicScores: TopicTestScore[];
   createdAt: string;
   submittedAt?: string | null;
+  /** Final test only: the coding part, solved in the practice editor against hidden tests. */
+  coding?: FinalCodingTask[];
+  /** Final test only: coding problems that must be solved to pass. */
+  codingToPass?: number;
+}
+
+export interface FinalCodingTask {
+  itemId: string;
+  title: string;
+  skill: string;
+  subjectTitle: string;
+  difficulty: string;
+  status: 'NOT_STARTED' | 'ATTEMPTED' | 'SOLVED';
 }
 
 /** Interview round / assessment labels for the results journey: L1 assessment, then the L2-L4 interviews. */

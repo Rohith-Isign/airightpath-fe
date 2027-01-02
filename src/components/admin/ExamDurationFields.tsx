@@ -15,7 +15,7 @@ import { effectiveQuestionCount, formatDurationLabel } from '@/utils/exam-durati
  */
 
 interface ExamDurationFieldsProps {
-  type: 'APTITUDE' | 'CODING';
+  type: 'APTITUDE' | 'CODING' | 'CODING_EXPERT';
   minutesPerQuestion: number;
   onMinutesPerQuestionChange: (minutes: number) => void;
   /** Counted from the uploaded paper; null when the file could not be read. */
@@ -37,7 +37,7 @@ export function ExamDurationFields({
 }: Readonly<ExamDurationFieldsProps>) {
   const count = effectiveQuestionCount(detectedCount, manualCount);
   const total = count ? count * minutesPerQuestion : null;
-  const unit = type === 'CODING' ? 'problem' : 'question';
+  const unit = type === 'APTITUDE' ? 'question' : 'problem';
 
   return (
     <div className="rounded-lg bg-[var(--surface1)] p-3 space-y-3">

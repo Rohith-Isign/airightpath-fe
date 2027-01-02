@@ -171,9 +171,12 @@ export const MESSAGES = {
     assign: {
       aptitudeGenerated: 'Aptitude questions generated successfully!',
       codingGenerated: 'Coding questions generated successfully!',
+      codingExpertGenerated: 'Expert DSA coding question generated successfully!',
       selectAssessmentType: 'Please select at least one assessment type',
       aptitudePaperRequired: 'Please upload or generate an aptitude question paper',
       codingPaperRequired: 'Please upload or generate a coding question paper',
+      codingExpertPaperRequired: 'Please upload or generate an expert DSA coding question paper',
+      codingExpertSingleQuestion: 'Expert DSA Coding must contain exactly 1 coding question.',
       startTimeRequired: 'Please set a start time',
       deadlineRequired: 'Please set a deadline',
       startInPast: 'Start time cannot be in the past.',

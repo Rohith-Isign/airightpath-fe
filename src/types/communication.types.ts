@@ -57,6 +57,7 @@ export interface CommunicationHome {
 }
 
 export interface CommQuestion {
+  type?: 'MCQ' | 'TRUE_FALSE';
   question: string;
   options: string[];
 }
@@ -65,6 +66,8 @@ export interface CommQuestion {
 export interface CommTask {
   kind: 'LISTENING' | 'READING' | 'MCQ' | 'SPEAKING' | 'WRITING' | 'EXAM';
   script?: string;
+  style?: string;
+  estimatedSeconds?: number;
   passage?: string;
   wordCount?: number;
   questions?: CommQuestion[];

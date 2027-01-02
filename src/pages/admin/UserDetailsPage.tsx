@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { UserDetailsPanel } from '@/components/admin/UserDetailsPanel';
+import { CandidateLearningRecord } from '@/components/admin/CandidateLearningRecord';
 import { ShowcaseProfileEditor } from '@/components/profile/ShowcaseProfileEditor';
 import { useToast } from '@/components/ui/Toast';
 import { useRbac } from '@/hooks/useRbac';
@@ -225,6 +226,9 @@ export function UserDetailsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* The candidate's roadmap, practice, coding tests, AI interviews and English, down to each answer */}
+      {can(PERMISSIONS.LEARNING_MANAGE) && <CandidateLearningRecord key={user.email} email={user.email} />}
 
       {/* Admin / SuperAdmin Showcase Editor & Public Visibility Toggle */}
       <ShowcaseProfileEditor mode="admin" targetEmail={user.email} />

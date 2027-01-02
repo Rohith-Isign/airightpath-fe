@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/Badge';
 import { ROUTES } from '@/config/routes';
 import { MESSAGES } from '@/config/messages';
 import { splitResultsJson } from '@/utils/result.utils';
+import { assessmentTypeBadgeLabel } from '@/utils/exam-duration.utils';
 import { SubmissionInfo } from '@/components/result/SubmissionInfo';
 import type { Result, ResultDetail, SubmissionMeta } from '@/types/result.types';
 
@@ -160,9 +161,15 @@ export function ResultDetailPage() {
                 <h1 className="text-2xl font-bold text-[var(--text)]">Assessment Result</h1>
                 <div className="flex items-center gap-2 mt-1">
                   <Badge
-                    variant={result.assessmentType === 'APTITUDE' ? 'info' : 'warning'}
+                    variant={
+                      result.assessmentType === 'APTITUDE'
+                        ? 'info'
+                        : result.assessmentType === 'CODING_EXPERT'
+                          ? 'error'
+                          : 'warning'
+                    }
                   >
-                    {result.assessmentType}
+                    {assessmentTypeBadgeLabel(result.assessmentType)}
                   </Badge>
                   {result.jobPrefix && (
                     <Badge variant="secondary">{result.jobPrefix}</Badge>
